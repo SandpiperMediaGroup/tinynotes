@@ -842,59 +842,31 @@ async function pickFolder() {
   try {
     const lib = await call('pick_library');
     if (!lib) return;
-    clearNote();
-    state.view = { kind: 'recent' };
-    await refresh();
+    await librarySwitched();
     showOnboarding(false);
   } catch {}
 }
+async function librarySwitched() {
+  clearNote();
+  state.view = { kind: 'recent' };
+  await refresh();
+  const first = $('list').querySelector('.row');
+  if (first) await selectNote(first.dataset.path);
+}
+listen('library-switched', () => librarySwitched());
 
+// Before a folder is chosen the window shows only a way to open the guide; the guide is its own window.
 function showOnboarding(force) {
   const lib = state.lib;
-  const card = $('onboard');
-  if (stickyPath || !lib) { card.hidden = true; return; }
+  if (stickyPath || !lib) { $('onboard').hidden = true; return; }
   const needFolder = !lib.chosen || lib.missing;
   document.body.classList.toggle('no-folder', needFolder);
-  const needOrganize = !needFolder && (force || (lib.organize == null && lib.noteCount > 0 && state.topics.length === 0));
-  card.hidden = !(needFolder || needOrganize);
-  if (card.hidden) return;
-  $('onboard-title').textContent = lib.missing ? 'Your notes folder can’t be found' : needFolder ? 'Open your notes' : 'Organize your notes';
-  $('onboard-error').hidden = true;
-  $('onboard-folder').hidden = needFolder;
-  $('folder-pick').hidden = !needFolder;
-  $('organize').hidden = needFolder;
-  if (lib.missing) {
-    $('onboard-error').textContent = `${lib.root} isn’t available. Is the drive or sync folder connected? Choose another folder, or reconnect it.`;
-    $('onboard-error').hidden = false;
-  }
-  if (!needFolder) {
-    $('folder-path').textContent = lib.root;
-    $('folder-meta').textContent = `${lib.isVault ? 'Obsidian vault' : 'Markdown folder'} · ${lib.noteCount.toLocaleString()} ${lib.noteCount === 1 ? 'note' : 'notes'}`;
-    const mode = lib.organize || 'agent';
-    for (const r of document.querySelectorAll('input[name="organize"]')) r.checked = r.value === mode;
-    updatePromptBox();
-    invoke('agent_prompt').then(p => { $('agent-prompt').textContent = p; }).catch(() => {});
-  }
+  $('onboard').hidden = !needFolder;
+  $('onboard-title').textContent = lib.missing ? `${lib.root} can’t be found. Reconnect it, or choose another folder.` : 'Choose a folder of Markdown notes to start.';
+  const needOrganize = !needFolder && (lib.organize == null && lib.noteCount > 0 && state.topics.length === 0);
+  if (force || needFolder || needOrganize) call('open_welcome').catch(() => {});
 }
-function updatePromptBox() {
-  $('prompt-box').hidden = document.querySelector('input[name="organize"]:checked')?.value !== 'agent';
-}
-for (const r of document.querySelectorAll('input[name="organize"]')) r.onchange = updatePromptBox;
-$('folder-pick').onclick = pickFolder;
-$('folder-change').onclick = pickFolder;
-$('copy-prompt').onclick = async () => {
-  try { await navigator.clipboard.writeText($('agent-prompt').textContent); $('copy-prompt').textContent = 'Copied'; }
-  catch { $('copy-prompt').textContent = 'Select and copy above'; }
-  setTimeout(() => { $('copy-prompt').textContent = 'Copy prompt'; }, 2000);
-};
-$('organize-done').onclick = async () => {
-  const mode = document.querySelector('input[name="organize"]:checked')?.value || 'flat';
-  try {
-    state.lib = await call('set_organize', { mode });
-    $('onboard').hidden = true;
-    await refresh();
-  } catch {}
-};
+$('open-welcome').onclick = () => call('open_welcome').catch(() => {});
 
 // ---- keeping up with the folder ----
 

@@ -51,7 +51,7 @@ pub fn run(background: bool) {
             library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
             create_topic, rename_topic, remove_topic, open_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
-            open_link, open_settings, close_settings, open_basics, close_basics, app_info, open_about_link, check_for_updates, crate::menu::sync_menu
+            open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::menu::sync_menu
         ])
         .setup(move |app| {
             launch::clear_quiet_request();
@@ -209,14 +209,12 @@ fn library_state(state: State<Shared>) -> Value {
 }
 
 #[tauri::command]
-async fn pick_library(app: AppHandle, state: State<'_, Shared>) -> Res<Option<Value>> {
+async fn pick_library(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, Shared>) -> Res<Option<Value>> {
     let mut dialog = app.dialog().file().set_title("Choose your notes folder");
-    // Attach the picker to the main window as a sheet. A free-floating panel can
+    // Attach the picker to the window that asked, as a sheet. A free-floating panel can
     // open without keyboard focus on macOS, so its New Folder name can't be typed.
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.set_focus();
-        dialog = dialog.set_parent(&main);
-    }
+    let _ = window.set_focus();
+    dialog = dialog.set_parent(&window);
     if let Some(r) = library::root() { dialog = dialog.set_directory(r); }
     let Some(dir) = dialog.blocking_pick_folder().and_then(|p| p.into_path().ok()) else { return Ok(None) };
     library::set_root(&dir)?;
@@ -227,6 +225,7 @@ async fn pick_library(app: AppHandle, state: State<'_, Shared>) -> Res<Option<Va
         if label.starts_with("note-") { let _ = window.close(); }
     }
     changed(&app);
+    let _ = app.emit_to("main", "library-switched", ());
     Ok(Some(library_state(state)))
 }
 
@@ -527,6 +526,36 @@ async fn open_basics(app: AppHandle) -> Res<()> {
     Ok(())
 }
 
+/// The first-start guide: choose a folder, then how to organize it. Its own window, like Settings.
+#[tauri::command]
+async fn open_welcome(app: AppHandle) -> Res<()> {
+    if let Some(window) = app.get_webview_window("welcome") {
+        let _ = window.emit("welcome-refresh", ());
+        window.unminimize().map_err(|e| e.to_string())?;
+        window.show().map_err(|e| e.to_string())?;
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    let builder = tauri::WebviewWindowBuilder::new(&app, "welcome", tauri::WebviewUrl::App("welcome.html".into()))
+        .title("Welcome to TinyNotes")
+        .inner_size(600.0, 720.0)
+        .min_inner_size(400.0, 460.0)
+        .center()
+        .disable_drag_drop_handler();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(16.0, 25.0));
+    builder.build().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn close_welcome(window: tauri::WebviewWindow) -> Res<()> {
+    if window.label() != "welcome" { return Err("Only the welcome window can be closed here.".into()); }
+    window.close().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn close_basics(window: tauri::WebviewWindow) -> Res<()> {
     if window.label() != "basics" { return Err("Only Basics can be closed here.".into()); }
@@ -545,8 +574,8 @@ async fn open_settings(app: AppHandle, section: Option<String>) -> Res<()> {
     let page = match &section { Some(s) => format!("settings.html#{s}"), None => "settings.html".into() };
     let builder = tauri::WebviewWindowBuilder::new(&app, "settings", tauri::WebviewUrl::App(page.into()))
         .title("Settings — TinyNotes")
-        .inner_size(420.0, 620.0)
-        .min_inner_size(320.0, 400.0)
+        .inner_size(520.0, 720.0)
+        .min_inner_size(380.0, 420.0)
         .center()
         .disable_drag_drop_handler();
     #[cfg(target_os = "macos")]

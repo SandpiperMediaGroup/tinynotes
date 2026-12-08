@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welcome to TinyNotes</title>
+<script src="themes.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="settings-window welcome-window">
+    <div class="settings-header" data-tauri-drag-region="deep"></div>
+    <main class="welcome-body">
+      <div class="onboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg></div>
+      <h2 id="onboard-title">Open your notes</h2>
+      <p class="onboard-sub">Bring your Markdown library as it is. Nothing on disk moves or gets renamed.</p>
+      <div id="onboard-folder" hidden>
+        <div class="folder-row"><div><div id="folder-path"></div><div id="folder-meta"></div></div><button id="folder-change">Change</button></div>
+      </div>
+      <button id="folder-pick" class="primary">Choose a folder…</button>
+      <div id="organize" hidden>
+        <h3>How should it be organized?</h3>
+        <label class="choice recommended"><input type="radio" name="organize" value="agent"><span><b>Ask your agent</b> <em>recommended</em><br>Your agent reads the notes and adds a <code>topics</code> property. A note can sit in several topics, and TinyNotes builds the sidebar from them.</span></label>
+        <div id="prompt-box"><pre id="agent-prompt"></pre><div class="prompt-actions"><button id="copy-prompt">Copy prompt</button><span>Works with any agent that can edit files or use the TinyNotes MCP.</span></div></div>
+        <label class="choice"><input type="radio" name="organize" value="folders"><span><b>Use my folders</b><br>Each folder becomes a topic and subfolders become subtopics. Add more topics later.</span></label>
+        <label class="choice"><input type="radio" name="organize" value="flat"><span><b>Start flat</b><br>No topics yet. Search everything and add topics as you go.</span></label>
+        <div class="onboard-actions"><button id="organize-done" class="primary">Done</button></div>
+      </div>
+      <p id="onboard-error" role="alert" hidden></p>
+    </main>
+<script src="welcome.js"></script>
+</body>
+</html>

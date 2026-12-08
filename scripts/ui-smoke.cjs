@@ -164,7 +164,8 @@ fs.mkdirSync(out, { recursive: true });
 
     // Before a folder is chosen, only the "Open your notes" card shows.
     await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + '?noFolder=1');
-    await page.waitForSelector('#onboard:not([hidden]) #folder-pick:not([hidden])');
+    await page.waitForSelector('#onboard:not([hidden]) #open-welcome');
+    await page.waitForFunction(() => testState.calls.some(c => c.cmd === 'open_welcome'));
     for (const sel of ['#title-label', '#new-note', '#search-toggle', '#sidebar']) {
       assert.equal(await page.locator(sel).evaluate(el => getComputedStyle(el).visibility), 'hidden', `${sel} hidden before a folder`);
     }
@@ -173,17 +174,26 @@ fs.mkdirSync(out, { recursive: true });
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(out, '05b-no-folder.png') });
 
-    // Onboarding for a vault with no topics.
+    // A vault with no topics opens the guide in its own window; the main window stays as it is.
     await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + '?noTopics=1');
-    await page.waitForSelector('#onboard:not([hidden])');
+    await page.waitForFunction(() => testState.calls.some(c => c.cmd === 'open_welcome'));
+    assert.equal(await page.locator('#onboard').isHidden(), true);
+    // The guide window.
+    await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'welcome.html')).href + '?noTopics=1');
+    await page.waitForSelector('#organize:not([hidden])');
     assert.equal(await page.isChecked('input[value="agent"]'), true, 'agent prompt recommended');
     await page.click('#copy-prompt');
     assert.match(await page.evaluate(() => window.testClipboard), /Don't move or rename files/);
     await page.screenshot({ path: path.join(out, '06-onboarding.png') });
     await page.check('input[value="folders"]');
     await page.click('#organize-done');
-    await page.waitForSelector('#onboard', { state: 'hidden' });
-    await page.waitForSelector('.topic-row[data-topic="Daily"]');
+    await page.waitForFunction(() => testState.calls.some(c => c.cmd === 'close_welcome'));
+    assert.ok(await page.evaluate(() => testState.calls.some(c => c.cmd === 'set_organize' && c.a.mode === 'folders')));
+    await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'welcome.html')).href + '?noFolder=1');
+    await page.waitForSelector('#folder-pick:not([hidden])');
+    await page.screenshot({ path: path.join(out, '06b-welcome-folder.png') });
+    await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href);
+    await page.waitForSelector('.topic-row');
 
     // Dark theme renders.
     await page.evaluate(() => tinyThemes.setMode('dark'));

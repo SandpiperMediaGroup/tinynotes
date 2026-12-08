@@ -82,7 +82,7 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
 - **Choose your folder** the first time you open TinyNotes. It can be empty, a folder of Markdown,
   or an Obsidian vault. TinyNotes never moves or renames your files; saving changes only the parts
   you edited, so tables, callouts, embeds and anything it doesn't render stay byte-for-byte.
-- **Organize an existing library** the way you like. TinyNotes offers three choices: **Ask your agent**
+- **Organize an existing library** the way you like. On first start a welcome window asks for your notes folder, then offers three choices: **Ask your agent**
   (recommended) copies a short prompt for your AI agent, which reads your notes and adds a `topics:`
   property to each file; **Use my folders** shows top-level folders as topics and subfolders as
   subtopics, without changing files; **Start flat** shows everything in All Notes. Change it later with
