@@ -13,6 +13,8 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
+static QUIT_FLUSHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[derive(Default)]
 struct Shared(Mutex<Option<Library>>);
 
@@ -94,6 +96,17 @@ pub fn run(background: bool) {
         .build(tauri::generate_context!())
         .expect("error while building TinyNotes")
         .run(|_app, event| match event {
+            // Before quitting (tray, Cmd+Q), give every window a moment to save what was typed in
+            // the last second, which is otherwise still waiting for its pause-in-typing save.
+            tauri::RunEvent::ExitRequested { api, .. } if !QUIT_FLUSHED.swap(true, std::sync::atomic::Ordering::SeqCst) => {
+                api.prevent_exit();
+                let _ = _app.emit("flush-before-quit", ());
+                let app = _app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(400));
+                    app.exit(0);
+                });
+            }
             // However we exit (tray, Cmd+Q, logoff), tell agents we're gone so they relaunch us.
             tauri::RunEvent::Exit => launch::stopped(),
             #[cfg(target_os = "macos")]

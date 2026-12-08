@@ -30,12 +30,15 @@ function installMock(sample) {
       topics, ownTopics: t, tags: [], starred: prop(f.raw, 'starred') === 'true', agent: prop(f.raw, 'agent') || '', modified: f.m };
   };
   const all = () => Object.keys(files).map(summary).sort((a, b) => b.modified - a.modified);
+  const COLORS = ['#9a6510', '#a2452f', '#6a56a3', '#246d93', '#3f6b4b', '#8a5a2b', '#2f6f6a', '#93466e', '#5b6b2f'];
+  // Same as library.rs color_for: a stable color per top-level topic.
+  const colorFor = n => { let h = 7; for (const b of new TextEncoder().encode(n.toLowerCase())) h = (Math.imul(h, 31) + b) >>> 0; return COLORS[h % COLORS.length]; };
   const topicList = () => {
     const names = new Map();
     const add = n => { const parts = n.split('/'); for (let i = 1; i <= parts.length; i++) { const x = parts.slice(0, i).join('/'); if (!names.has(x.toLowerCase())) names.set(x.toLowerCase(), x); } };
     saved.topics.forEach(add);
     all().forEach(n => n.topics.forEach(add));
-    return [...names.values()].sort().map(name => ({ name, label: name.split('/').pop(), parent: name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : null, color: '#9a6510',
+    return [...names.values()].sort().map(name => ({ name, label: name.split('/').pop(), parent: name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : null, color: colorFor(name.split('/')[0]),
       count: all().filter(n => n.topics.some(t => t.toLowerCase() === name.toLowerCase() || t.toLowerCase().startsWith(name.toLowerCase() + '/'))).length }));
   };
   const setProp = (p, k, v) => {

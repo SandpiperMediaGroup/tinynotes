@@ -145,9 +145,10 @@ function renderSidebar() {
       const open = state.openTopics.has(key);
       const current = state.view.kind === 'topic' && state.view.topic.toLowerCase() === key;
       const icon = depth === 0
-        ? `<span class="topic-dot topic-icon" style="background:${esc(t.color)}" aria-hidden="true">${esc(t.label[0]?.toUpperCase() || '')}</span>`
+        ? `<span class="topic-dot topic-icon" style="--topic:${esc(t.color)}" aria-hidden="true"><i>${esc(t.label[0]?.toUpperCase() || '')}</i></span>`
         : '<span class="sub-mark topic-icon" aria-hidden="true">#</span>';
-      rows.push(`<div class="nav-row topic-row${children.length ? ' has-children' : ''}" role="button" tabindex="0" data-topic="${esc(t.name)}" data-open="${open}" style="padding-left:${8 + depth * 16}px"${current ? ' aria-current="page"' : ''}>
+      const motion = state.toggled === key ? ' just-toggled' : state.toggled && parent === state.toggled ? ' entering' : '';
+      rows.push(`<div class="nav-row topic-row${children.length ? ' has-children' : ''}${motion}" role="button" tabindex="0" data-topic="${esc(t.name)}" data-open="${open}" style="padding-left:${8 + depth * 16}px"${current ? ' aria-current="page"' : ''}>
         <span class="nav-icon">${icon}${children.length ? `<span class="chevron" role="button" aria-label="${open ? 'Collapse' : 'Expand'} ${esc(t.label)}">${ICON.chevron}</span>` : ''}</span>
         <span class="label">${esc(t.label)}</span><span class="n">${t.count.toLocaleString()}</span>
         <button class="more" aria-label="Topic actions for ${esc(t.label)}" title="Topic actions">${ICON.more}</button></div>`);
@@ -155,6 +156,7 @@ function renderSidebar() {
     }
   };
   walk('', 0);
+  state.toggled = null;
   const nav = $('topic-nav');
   nav.innerHTML = rows.join('') || (state.lib?.chosen ? '<p class="sidebar-hint">No topics yet. Add one with +, or from a note’s “+ Topic”.</p>' : '');
   for (const row of nav.querySelectorAll('.topic-row')) {
@@ -177,6 +179,7 @@ function toggleTopic(name) {
   const key = name.toLowerCase();
   if (state.openTopics.has(key)) state.openTopics.delete(key); else state.openTopics.add(key);
   store.set('openTopics', [...state.openTopics]);
+  state.toggled = key;
   renderSidebar();
 }
 
@@ -328,9 +331,18 @@ async function selectNote(path, opts = {}) {
   let data;
   try { data = await invoke('read_note', { path }); }
   catch (err) { notice(String(err)); return; }
+  const switching = state.selected !== path;
   state.selected = path;
   showNote(data, opts);
+  if (switching) replay($('note'), 'note-enter');
   for (const row of $('list').querySelectorAll('.row')) row.setAttribute('aria-selected', String(row.dataset.path === path));
+}
+
+/** Restart a one-shot CSS animation on an element that stays in the page. */
+function replay(el, cls) {
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
 }
 
 function showNote(data, opts = {}) {
@@ -891,6 +903,7 @@ async function onLibraryChanged() {
 }
 listen('notes-changed', () => onLibraryChanged());
 listen('new-note', () => newNote());
+listen('flush-before-quit', () => editor.flush());
 window.addEventListener('blur', () => editor.flush());
 window.addEventListener('beforeunload', () => editor.flush());
 

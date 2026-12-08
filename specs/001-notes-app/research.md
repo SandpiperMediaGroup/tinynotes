@@ -94,3 +94,16 @@
 
 - Signed installers, release workflow, and update checks: follow TinyTasks' release guide in a later
   version. Tray icon is a static icon (no count badge, as notes have no "open" state).
+
+## R11 — Open-source references for under-the-hood behavior
+
+Obsidian itself is closed source, so its documented behavior (properties, internal links, aliases,
+tags) is the compatibility target, and these open projects are the references for how to do it:
+
+| Concern | Reference | What to borrow |
+| --- | --- | --- |
+| Wikilink, alias, tag and backlink resolution in Obsidian vaults | [markdown-oxide](https://github.com/Feel-ix-343/markdown-oxide) (Rust) | Link resolution rules and vault indexing, in the same language as our backend |
+| Rich-text feel over plain Markdown | [SilverBullet](https://github.com/silverbulletmd/silverbullet) Live Preview, CodeMirror 6 (also what Obsidian uses) | Hiding syntax around the cursor while the document stays Markdown text; a likely replacement for our contenteditable editor if round-trip edge cases pile up |
+| Speed and editor feel | Outline (ProseMirror) | ⌘K and instant navigation patterns |
+| Large folders, file watching, conflicts | Zettlr, Joplin | Debounced watching, external-edit reloads, conflict copies |
+| Parsing and search at scale | pulldown-cmark / comrak, notify, tantivy, nucleo (Rust crates) | Spec-accurate parsing, OS file events with a polling fallback, indexed search past ~50k notes, fuzzy title matching |

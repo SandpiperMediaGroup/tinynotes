@@ -94,7 +94,15 @@ body.no-sidebar .head-left { width: var(--list-width); }
 .nav-row .n { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 400; }
 .nav-icon { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; color: var(--muted); }
 .nav-icon svg { width: 16px; height: 16px; stroke-width: 1.6; }
-.topic-dot { width: 14px; height: 14px; border-radius: 4px; display: grid; place-items: center; font-size: 9px; font-weight: 700; color: #fff; }
+/* Topic badges take a tint of the topic's color over the theme, so they sit right in every palette. */
+.topic-dot {
+  --topic: var(--accent);
+  width: 16px; height: 16px; border-radius: 5px; display: grid; place-items: center;
+  font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: 0;
+  color: color-mix(in srgb, var(--topic) 50%, var(--ink));
+  background: color-mix(in srgb, var(--topic) 30%, var(--bg));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--topic) 30%, transparent);
+}
 .sub-mark { font-size: 13px; color: var(--muted); }
 /* The chevron takes the icon's place on hover; there's no separate chevron column. */
 .nav-row .chevron { display: none; width: 16px; height: 16px; place-items: center; color: var(--muted); border-radius: 4px; }
@@ -126,12 +134,12 @@ body.no-sidebar .head-left { width: var(--list-width); }
 #list { flex: 1; overflow-y: auto; }
 .group-head { display: flex; gap: 6px; padding: 14px 16px 6px; font-size: 12.5px; font-weight: 600; color: var(--soft); }
 .group-head .n { color: var(--muted); font-weight: 500; }
-.row { display: block; width: 100%; padding: 10px 16px 11px; border-bottom: 1px solid var(--line); cursor: default; }
+.row { display: block; width: 100%; padding: 10px 16px 8px; border-bottom: 1px solid var(--line); cursor: default; }
 .row:hover { background: color-mix(in srgb, var(--bg-hover) 60%, transparent); }
 .row[aria-selected="true"] { background: var(--bg-hover); }
 .row-top { display: flex; align-items: baseline; gap: 8px; }
 .row-title { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row-star { width: 12px; height: 12px; color: var(--accent); flex: none; align-self: center; }
+.row-star { width: 12px; height: 12px; color: var(--accent); flex: none; }
 .row-star svg { width: 12px; height: 12px; fill: currentColor; stroke: currentColor; stroke-width: 1.6; }
 .row-time { font-size: 12px; color: var(--muted); flex: none; font-variant-numeric: tabular-nums; }
 .row-preview { font-size: 12.5px; color: var(--soft); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -147,14 +155,17 @@ body.no-sidebar .head-left { width: var(--list-width); }
 #title { margin: 0 0 8px; font-size: 22px; font-weight: 650; letter-spacing: -.015em; outline: 0; user-select: text; -webkit-user-select: text; }
 #title:empty::before { content: "Untitled"; color: var(--muted); }
 #chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 16px; }
-.chip { display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px 3px 8px; border-radius: 6px; font-size: 12px; background: var(--bg-hover); color: var(--soft); }
-.chip button.open { padding: 0; }
+/* Chips are even on both sides; the remove button grows in on hover instead of reserving space. */
+.chip { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; line-height: 1; background: var(--bg-hover); color: var(--soft); transition: padding .14s ease, color .12s; }
+.chip button.open { padding: 0; line-height: 1; }
 .chip button.open:hover { color: var(--ink); }
-.chip .x { width: 16px; height: 16px; display: grid; place-items: center; border-radius: 4px; color: var(--muted); visibility: hidden; }
-.chip:hover .x, .chip .x:focus-visible { visibility: visible; }
-.chip .x svg { width: 10px; height: 10px; stroke-width: 2.4; }
-.chip.folder { padding-right: 8px; font-style: italic; }
-.add-chip { padding: 3px 8px; border-radius: 6px; font-size: 12px; color: var(--muted); border: 1px dashed var(--line); }
+.chip .x { width: 0; height: 16px; margin-left: 0; display: grid; place-items: center; overflow: hidden; border-radius: 4px; color: var(--muted); opacity: 0; transition: width .14s ease, margin .14s ease, opacity .12s; }
+.chip:hover, .chip:focus-within { padding-right: 4px; }
+.chip:hover .x, .chip .x:focus-visible { width: 16px; margin-left: 3px; opacity: 1; }
+.chip .x:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.chip .x svg { width: 10px; height: 10px; stroke-width: 2.4; flex: none; }
+.chip.folder { font-style: italic; }
+.add-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; line-height: 1; color: var(--muted); border: 1px dashed var(--line); transition: color .12s, border-color .12s; }
 .add-chip:hover { color: var(--ink); border-color: var(--muted); }
 #props { display: grid; grid-template-columns: 110px 1fr; row-gap: 5px; column-gap: 10px; margin: 0 0 16px; padding: 0 0 14px; border-bottom: 1px solid var(--line); font-size: 12.5px; user-select: text; -webkit-user-select: text; }
 #props dt { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
@@ -174,9 +185,26 @@ body.no-sidebar .head-left { width: var(--list-width); }
 .editor li::marker { color: var(--muted); }
 .editor li ul, .editor li ol { margin: 2px 0; }
 .editor li.task { list-style: none; position: relative; }
-.editor li.task > .check { position: absolute; left: -24px; top: 4px; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--muted); cursor: pointer; display: grid; place-items: center; }
+/* Checkboxes match TinyTasks: a circle that fills with the accent, with the same check glyph.
+   Centered on the first line: (line height − box) / 2. */
+.editor li.task { --box: 17px; }
+.editor li.task > .check {
+  position: absolute; left: -25px; top: calc((1.6em - var(--box)) / 2); width: var(--box); height: var(--box);
+  border-radius: 50%; border: 1.6px solid var(--muted); cursor: pointer; display: grid; place-items: center;
+  transition: background .15s, border-color .15s, transform .15s cubic-bezier(.3, 1.6, .5, 1);
+}
+.editor li.task > .check::after {
+  content: ""; width: 11px; height: 11px; background: var(--bg); opacity: 0; transform: scale(.6);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: opacity .15s, transform .18s cubic-bezier(.3, 1.6, .5, 1);
+}
+.editor li.task > .check:hover { border-color: var(--accent); }
+.editor li.task > .check:hover::after { opacity: .5; transform: scale(1); background: var(--accent); }
+.editor li.task > .check:active { transform: scale(.88); }
 .editor li.task[data-checked="true"] > .check { background: var(--accent); border-color: var(--accent); }
-.editor li.task[data-checked="true"] > .check::after { content: ""; width: 7px; height: 4px; border: 2px solid var(--bg); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+.editor li.task[data-checked="true"] > .check::after { opacity: 1; transform: scale(1); background: var(--bg); }
+.editor li.task { transition: color .2s; }
 .editor li.task[data-checked="true"] { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
 .editor blockquote { border-left: 3px solid var(--line); padding: 0 0 0 12px; color: var(--soft); }
 .editor code { font: 13px ui-monospace, Menlo, monospace; background: var(--bg-hover); border-radius: 4px; padding: 1px 4px; }
@@ -270,7 +298,40 @@ body.no-sidebar .head-left { width: var(--list-width); }
   :root { --list-width: 240px; }
   #note { padding: 18px 20px 32px; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* ---- Optical centering ----
+   Center one-line labels on their capital letters rather than the font's line box, so text sits
+   exactly level with icons, badges and checkboxes whatever the system font. The padding and
+   negative margin keep descenders visible inside overflow-clipped labels; where text-box isn't
+   supported they cancel out and nothing moves. */
+.nav-row .label, .nav-row .n, #crumb, #heading, #count, .chip button.open, .add-chip, .sidebar-heading > span {
+  text-box: trim-both cap alphabetic;
+}
+.nav-row .label, .nav-row .n, #crumb, #heading { padding-block: 4px; margin-block: -4px; }
+.topic-dot i { display: block; font-style: normal; text-box: trim-both cap alphabetic; }
+
+/* ---- Motion: short and quiet, and off when the computer asks for reduced motion ---- */
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes slide-in { from { opacity: 0; transform: translateY(-3px); } }
+@keyframes chev-open { from { transform: rotate(0deg); } to { transform: rotate(90deg); } }
+@keyframes chev-close { from { transform: rotate(90deg); } to { transform: rotate(0deg); } }
+.menu:not([hidden]), .picker:not([hidden]) { animation: pop-in .13s cubic-bezier(.2, .8, .3, 1); transform-origin: top right; }
+#view-menu:not([hidden]) { transform-origin: top left; }
+.format-bar:not([hidden]) { animation: pop-in .12s cubic-bezier(.2, .8, .3, 1); }
+#onboard:not([hidden]) { animation: fade-in .18s ease-out; }
+#onboard:not([hidden]) .onboard-card { animation: rise-in .22s cubic-bezier(.2, .8, .3, 1); }
+#note.note-enter { animation: fade-in .16s ease-out; }
+.nav-row.entering { animation: slide-in .16s ease-out; }
+.nav-row.just-toggled[data-open="true"] .chevron svg { animation: chev-open .14s ease-out; }
+.nav-row.just-toggled[data-open="false"] .chevron svg { animation: chev-close .14s ease-out; }
+.nav-row, .row, .icon, .view-btn, .menu button, #backlinks button, .add-chip, .choice { transition: background-color .12s ease, color .12s ease, border-color .12s ease; }
+.row-star { transition: transform .2s cubic-bezier(.3, 1.6, .5, 1); }
+#star-toggle svg { transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), fill .12s; }
+#star-toggle:active svg { transform: scale(.85); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
 
 /* ---- Settings ---- */
 .settings-window { overflow: hidden; }
