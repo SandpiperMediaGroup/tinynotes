@@ -488,13 +488,18 @@ body.no-folder #onboard { background: var(--bg); }
 .note-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 16px; min-height: 24px; }
 #edited { font-size: 12px; color: var(--muted); white-space: nowrap; }
 #chips:empty { display: none; }
-#note-pane::before {
-  content: ""; position: sticky; top: 0; z-index: 3; display: block; height: 52px; margin-bottom: -52px;
-  background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 0%, transparent)); pointer-events: none;
-  opacity: 0; transition: opacity .15s ease;
+/* The note runs up under the header strip; when it scrolls, Star and ⋯ sit on a small island. */
+header { position: relative; z-index: 6; pointer-events: none; }
+header > * { pointer-events: auto; }
+.head-left { background: var(--bg); }
+.head-right .spacer { pointer-events: auto; }
+#note-pane { margin-top: calc(-1 * var(--header-h)); padding-top: var(--header-h); }
+.sticky-note #note-pane { margin-top: 0; padding-top: 0; }
+.note-tools { padding: 2px; margin-right: -2px; border-radius: 9px; transition: background-color .15s ease, box-shadow .15s ease; }
+body.note-scrolled .note-tools {
+  background: color-mix(in srgb, var(--bg-menu) 88%, transparent); box-shadow: 0 2px 10px rgba(0, 0, 0, .14), 0 0 0 1px var(--line);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
 }
-#note-pane.scrolled::before { opacity: 1; }
-.sticky-note #note-pane::before { display: none; }
 /* Medium windows: the sidebar opens over the list instead of squeezing it. */
 body.sidebar-drawer #sidebar {
   display: flex !important; position: absolute; top: var(--header-h); left: 0; bottom: 0; z-index: 15;

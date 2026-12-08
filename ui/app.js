@@ -1226,5 +1226,6 @@ document.addEventListener('keydown', e => {
   else if (e.key === '0') { e.preventDefault(); runMenu('size-reset'); }
 });
 
-// Text fades under the top edge once the note scrolls.
-$('note-pane').addEventListener('scroll', () => $('note-pane').classList.toggle('scrolled', $('note-pane').scrollTop > 2), { passive: true });
+// Once the note scrolls under the header strip, Star and ⋯ get a small island behind them.
+const markScrolled = () => document.body.classList.toggle('note-scrolled', $('note-pane').scrollTop > 2);
+$('note-pane').addEventListener('scroll', markScrolled, { passive: true });
