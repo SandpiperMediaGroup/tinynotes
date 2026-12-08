@@ -486,3 +486,10 @@ body.no-folder #onboard { background: var(--bg); }
 #view-topics .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #view-topics .n { color: var(--muted); font-variant-numeric: tabular-nums; }
 #view-topics .topic-dot, #view-topics .sub-mark { flex: none; width: 16px; text-align: center; }
+
+/* Images in notes */
+.note-img { display: block; max-width: 100%; height: auto; border-radius: 6px; margin: 4px 0; }
+.note-img:not([src]) { min-height: 40px; min-width: 120px; background: var(--bg-hover); }
+.note-img-missing { display: inline-block; padding: 1px 6px; font-size: 12px; color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; }
+.editor .embed-img, .editor .embed-img-block { display: block; max-width: 100%; padding: 0; border: 0; background: none; font-size: inherit; }
+.editor .embed-img { display: inline-block; vertical-align: top; }

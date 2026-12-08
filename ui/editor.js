@@ -367,6 +367,17 @@
           if (url) this.wrap('a', { class: 'link', 'data-href': url });
           break;
         }
+        case 'image': {
+          // An image goes in its own paragraph after the one you're in.
+          const md = `![](${arg})`;
+          const p = document.createElement('p');
+          p.innerHTML = `<span class="embed embed-img" contenteditable="false" data-md="${M.esc(md)}">${M.imgTag(M.imageOf(md))}</span>`;
+          const at = this.caretBlock();
+          if (at && at.parentNode === this.root) at.after(p); else this.root.append(p);
+          const r = document.createRange(); r.setStartAfter(p.firstChild); r.collapse(true);
+          const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+          break;
+        }
         case 'wikilink': {
           const title = arg;
           if (!title) break;

@@ -12,6 +12,26 @@
   const LIST = /^(\s*)([-*+]|\d{1,9}[.)])(\s+)(\[[ xX]\]\s+)?/;
   const isBlank = l => /^\s*$/.test(l);
 
+  // Image embeds: Obsidian's ![[photo.png|300]] and Markdown's ![alt](photo.png "title").
+  // The app fills in src once it has found the file (see TinyImages in app.js).
+  const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+  function imageOf(md) {
+    let m = md.match(/^!\[\[([^\]|\n]+)(?:\|([^\]\n]*))?\]\]$/);
+    if (m) {
+      const ref = m[1].trim(), size = (m[2] || '').match(/^(\d+)(?:x(\d+))?$/);
+      return IMAGE_EXT.test(ref.split('#')[0]) ? { ref, alt: ref.split('/').pop(), width: size ? +size[1] : null } : null;
+    }
+    m = md.match(/^!\[([^\]\n]*)\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+"[^"\n]*")?\s*\)$/);
+    if (!m) return null;
+    const ref = m[2].replace(/^<|>$/g, '');
+    const remote = /^https?:\/\//i.test(ref);
+    const alt = m[1].replace(/\|\d+(x\d+)?$/, ''), size = m[1].match(/\|(\d+)(?:x\d+)?$/);
+    return remote || IMAGE_EXT.test(ref.split(/[?#]/)[0]) ? { ref, alt, width: size ? +size[1] : null } : null;
+  }
+  function imgTag(img) {
+    return `<img class="note-img" data-ref="${attr(img.ref)}" alt="${attr(img.alt || '')}"${img.width ? ` width="${img.width}"` : ''} draggable="false">`;
+  }
+
   function kindOf(line) {
     if (/^#{1,6}\s/.test(line)) return 'heading';
     if (/^(```|~~~)/.test(line)) return 'fence';
@@ -93,7 +113,9 @@
         out.push(`<code>${esc(m[2])}</code>`); i += m[0].length; continue;
       }
       if ((m = rest.match(/^!\[\[([^\]\n]+)\]\]/)) || (m = rest.match(/^!\[([^\]\n]*)\]\(([^)\n]+)\)/))) {
-        out.push(`<span class="embed" contenteditable="false" data-md="${attr(m[0])}">${esc(m[1] || m[2] || 'embed')}</span>`);
+        const img = imageOf(m[0]);
+        out.push(img ? `<span class="embed embed-img" contenteditable="false" data-md="${attr(m[0])}">${imgTag(img)}</span>`
+          : `<span class="embed" contenteditable="false" data-md="${attr(m[0])}">${esc(m[1] || m[2] || 'embed')}</span>`);
         i += m[0].length; continue;
       }
       if ((m = rest.match(/^\[\[([^\]\n|#]*)(#[^\]\n|]*)?(?:\|([^\]\n]*))?\]\]/))) {
@@ -241,7 +263,11 @@
       }
       case 'callout': return `<div class="opaque" contenteditable="false">${calloutHtml(src)}</div>`;
       case 'table': return `<div class="opaque" contenteditable="false">${tableHtml(src)}</div>`;
-      case 'embed': return `<div class="opaque embed-block" contenteditable="false">${esc(src.slice(3, -2))}</div>`;
+      case 'embed': {
+        const img = imageOf(src.trim());
+        return img ? `<div class="opaque embed-block embed-img-block" contenteditable="false">${imgTag(img)}</div>`
+          : `<div class="opaque embed-block" contenteditable="false">${esc(src.slice(3, -2))}</div>`;
+      }
       default: return `<div class="opaque raw" contenteditable="false"><pre>${esc(src)}</pre></div>`;
     }
   }
@@ -292,5 +318,5 @@
     return md.replace(/^(#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/gm, '\\$1');
   }
 
-  window.TinyMarkdown = { split, render, inline, inlineMd, toMd, esc };
+  window.TinyMarkdown = { split, render, inline, inlineMd, toMd, esc, imageOf, imgTag };
 })();

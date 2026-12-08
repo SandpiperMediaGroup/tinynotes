@@ -3,6 +3,7 @@
 
 mod app;
 mod frontmatter;
+mod images;
 mod launch;
 mod library;
 mod links;

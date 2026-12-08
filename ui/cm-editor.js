@@ -48,6 +48,20 @@
     ignoreEvent() { return false; }
   }
 
+  /** An inline image embed, shown in place of its Markdown. */
+  class ImageWidget extends WidgetType {
+    constructor(md, from) { super(); this.md = md; this.from = from; }
+    eq(o) { return o.md === this.md; }
+    toDOM() {
+      const d = document.createElement('span');
+      d.className = 'cm-img embed-img';
+      d.dataset.from = this.from;
+      d.innerHTML = M.imgTag(M.imageOf(this.md));
+      return d;
+    }
+    ignoreEvent() { return false; }
+  }
+
   // ---- what to show for the current text and selection ----
 
   const OPAQUE = new Set(['callout', 'table', 'embed', 'math', 'html']);
@@ -209,6 +223,12 @@
         add(from, labelFrom, hide);
         add(labelFrom, to - 2, mark('cm-wikilink', { 'data-target': target }));
         add(to - 2, to, hide);
+      }
+      // Image embeds show as the image, unless you're editing that line's Markdown.
+      for (const m of s.matchAll(/!\[\[[^\]\n]+\]\]|!\[[^\]\n]*\]\([^)\n]+\)/g)) {
+        const from = ln.from + m.index, to = from + m[0].length;
+        if (on || inCode(from) || !M.imageOf(m[0])) continue;
+        add(from, to, Decoration.replace({ widget: new ImageWidget(m[0], from) }));
       }
       for (const m of s.matchAll(/(^|[\s(])(#[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu)) {
         const from = ln.from + m.index + m[1].length;
@@ -431,6 +451,13 @@
           const r = v.state.selection.main;
           const text = v.state.doc.sliceString(r.from, r.to) || url;
           v.dispatch({ changes: { from: r.from, to: r.to, insert: `[${text}](${url})` }, selection: { anchor: r.from + text.length + url.length + 4 }, userEvent: 'input.format' });
+          break;
+        }
+        case 'image': {
+          // An image goes on its own line after the one you're in.
+          const r = v.state.selection.main, ln = v.state.doc.lineAt(r.to);
+          const insert = (ln.text.trim() ? '\n\n' : '') + `![](${arg})`;
+          v.dispatch({ changes: { from: ln.to, insert }, selection: { anchor: ln.to + insert.length }, userEvent: 'input' });
           break;
         }
         case 'wikilink': {

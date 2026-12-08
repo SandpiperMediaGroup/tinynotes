@@ -1102,3 +1102,63 @@ function resizable(id, cssVar, key, min, max, def, paneId) {
 resizable('sidebar-resizer', '--sidebar-width', 'sidebarWidth', 160, 360, 220, 'sidebar');
 resizable('list-resizer', '--list-width', 'listWidth', 260, 520, 320, 'list-pane');
 applyPanes();
+
+// ---- images ----
+// Rendered embeds carry data-ref; find each file once per note and point the <img> at it.
+const TinyImages = (() => {
+  const cache = new Map();
+  const toSrc = p => /^https?:\/\//i.test(p) ? p : window.__TAURI__?.core?.convertFileSrc ? window.__TAURI__.core.convertFileSrc(p) : p;
+  async function fill(img) {
+    const note = state.note?.path;
+    if (!note || img.dataset.loading) return;
+    img.dataset.loading = '1';
+    const key = `${note}\n${img.dataset.ref}`;
+    try {
+      if (!cache.has(key)) cache.set(key, invoke('resolve_image', { note, target: img.dataset.ref }));
+      const p = await cache.get(key);
+      if (p) img.src = toSrc(p);
+      else missing(img);
+    } catch { missing(img); }
+  }
+  // A file that can't be found shows as its name, not a broken-image icon.
+  function missing(img) {
+    const s = document.createElement('span');
+    s.className = 'note-img-missing';
+    s.textContent = img.dataset.ref;
+    s.title = `Can’t find ${img.dataset.ref} in your notes folder`;
+    img.replaceWith(s);
+  }
+  const scan = root => { for (const img of root.querySelectorAll('img.note-img:not([src])')) fill(img); };
+  new MutationObserver(() => scan($('note'))).observe($('note'), { childList: true, subtree: true });
+  // Paste or drop an image: save it beside the note in attachments/ and insert its link.
+  const imageFiles = dt => [...(dt?.files || [])].filter(f => /^image\//.test(f.type));
+  const b64 = f => new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = fail; r.readAsDataURL(f); });
+  async function addImages(files) {
+    const note = state.note?.path;
+    if (!note || !files.length) return;
+    for (const f of files) {
+      const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', ' ');
+      const name = f.name && f.name !== 'image.png' ? f.name : `Pasted image ${stamp}.${ext}`;
+      try { editor.cmd('image', await invoke('save_image', { note, name, data: await b64(f) })); }
+      catch (err) { notice(`Couldn’t add the image: ${err}`); }
+    }
+  }
+  $('editor').addEventListener('paste', e => {
+    const files = imageFiles(e.clipboardData);
+    if (!files.length) return;
+    e.preventDefault(); e.stopImmediatePropagation(); addImages(files);
+  }, true);
+  $('editor').addEventListener('dragover', e => { if ([...(e.dataTransfer?.items || [])].some(i => i.kind === 'file')) e.preventDefault(); }, true);
+  $('editor').addEventListener('drop', e => {
+    const files = imageFiles(e.dataTransfer);
+    if (!files.length) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    // Put the caret where the image was dropped.
+    if (editor.view) { const pos = editor.view.posAtCoords({ x: e.clientX, y: e.clientY }); if (pos != null) editor.view.dispatch({ selection: { anchor: pos } }); }
+    else if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(e.clientX, e.clientY); if (r) { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); } }
+    addImages(files);
+  }, true);
+  return { scan, clear: () => cache.clear() };
+})();
+listen('notes-changed', () => TinyImages.clear()).catch?.(() => {});

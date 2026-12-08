@@ -45,6 +45,8 @@ jobs:
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/ui-smoke.cjs
       - name: CodeMirror engine smoke test
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/cm-smoke.cjs
+      - name: Images smoke test
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/images-smoke.cjs
       - name: Panes and narrow layout smoke test
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/panes-smoke.cjs
       - name: Keep screenshots
@@ -56,4 +58,5 @@ jobs:
             artifacts/ui-smoke/
             artifacts/cm-smoke/
             artifacts/panes-smoke/
+            artifacts/images-smoke/
           retention-days: 14

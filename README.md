@@ -90,6 +90,9 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
 - **The sidebar button** at the left of the header hides the sidebar, then the note list, for just the
   note (⌘\\ steps through). Drag a column's edge to resize it. In a narrow window the topics move into
   the header menu, and below that the window shows the list or the note.
+- **Images** in your notes show inline, both `![[photo.png]]` and `![alt](photo.png)`, found the way
+  Obsidian finds them. Paste or drop an image into a note to save it in an `attachments/` folder next to
+  the note.
 - **Double-click** empty space in the note list to start a note, or in the sidebar to add a topic.
 - **Topics** live in the sidebar. A topic shows its own notes plus its subtopics' notes. Hover a topic
   to swap its icon for a chevron that expands its subtopics. Right-click a topic to add a subtopic,

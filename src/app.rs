@@ -50,7 +50,7 @@ pub fn run(background: bool) {
         .invoke_handler(tauri::generate_handler![
             library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
-            create_topic, rename_topic, remove_topic, open_sticky, close_note, drag_note, reveal_note, open_note_file, note_file_path,
+            create_topic, rename_topic, remove_topic, open_sticky, close_note, drag_note, reveal_note, open_note_file, note_file_path, resolve_image, save_image,
             open_link, open_settings, close_settings, open_basics, close_basics, app_info, open_about_link, check_for_updates
         ])
         .setup(move |app| {
@@ -418,6 +418,29 @@ fn reveal_note(path: String) -> Res<()> {
         let dir = file.parent().map(|p| p.to_path_buf()).unwrap_or(root);
         open::that_detached(dir).map_err(|e| e.to_string())
     }
+}
+
+/// Where an image embed in a note points: a URL the webview can load, or None if not found.
+#[tauri::command]
+fn resolve_image(app: AppHandle, note: String, target: String) -> Res<Option<String>> {
+    let t = target.trim();
+    if t.starts_with("https://") || t.starts_with("http://") { return Ok(Some(t.to_string())); }
+    let root = library::require_root()?;
+    library::check_rel(&note)?;
+    let Some(path) = crate::images::resolve(&root, &note, t) else { return Ok(None) };
+    let _ = app.asset_protocol_scope().allow_file(&path);
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Saves a pasted or dropped image beside the note and returns the link to insert.
+#[tauri::command]
+fn save_image(note: String, name: String, data: String) -> Res<String> {
+    use base64::Engine;
+    let root = library::require_root()?;
+    library::check_rel(&note)?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(|e| e.to_string())?;
+    if bytes.len() > 50 * 1024 * 1024 { return Err("That image is over 50 MB.".into()); }
+    crate::images::save(&root, &note, &name, &bytes)
 }
 
 #[tauri::command]

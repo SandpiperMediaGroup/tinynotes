@@ -10,7 +10,7 @@ vaults. It is the sibling of [TinyTasks](https://github.com/SandpiperMediaGroup/
 look and behave like it: same themes, header menu, sizes, sticky notes and agent setup.
 
 - **Rust + Tauri 2** in `src/`: `app.rs` (window, tray and commands), `library.rs` (reading and writing
-  notes), `frontmatter.rs`, `links.rs` (wikilinks and backlinks), `search.rs`, `mcp.rs` (the
+  notes), `frontmatter.rs`, `images.rs` (finding and saving images), `links.rs` (wikilinks and backlinks), `search.rs`, `mcp.rs` (the
   `tinynotes mcp` stdio server), `launch.rs`, `notify.rs`, `updates.rs`.
 - **Vanilla JavaScript UI** in `ui/` with no build step. `app.js` runs the main window, `editor.js` is
   the classic editor, `cm-editor.js` is the CodeMirror editor, and `markdown.js` renders Markdown.
@@ -43,6 +43,7 @@ cargo build && python3 scripts/mcp-smoke.py target/debug/tinynotes   # the MCP p
 node scripts/ui-smoke.cjs                    # main UI with a mocked backend
 node scripts/cm-smoke.cjs                    # CodeMirror editor and editing styles
 node scripts/panes-smoke.cjs                 # sidebar/list toggling, resizing, narrow windows
+node scripts/images-smoke.cjs                # image embeds in both editors, pasting images
 ```
 
 The UI scripts need Playwright. Browser checks use a mocked backend, so they don't prove native

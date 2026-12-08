@@ -86,7 +86,7 @@ fn rel_of(root: &Path, p: &Path) -> Option<String> {
     Some(r.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/"))
 }
 
-fn skip_dir(name: &str) -> bool {
+pub(crate) fn skip_dir(name: &str) -> bool {
     name.starts_with('.') || name == "node_modules"
 }
 
