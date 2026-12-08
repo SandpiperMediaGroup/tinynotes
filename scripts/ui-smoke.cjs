@@ -26,7 +26,7 @@ fs.mkdirSync(out, { recursive: true });
     await page.waitForSelector('.row');
     assert.equal(await page.locator('#onboard').isHidden(), true, 'no onboarding when topics exist');
     assert.equal(await page.locator('header').count(), 1, 'one header bar');
-    assert.equal(await page.textContent('#heading'), 'Recent');
+    assert.equal(await page.textContent('#heading'), 'All Notes');
     assert.equal(await page.textContent('#count'), '4');
     // The newest note opens first.
     await page.waitForFunction(() => document.querySelector('#title').textContent === '2026-12-07');

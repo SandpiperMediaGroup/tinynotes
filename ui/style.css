@@ -121,7 +121,7 @@ body.no-sidebar #sidebar { display: none; }
 .nav-row .more { visibility: hidden; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 5px; color: var(--muted); }
 .nav-row .more svg { width: 14px; height: 14px; }
 .nav-row:hover .more, .nav-row .more:focus-visible { visibility: visible; }
-.nav-row:hover .n { display: none; }
+.topic-row:hover .n { display: none; }
 .nav-row .more:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 #sidebar > .menu-sep { margin: 12px 0 7px; flex: none; }
 .sidebar-heading { display: flex; align-items: center; justify-content: space-between; color: var(--muted); padding-left: 8px; font-size: 11px; }

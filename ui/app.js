@@ -4,12 +4,15 @@ const { listen } = window.__TAURI__.event;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+const windows = /Win/.test(navigator.platform);
+// Name the file manager the way each system does.
+for (const el of document.querySelectorAll('.reveal-label')) el.textContent = mac ? 'Show in Finder' : windows ? 'Show in File Explorer' : 'Show in folder';
 const stickyPath = new URLSearchParams(location.search).get('note');
 if (stickyPath) document.body.classList.add('sticky-note');
 else if (mac) document.body.classList.add('mac-titlebar');
 
 const ICON = {
-  recent: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  recent: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg>',
   starred: '<svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>',
   agents: '<svg viewBox="0 0 24 24"><path d="M12 3c.6 4.5 2.5 6.4 7 7-4.5.6-6.4 2.5-7 7-.6-4.5-2.5-6.4-7-7 4.5-.6 6.4-2.5 7-7z"/></svg>',
   chevron: '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
@@ -17,7 +20,7 @@ const ICON = {
   x: '<svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg>',
   spark: '<svg viewBox="0 0 24 24"><path d="M12 3c.6 4.5 2.5 6.4 7 7-4.5.6-6.4 2.5-7 7-.6-4.5-2.5-6.4-7-7 4.5-.6 6.4-2.5 7-7z"/></svg>',
 };
-const VIEWS = { recent: 'Recent', starred: 'Starred', agents: 'From agents' };
+const VIEWS = { recent: 'All Notes', starred: 'Starred', agents: 'From Agents' };
 
 const store = {
   get(key, fallback) { try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; } },
@@ -122,7 +125,7 @@ function viewNotes() {
 }
 
 function viewTitle() {
-  return state.view.kind === 'topic' ? topicLabel(state.view.topic) : VIEWS[state.view.kind] || 'Recent';
+  return state.view.kind === 'topic' ? topicLabel(state.view.topic) : VIEWS[state.view.kind] || 'All Notes';
 }
 
 // ---- rendering: sidebar ----
@@ -806,6 +809,9 @@ $('row-menu').onclick = e => {
   if (b.dataset.action === 'sticky') call('open_sticky', { path }).catch(() => {});
   if (b.dataset.action === 'star') toggleStar(path, !note?.starred);
   if (b.dataset.action === 'trash') trash(path);
+  if (b.dataset.action === 'reveal') call('reveal_note', { path }).catch(() => {});
+  if (b.dataset.action === 'open-file') call('open_note_file', { path }).catch(() => {});
+  if (b.dataset.action === 'copy-path') call('note_file_path', { path }).then(p => navigator.clipboard.writeText(p)).catch(() => {});
 };
 
 // A small search-as-you-type picker (topics, notes to link, a URL).

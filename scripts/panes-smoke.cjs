@@ -23,6 +23,16 @@ const { installMock } = require('./ui-mock.cjs');
     const visible = sel => page.locator(sel).isVisible();
     const headingWidth = () => page.locator('#heading').evaluate(el => el.getBoundingClientRect().width);
 
+    // Fixed views are named as in the app; hovering one keeps its count.
+    assert.equal(await page.textContent('#heading'), 'All Notes');
+    await page.locator('#primary-nav .nav-row').first().hover();
+    assert.equal(await page.locator('#primary-nav .nav-row .n').first().isVisible(), true, 'count stays on hover');
+    // Right-clicking a note offers Finder and file actions.
+    await page.locator('.row').first().click({ button: 'right' });
+    assert.equal(await page.locator('#row-menu [data-action="reveal"]').textContent(), 'Show in Finder');
+    await page.click('#row-menu [data-action="copy-path"]');
+    await page.waitForFunction(() => (window.testClipboard || '').startsWith('/Users/you/Notes/'));
+
     // Three columns -> no sidebar -> just the note -> back.
     assert.equal(await visible('#sidebar'), true);
     await page.click('#panes-toggle');

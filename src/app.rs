@@ -50,7 +50,7 @@ pub fn run(background: bool) {
         .invoke_handler(tauri::generate_handler![
             library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
-            create_topic, rename_topic, remove_topic, open_sticky, close_note, drag_note, reveal_note,
+            create_topic, rename_topic, remove_topic, open_sticky, close_note, drag_note, reveal_note, open_note_file, note_file_path,
             open_link, open_settings, close_settings, open_basics, close_basics, app_info, open_about_link, check_for_updates
         ])
         .setup(move |app| {
@@ -399,8 +399,39 @@ fn drag_note(window: tauri::WebviewWindow) -> Res<()> {
 fn reveal_note(path: String) -> Res<()> {
     let root = library::require_root()?;
     library::check_rel(&path)?;
-    let dir = root.join(&path).parent().map(|p| p.to_path_buf()).unwrap_or(root);
-    open::that_detached(dir).map_err(|e| e.to_string())
+    let file = root.join(&path);
+    // Select the note itself in Finder or File Explorer; elsewhere open its folder.
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg("-R").arg(&file).spawn().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(windows)]
+    {
+        let mut arg = std::ffi::OsString::from("/select,");
+        arg.push(&file);
+        std::process::Command::new("explorer").arg(arg).spawn().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[allow(unreachable_code)]
+    {
+        let dir = file.parent().map(|p| p.to_path_buf()).unwrap_or(root);
+        open::that_detached(dir).map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+fn open_note_file(path: String) -> Res<()> {
+    let root = library::require_root()?;
+    library::check_rel(&path)?;
+    open::that_detached(root.join(&path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn note_file_path(path: String) -> Res<String> {
+    let root = library::require_root()?;
+    library::check_rel(&path)?;
+    Ok(root.join(&path).to_string_lossy().into_owned())
 }
 
 /// Links in notes may come from anywhere (agents, imported vaults), so only web links and deep

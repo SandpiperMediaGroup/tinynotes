@@ -85,7 +85,7 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
 - **Organize an existing library** the way you like. TinyNotes offers three choices: **Ask your agent**
   (recommended) copies a short prompt for your AI agent, which reads your notes and adds a `topics:`
   property to each file; **Use my folders** shows top-level folders as topics and subfolders as
-  subtopics, without changing files; **Start flat** shows everything in Recent. Change it later from
+  subtopics, without changing files; **Start flat** shows everything in All Notes. Change it later from
   the title menu with **Organize topics…**.
 - **The sidebar button** at the left of the header hides the sidebar, then the note list, for just the
   note (⌘\\ steps through). Drag a column's edge to resize it. In a narrow window the topics move into
@@ -95,7 +95,7 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
   to swap its icon for a chevron that expands its subtopics. Right-click a topic to add a subtopic,
   rename it, or remove it; removing a topic never deletes notes. Add a note to more topics with the
   chips under its title.
-- **Recent, Starred, and From agents** are the fixed views above Topics. Click the title in the
+- **All Notes, Starred, and From Agents** are the fixed views above Topics. Click the title in the
   header for the same views, plus **Change folder…**, **Organize topics…**, **TinyNotes basics…**
   and **Settings**.
 - **⌘K** (Ctrl+K on Windows) searches every note as you type: all words must match, titles rank first,
