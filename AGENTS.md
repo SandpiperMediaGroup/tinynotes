@@ -9,11 +9,12 @@ TinyNotes is a desktop notes app for a folder of plain Markdown files, including
 vaults. It is the sibling of [TinyTasks](https://github.com/SandpiperMediaGroup/tinytasks) and should
 look and behave like it: same themes, header menu, sizes, sticky notes and agent setup.
 
-- **Rust + Tauri 2** in `src/`: `app.rs` (window, tray and commands), `menu.rs` (the menu bar; items send a `menu` event to the main window), `welcome.html` is the first-start window, `library.rs` (reading and writing
+- **Rust + Tauri 2** in `src/`: `app.rs` (window, tray and commands), `menu.rs` (the menu bar; items send a `menu` event to the main window), `library.rs` (reading and writing
   notes), `frontmatter.rs`, `images.rs` (finding and saving images), `links.rs` (wikilinks and backlinks), `search.rs`, `mcp.rs` (the
   `tinynotes mcp` stdio server), `launch.rs`, `notify.rs`, `updates.rs`.
 - **Vanilla JavaScript UI** in `ui/` with no build step. `app.js` runs the main window, `editor.js` is
   the classic editor, `cm-editor.js` is the CodeMirror editor, and `markdown.js` renders Markdown.
+  `settings.html`, `basics.html` and `welcome.html` (the first-start guide) are their own windows.
   `ui/vendor/codemirror.js` is a committed bundle; rebuild it with `npm run build:codemirror` only
   when changing `ui-src/`.
 - **Specs** in `specs/NNN-*/` follow Spec Kit (`.specify/`, skills in `.agents/skills/speckit-*`).
