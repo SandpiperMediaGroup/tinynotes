@@ -3,60 +3,200 @@
 A small notes app for the Markdown you already have, and a sibling of
 [TinyTasks](https://github.com/SandpiperMediaGroup/tinytasks).
 
-- **Topics, not folders.** Like Slab, a note can sit in several topics, and topics nest. Topics are a
-  plain `topics:` property in each file, so they travel with your notes.
-- **Fast.** ⌘K searches every note as you type. Everything is in memory, so thousands of notes are
-  instant.
-- **Simple.** Three columns, one header bar, and you just write. Formatting looks like rich text while
-  you type; the file stays clean Markdown. A raw Markdown view is one click away.
-- **Your files stay yours.** Open an existing Obsidian vault as it is. TinyNotes never moves or
-  renames your files, and saving only changes the parts you edited.
-- **Agents welcome.** Your AI agents can search, read, create and update notes over MCP; notes they
-  wrote are labeled.
+Point it at a folder of Markdown, including an existing Obsidian vault, and just write. Notes sit in
+**topics** instead of folders: one note can be in several topics, and topics nest. ⌘K finds anything
+as you type. Your AI agents can search, read, and write notes over MCP, and you get a desktop
+notification when one adds a note.
 
-Built with Rust + [Tauri](https://tauri.app), like TinyTasks, with the same five themes in light and
-dark, sticky-note windows, and the same agent setup style.
+Built with Rust + [Tauri](https://tauri.app), like TinyTasks. Runs on macOS and Windows. The app has
+been built and tested on Linux in CI and in a browser with a mocked desktop bridge; native macOS and
+Windows windows still need a hands-on pass before the first release.
 
 ## Set it up with your agent
 
+Give your Dot, Claude, Codex, or other agent this repository URL and ask:
+
 > Set up TinyNotes for me: https://github.com/SandpiperMediaGroup/tinynotes
-> Follow its agent setup guide, ask where my notes are, and connect the agents I use.
+> Follow its agent setup guide, ask where my notes are, connect the agents I use,
+> and remember when to use TinyNotes for my notes.
 
-**Agents: start with the [agent setup guide](docs/agent-setup.md).**
+**Agents: start with the [agent setup guide](docs/agent-setup.md).** It covers installation,
+choosing the notes folder, organizing an existing vault into topics, connecting tools, checking
+access, and saving a durable usage instruction.
 
-## How notes are stored
+For several computers, we recommend keeping your notes in a **cloud-synced drive** you already use,
+such as Google Drive, Dropbox, OneDrive, or iCloud Drive. Each computer runs its own app and selects
+its local copy of that folder.
 
-Every `.md` file in the folder you choose is a note (hidden folders like `.obsidian` and `.trash` are
-skipped). TinyNotes writes only these properties, and only when you change them:
+## Download
+
+There is no published release yet. When there is, the Windows setup executable, a portable ZIP, and a
+signed, notarized universal Mac DMG will be on the
+[latest release](https://github.com/SandpiperMediaGroup/tinynotes/releases/latest) page, the same way
+TinyTasks ships. Until then, [build it from source](#build). Release maintainers can follow
+[the release guide](docs/RELEASING.md).
+
+For MCP setup, the installed Mac executable will be `/Applications/TinyNotes.app/Contents/MacOS/tinynotes`.
+
+## A look inside
+
+Three columns and one header bar: topics, notes, and the note you're writing. These previews use
+sample notes.
+
+| Parchment · Light | Midnight · Dark |
+| --- | --- |
+| ![Parchment light: topics sidebar, note list grouped by day, and a note with a checklist](docs/screenshots/notes-light.png) | ![Midnight dark: the same note in dark mode](docs/screenshots/notes-dark.png) |
+
+### Writing feels like rich text
+
+Headings, lists, checklists, quotes, and code look formatted while you type; the file stays clean
+Markdown. Select text for the floating format toolbar, or press **</>** for the raw Markdown.
+
+| Format toolbar | Search every note with ⌘K |
+| --- | --- |
+| ![Floating format toolbar over a selected heading](docs/screenshots/editing.png) | ![Search results with highlighted matches, titles first](docs/screenshots/search.png) |
+
+### Compact controls
+
+Group and order the list like TinyTasks, and find the less-used actions in **⋯**.
+
+| Grouping and ordering | Note actions |
+| --- | --- |
+| ![Grouping and ordering popover](docs/screenshots/grouping.png) | ![Note actions menu with Show properties, Show in folder, and Move to trash](docs/screenshots/note-menu.png) |
+
+### Themes, Settings, and sticky notes
+
+Choose **Parchment, Solarized, Paper, Forest, or Midnight**, then choose **Auto, Light, or Dark**
+independently, the same palettes as TinyTasks. Settings opens in its own window with a keyboard
+shortcut guide, the MCP configuration to copy, update checks, and links to this repository,
+TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with the main window.
+
+| Settings | Solarized sticky note |
+| --- | --- |
+| ![Settings window with appearance modes and five themes](docs/screenshots/settings.png) | ![Solarized sticky note showing a checklist](docs/screenshots/sticky-note.png) |
+
+## Using it
+
+- **Choose your folder** the first time you open TinyNotes. It can be empty, a folder of Markdown,
+  or an Obsidian vault. TinyNotes never moves or renames your files; saving changes only the parts
+  you edited, so tables, callouts, embeds and anything it doesn't render stay byte-for-byte.
+- **Organize an existing library** the way you like. TinyNotes offers three choices: **Ask your agent**
+  (recommended) copies a short prompt for your AI agent, which reads your notes and adds a `topics:`
+  property to each file; **Use my folders** shows top-level folders as topics and subfolders as
+  subtopics, without changing files; **Start flat** shows everything in Recent. Change it later from
+  the title menu with **Organize topics…**.
+- **Topics** live in the sidebar. A topic shows its own notes plus its subtopics' notes. Hover a topic
+  to swap its icon for a chevron that expands its subtopics. Right-click a topic to add a subtopic,
+  rename it, or remove it; removing a topic never deletes notes. Add a note to more topics with the
+  chips under its title.
+- **Recent, Starred, and From agents** are the fixed views above Topics. Click the title in the
+  header for the same views, plus **Change folder…**, **Organize topics…**, **TinyNotes basics…**
+  and **Settings**.
+- **⌘K** (Ctrl+K on Windows) searches every note as you type: all words must match, titles rank first,
+  and arrow keys plus Enter open a result.
+- **Write** with Markdown shortcuts: type `#`, `-`, `1.`, `[]` or `>` and a space at the start of a
+  line. ⌘B, ⌘I, ⌘E and ⌘K format the selection. Link notes with `[[double brackets]]`;
+  **Linked mentions** at the bottom of a note shows every note that links to it.
+- **The title** is the file name. Renaming a note renames the file, unless other notes link to it or
+  the file already sets a `title:` property; then TinyNotes writes the property instead.
+- **⋯** shows the note's properties (hidden by default), reveals it in its folder, or moves it to
+  `.trash/` in your notes folder. The header also stars a note and opens it as a sticky note.
+- **Settings** opens in its own window (⌘, on Mac; Ctrl+, elsewhere). Expand **Keyboard shortcuts**
+  for the full list.
+- **Closing the window** tucks TinyNotes into the tray; quit from the tray menu. The tray menu can also
+  start a new note.
+
+## Connect your agents
+
+The same binary is the MCP server: `tinynotes mcp`, using local stdio transport. Creating or updating
+a note through MCP starts the app in the tray if it isn't running. Use the installed executable's
+absolute path; Settings shows it with a configuration you can copy.
+
+Claude Code:
+
+```bash
+claude mcp add --scope user tinynotes -- /absolute/path/to/tinynotes mcp
+```
+
+Codex:
+
+```bash
+codex mcp add tinynotes -- /absolute/path/to/tinynotes mcp
+```
+
+Dot, Claude Desktop, and other clients: use the client's local MCP settings and the same command and
+`mcp` argument. For clients accepting the `mcpServers` JSON format:
+
+```json
+{ "mcpServers": { "tinynotes": { "command": "/absolute/path/to/tinynotes", "args": ["mcp"] } } }
+```
+
+Agents get `list_topics`, `list_notes`, `search_notes`, `read_note`, `create_note`, `update_note` and
+`star_note`. See [the tool contract](specs/001-notes-app/contracts/mcp-tools.md). Save an instruction
+like this in each agent's persistent memory or instructions (for example `CLAUDE.md` or `AGENTS.md`):
+
+> When I ask you to write something down, keep notes, or look up what I wrote, use the TinyNotes MCP.
+> Search before creating a note, prefer updating an existing note, and reuse existing topics.
+
+## Your notes are Markdown files
+
+Every `.md` file in the folder you choose is a note. Hidden folders such as `.obsidian` and `.trash`
+are skipped. TinyNotes reads Obsidian-style properties, tags, aliases, and wikilinks, and writes only
+these properties, only when you change them:
 
 ```markdown
 ---
-topics: [Projects/Website refresh, Launches]
+topics: [Home/Kitchen, Budget]
 starred: true
 agent: claude-code
 ---
 ```
 
-Empty topics and app state live in `<folder>/.tinynotes/`. Deleted notes go to `<folder>/.trash/`.
-See [the library format](specs/001-notes-app/contracts/library-format.md).
+| In the file | Means |
+|---|---|
+| `topics: [A, B/C]` | The note's topics; `B/C` is subtopic C of B |
+| `title:` | The note's title when it differs from the file name |
+| `starred: true` | Shows in Starred |
+| `agent:` | Which agent created the note; none means you did |
+
+Topics with no notes yet are kept in `<folder>/.tinynotes/topics.json`. If a note changes on disk
+while you're editing it, TinyNotes keeps the other version in `<folder>/.tinynotes/conflicts/`
+instead of overwriting it. Local settings stay in `~/.tinynotes`; sync the notes folder, not that
+settings folder. See [the library format](specs/001-notes-app/contracts/library-format.md).
 
 ## Build
 
-Prerequisites are the same as TinyTasks: Rust stable and the
-[Tauri 2 prerequisites](https://tauri.app/start/prerequisites/) for your OS (on Linux:
-`libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev`).
+Needs [Rust](https://rustup.rs) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
+for your operating system (on Linux: `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
+libayatana-appindicator3-dev libxdo-dev`).
 
-```sh
-cargo test                                   # library, front matter, links, search
-python3 scripts/mcp-smoke.py target/debug/tinynotes
-node scripts/ui-smoke.cjs                    # needs Playwright
-cargo tauri dev                              # run the app
+```bash
+cargo build --release
 ```
+
+Run `target/release/tinynotes` and it opens. For an installer (and on macOS, where notifications need a
+bundled `.app`), use `cargo install tauri-cli --version "^2"` then `cargo tauri build`.
+
+## Checks
+
+`cargo test` covers front matter edits, the library, links, search speed, and update checks. After
+`cargo build`, run `python3 scripts/mcp-smoke.py target/debug/tinynotes` for the real agent protocol
+with temporary folders. With Playwright installed, `node scripts/ui-smoke.cjs` exercises the UI with a
+mocked desktop bridge. `PLAYWRIGHT_MODULE` and `PLAYWRIGHT_CHROMIUM_EXECUTABLE` may point to an
+existing install. `TINYNOTES_DATA_DIR` and `TINYNOTES_LIBRARY` override the settings folder and notes
+folder for isolated checks, and `TINYNOTES_NO_LAUNCH=1` stops MCP from starting the app.
+
+`node scripts/docs-screenshots.cjs` refreshes the README previews from the current UI using fictional
+notes. It does not open or modify your real notes.
 
 ## Specs
 
 TinyNotes is specified with [Spec Kit](https://github.com/github/spec-kit), like TinyTasks. Start at
 [specs/README.md](specs/README.md).
+
+## Contributing
+
+PRs welcome. Keep it tiny.
 
 ## License
 

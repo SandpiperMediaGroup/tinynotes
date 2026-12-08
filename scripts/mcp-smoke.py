@@ -16,7 +16,7 @@ data = Path(tempfile.mkdtemp(prefix="tinynotes-data-"))
 (lib / "Projects" / "Launch day notes.md").write_text("---\nstatus: final\ntopics: [Launches]\n---\nThe [[Redirect map]] is final.\n")
 (lib / ".obsidian").mkdir()
 
-env = dict(os.environ, TINYNOTES_LIBRARY=str(lib), TINYNOTES_DATA_DIR=str(data))
+env = dict(os.environ, TINYNOTES_LIBRARY=str(lib), TINYNOTES_DATA_DIR=str(data), TINYNOTES_NO_LAUNCH="1")
 proc = subprocess.Popen([exe, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
 n = 0
 

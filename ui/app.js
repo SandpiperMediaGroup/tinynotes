@@ -606,6 +606,7 @@ $('sidebar-toggle').onclick = () => {
 if (store.get('sidebar', true) === false) { document.body.classList.add('no-sidebar'); $('sidebar-toggle').setAttribute('aria-checked', 'false'); }
 $('change-folder').onclick = () => { closeMenus(); pickFolder(); };
 $('organize-open').onclick = () => { closeMenus(); showOnboarding(true); };
+$('basics-open').onclick = () => { closeMenus(); call('open_basics').catch(() => {}); };
 $('settings-open').onclick = () => { closeMenus(); call('open_settings').catch(() => {}); };
 
 function placeFloating(menu, x, y) {

@@ -3,7 +3,8 @@
 //! computer through a synced folder, and tells every window when something changed.
 
 use crate::library::{self, Library, Organize, Res};
-use crate::{links, search};
+use crate::{launch, links, notify, search};
+use std::collections::HashSet;
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -28,19 +29,32 @@ impl Shared {
 }
 
 pub fn run(background: bool) {
-    tauri::Builder::default()
+    notify::init_process();
+    let builder = tauri::Builder::default()
+        // Must be first: a second launch just focuses the running app (or does nothing
+        // when an agent's MCP server starts it quietly).
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if !args.iter().any(|a| a == "--background") { show(app); }
+            if launch::quiet_requested() {
+                launch::clear_quiet_request();
+            } else if !args.iter().any(|a| a == "--background") {
+                show(app);
+            }
         }))
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_dialog::init());
+    #[cfg(not(windows))]
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    builder
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
             library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
             create_topic, rename_topic, remove_topic, open_sticky, close_note, drag_note, reveal_note,
-            open_link, open_settings, close_settings, app_info, open_about_link
+            open_link, open_settings, close_settings, open_basics, close_basics, app_info, open_about_link, check_for_updates
         ])
         .setup(move |app| {
+            launch::clear_quiet_request();
+            launch::heartbeat();
+            let identity_just_registered = notify::init(app.handle());
             let menu = Menu::with_items(app, &[
                 &MenuItem::with_id(app, "show", "Show TinyNotes", true, None::<&str>)?,
                 &MenuItem::with_id(app, "new", "New note", true, None::<&str>)?,
@@ -65,7 +79,7 @@ pub fn run(background: bool) {
             if let Some(icon) = icon { tray = tray.icon(icon); }
             tray.build(app)?;
             if !background { show(app.handle()); }
-            watch(app.handle().clone());
+            watch(app.handle().clone(), identity_just_registered);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -79,9 +93,12 @@ pub fn run(background: bool) {
         })
         .build(tauri::generate_context!())
         .expect("error while building TinyNotes")
-        .run(|_app, _event| {
+        .run(|_app, event| match event {
+            // However we exit (tray, Cmd+Q, logoff), tell agents we're gone so they relaunch us.
+            tauri::RunEvent::Exit => launch::stopped(),
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = _event { show(_app); }
+            tauri::RunEvent::Reopen { .. } => show(_app),
+            _ => {}
         });
 }
 
@@ -95,22 +112,62 @@ pub fn show(app: &AppHandle) {
 
 /// Background thread: re-scans the folder's file times and sizes (works on synced and network
 /// drives where change notifications don't) and tells the windows when anything moved.
-fn watch(app: AppHandle) {
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(1500));
-        let state = app.state::<Shared>();
-        let changed = match library::root() {
-            Some(root) => {
-                let Ok(mut guard) = state.0.lock() else { continue };
-                match guard.as_mut() {
-                    Some(l) if l.root == root => l.refresh(),
-                    _ => { *guard = Some(Library::load(&root)); true }
-                }
+fn watch(app: AppHandle, identity_just_registered: bool) {
+    std::thread::spawn(move || {
+        if identity_just_registered {
+            std::thread::sleep(Duration::from_secs(4)); // let Windows index the new shortcut
+        }
+        let mut ticks = 0u32;
+        loop {
+            ticks += 1;
+            if ticks % 3 == 0 {
+                launch::heartbeat(); // ~every 4.5s; lets agents know we're running
             }
-            None => false,
-        };
-        if changed { let _ = app.emit("notes-changed", ()); }
+            let state = app.state::<Shared>();
+            let mut fresh = Vec::new();
+            let changed = match library::root() {
+                Some(root) => {
+                    let Ok(mut guard) = state.0.lock() else { continue };
+                    let changed = match guard.as_mut() {
+                        Some(l) if l.root == root => l.refresh(),
+                        _ => { *guard = Some(Library::load(&root)); true }
+                    };
+                    if changed {
+                        if let Some(l) = guard.as_ref() { fresh = unseen(l); }
+                    }
+                    changed
+                }
+                None => false,
+            };
+            if !fresh.is_empty() { notify::new_notes(&app, &fresh); }
+            if changed { let _ = app.emit("notes-changed", ()); }
+            std::thread::sleep(Duration::from_millis(1500));
+        }
     });
+}
+
+/// Notes agents added that this computer hasn't announced yet. Remembered per computer (in
+/// `~/.tinynotes/notified`), so with a synced folder each machine notifies once.
+fn unseen(lib: &Library) -> Vec<library::Note> {
+    let state = library::data_dir().join("notified");
+    let folder = lib.root.to_string_lossy().into_owned();
+    let saved = std::fs::read_to_string(&state).unwrap_or_default();
+    let mut lines = saved.lines();
+    let from_agents: Vec<&library::Note> = lib.notes.iter().filter(|n| !n.agent.is_empty()).collect();
+    let seen: HashSet<String> = if lines.next() == Some(folder.as_str()) {
+        lines.map(String::from).collect()
+    } else {
+        // A new folder: don't announce its whole history, only what just arrived.
+        let recent = library::now_ms() - 120_000;
+        from_agents.iter().filter(|n| n.modified < recent).map(|n| n.path.clone()).collect()
+    };
+    let new: Vec<library::Note> = from_agents.iter().filter(|n| !seen.contains(&n.path)).map(|n| (*n).clone()).collect();
+    let all: Vec<String> = from_agents.iter().map(|n| n.path.clone()).collect();
+    let out = std::iter::once(folder).chain(all).collect::<Vec<_>>().join("\n");
+    if out != saved {
+        let _ = std::fs::write(&state, out);
+    }
+    new
 }
 
 fn changed(app: &AppHandle) {
@@ -348,6 +405,8 @@ fn open_about_link(destination: &str) -> Res<()> {
     let url = match destination {
         "source" => "https://github.com/SandpiperMediaGroup/tinynotes",
         "tinytasks" => "https://github.com/SandpiperMediaGroup/tinytasks",
+        "timecal" => "https://trytimecal.com",
+        "releases" => crate::updates::RELEASES_URL,
         "agent-setup" => "https://github.com/SandpiperMediaGroup/tinynotes/blob/main/docs/agent-setup.md",
         _ => return Err("Unknown About link.".into()),
     };
@@ -362,6 +421,34 @@ fn app_info() -> Res<Value> {
         "library": library::root(),
         "mcp": { "mcpServers": { "tinynotes": { "command": executable, "args": ["mcp"] } } }
     }))
+}
+
+#[tauri::command]
+async fn check_for_updates(app: AppHandle, force: bool) -> Res<crate::updates::Status> {
+    let status = tauri::async_runtime::spawn_blocking(move || crate::updates::check(force))
+        .await.map_err(|_| "The update check could not finish.".to_string())??;
+    let _ = app.emit("updates-changed", &status);
+    Ok(status)
+}
+
+#[tauri::command]
+async fn open_basics(app: AppHandle) -> Res<()> {
+    if let Some(window) = app.get_webview_window("basics") {
+        window.unminimize().map_err(|e| e.to_string())?;
+        window.show().map_err(|e| e.to_string())?;
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    tauri::WebviewWindowBuilder::new(&app, "basics", tauri::WebviewUrl::App("basics.html".into()))
+        .title("TinyNotes basics").inner_size(440.0, 600.0).min_inner_size(320.0, 300.0)
+        .center().disable_drag_drop_handler()
+        .build().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn close_basics(window: tauri::WebviewWindow) -> Res<()> {
+    if window.label() != "basics" { return Err("Only Basics can be closed here.".into()); }
+    window.close().map_err(|e| e.to_string())
 }
 
 #[tauri::command]

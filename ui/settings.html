@@ -20,9 +20,12 @@
             <div><dt>Search every note</dt><dd><kbd data-key="primary">⌘</kbd><kbd>K</kbd></dd></div>
             <div><dt>New note</dt><dd><kbd data-key="primary">⌘</kbd><kbd>N</kbd></dd></div>
             <div><dt>Next or previous result</dt><dd><kbd>↓</kbd><span>or</span><kbd>↑</kbd></dd></div>
+            <div><dt>Next control</dt><dd><kbd>Tab</kbd></dd></div>
+            <div><dt>Previous control</dt><dd><kbd>Shift</kbd><kbd>Tab</kbd></dd></div>
             <div><dt>Show Markdown</dt><dd><kbd data-key="primary">⌘</kbd><kbd>Shift</kbd><kbd>M</kbd></dd></div>
             <div><dt>Open Settings</dt><dd><kbd data-key="primary">⌘</kbd><kbd>,</kbd></dd></div>
             <div><dt>Close Settings or a sticky note</dt><dd><kbd data-key="primary">⌘</kbd><kbd>W</kbd></dd></div>
+            <div><dt>Close Settings or menu</dt><dd><kbd>Esc</kbd></dd></div>
           </dl>
           <h3>Writing</h3>
           <dl class="shortcut-list">
@@ -55,11 +58,14 @@
       <section class="settings-about" aria-labelledby="about-heading">
         <h2 id="about-heading">About TinyNotes</h2>
         <p id="installed-version">Loading version…</p>
+        <div class="settings-actions"><button id="check-updates">Check for updates</button><button id="settings-download" hidden>View download ↗</button></div>
+        <p id="update-status" role="status" hidden></p>
         <p>Made by Evan Olson at Sandpiper Media Group. A sibling of TinyTasks.</p>
         <p>Open source under the GNU AGPL v3 license.</p>
         <div class="about-links">
           <a href="https://github.com/SandpiperMediaGroup/tinynotes" data-about-link="source">View source on GitHub ↗</a>
-          <a href="https://github.com/SandpiperMediaGroup/tinytasks" data-about-link="tinytasks">TinyTasks ↗</a>
+          <a href="https://github.com/SandpiperMediaGroup/tinytasks" data-about-link="tinytasks">Get TinyTasks ↗</a>
+          <a href="https://trytimecal.com" data-about-link="timecal">Try TimeCal ↗</a>
         </div>
         <p id="about-error" role="status" hidden></p>
       </section>

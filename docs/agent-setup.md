@@ -58,7 +58,8 @@ Add a stdio MCP server named `tinynotes` with the executable and the argument `m
 ```
 
 Tools: `list_topics`, `list_notes`, `search_notes`, `read_note`, `create_note`, `update_note`,
-`star_note`. The server works whether or not the app is running.
+`star_note`. The server works whether or not the app is running; creating or updating a note
+starts the app quietly in the tray if it isn't, so the user gets a notification for new notes.
 
 ## 5. Check access
 

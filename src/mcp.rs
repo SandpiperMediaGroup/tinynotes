@@ -97,7 +97,11 @@ fn call(client: &str, lib: &mut Option<Library>, params: &Value) -> Value {
         l.refresh();
     }
     let lib = lib.as_mut().unwrap();
-    match run_tool(client, lib, name, args) {
+    let result = run_tool(client, lib, name, args);
+    if result.is_ok() && ["create_note", "update_note", "star_note"].contains(&name) {
+        crate::launch::ensure_app_running();
+    }
+    match result {
         Ok(v) => text(if v.is_string() { v.as_str().unwrap().to_string() } else { serde_json::to_string_pretty(&v).unwrap_or_default() }, false),
         Err(e) => text(e, true),
     }

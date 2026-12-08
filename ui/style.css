@@ -339,3 +339,8 @@ body.no-sidebar .head-left { width: var(--list-width); }
 .appearance-mode input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 3px; }
 .mac-titlebar .settings-header { height: 44px; min-height: 44px; padding: 0 10px 0 94px; }
 .settings-body code { font-size: 11px; }
+.basics-window { display: block; overflow: auto; padding: 24px; box-sizing: border-box; }
+.basics-window h1 { font-size: 20px; margin: 0 0 24px; }
+.basics-window h2 { font-size: 14px; margin: 20px 0 6px; }
+.basics-window p { color: var(--soft); font-size: 13px; line-height: 1.6; margin: 0 0 8px; }
+.basics-window #basics-close { margin-top: 16px; padding: 6px 14px; border-radius: 6px; background: var(--bg-hover); }

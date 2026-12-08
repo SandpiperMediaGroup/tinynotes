@@ -68,3 +68,12 @@
 
 - Phase 2 blocks everything. US1 and US2 together form the usable MVP. US3 and US4 depend on Phase 2
   only. US5 depends on US3 (topics). US6 can follow any time after US1.
+
+## Phase 10: Parity with TinyTasks
+
+- [x] T028 src/launch.rs heartbeat; MCP writes start the app quietly in the tray
+- [x] T029 src/notify.rs desktop notification when an agent adds a note (once per computer)
+- [x] T030 src/updates.rs daily update check, Settings "Check for updates", TimeCal and TinyTasks About links
+- [x] T031 ui/basics.html "TinyNotes basics" window from the title menu
+- [x] T032 .github/workflows/windows-release.yml and docs/RELEASING.md
+- [x] T033 scripts/docs-screenshots.cjs and README previews in docs/screenshots/

@@ -3,15 +3,18 @@
 
 mod app;
 mod frontmatter;
+mod launch;
 mod library;
 mod links;
 mod mcp;
+mod notify;
 mod search;
+mod updates;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("mcp") => mcp::run(),
-        _ => app::run(args.iter().any(|a| a == "--background")),
+        _ => app::run(args.iter().any(|a| a == "--background") || launch::quiet_requested()),
     }
 }
