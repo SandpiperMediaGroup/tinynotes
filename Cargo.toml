@@ -3,7 +3,7 @@ name = "tinynotes"
 version = "0.1.0"
 edition = "2021"
 description = "A small Markdown notes app your AI agents can write to (via MCP), organized by topics."
-license = "MIT"
+license = "AGPL-3.0-only"
 repository = "https://github.com/SandpiperMediaGroup/tinynotes"
 
 [build-dependencies]

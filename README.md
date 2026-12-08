@@ -60,4 +60,8 @@ TinyNotes is specified with [Spec Kit](https://github.com/github/spec-kit), like
 
 ## License
 
-MIT
+Copyright (c) 2026 Sandpiper Media Group.
+
+TinyNotes is licensed under the [GNU Affero General Public License v3.0](LICENSE)
+(AGPL-3.0-only). If you distribute TinyNotes, or a modified version, or run a modified version
+as a network service, you must make your source available under the same license.
