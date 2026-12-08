@@ -557,3 +557,16 @@ body.sidebar-drawer #sidebar {
 .welcome-body #onboard-error { font-size: 13px; margin-top: 16px; }
 .prompt-actions button { white-space: nowrap; flex: none; }
 .welcome-window .settings-header { border-bottom-color: transparent; }
+
+/* Both columns hidden: the header's tools float on an island, like Star and ⋯ on the right. */
+body.no-sidebar.no-list .head-left {
+  align-self: center; width: auto; gap: 2px; padding: 2px; margin-left: 10px; border: 0; border-radius: 9px;
+  background: transparent; transition: background-color .15s ease, box-shadow .15s ease;
+}
+.mac-titlebar.no-sidebar.no-list .head-left { margin-left: 86px; }
+body.no-sidebar.no-list #title-label { display: none; }
+body.no-sidebar.no-list #panes-toggle { margin-left: 0; }
+body.no-sidebar.no-list.note-scrolled .head-left {
+  background: color-mix(in srgb, var(--bg-menu) 88%, transparent); box-shadow: 0 2px 10px rgba(0, 0, 0, .14), 0 0 0 1px var(--line);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
