@@ -306,7 +306,7 @@ function renderHeader() {
 // ---- the open note ----
 
 // Two editor engines with the same look and API; Settings picks one (or ?engine= for tests).
-const engineName = new URLSearchParams(location.search).get('engine') || store.get('editorEngine', 'classic');
+const engineName = new URLSearchParams(location.search).get('engine') || store.get('editorEngine', 'codemirror');
 const Engine = engineName === 'codemirror' && window.CMEditor ? window.CMEditor : NoteEditor;
 document.body.dataset.engine = Engine === NoteEditor ? 'classic' : 'codemirror';
 const MODES = Engine === NoteEditor ? ['rich', 'code'] : ['rich', 'markdown', 'code'];

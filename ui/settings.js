@@ -54,7 +54,7 @@ updateThemes();
 
 // Editor engine: read by every note window when it opens; open windows reload to switch.
 const engineInputs = [...document.querySelectorAll('input[name="engine"]')];
-const currentEngine = () => { try { return JSON.parse(localStorage.getItem("editorEngine")) || "classic"; } catch { return "classic"; } };
+const currentEngine = () => { try { return JSON.parse(localStorage.getItem("editorEngine")) || "codemirror"; } catch { return "codemirror"; } };
 const showEngine = () => { for (const i of engineInputs) i.checked = i.value === currentEngine(); };
 showEngine();
 for (const i of engineInputs) i.onchange = () => { if (i.checked) try { localStorage.setItem("editorEngine", JSON.stringify(i.value)); } catch {} };

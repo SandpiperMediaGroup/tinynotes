@@ -20,7 +20,7 @@ fs.mkdirSync(out, { recursive: true });
     page.on('pageerror', e => errors.push(String(e)));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     await page.addInitScript(installMock);
-    await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href);
+    await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + '?engine=classic');
 
     // Organize choice is offered for a vault that has topics? No: this one has topics, so no card.
     await page.waitForSelector('.row');

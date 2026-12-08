@@ -118,8 +118,8 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
   the file already sets a `title:` property; then TinyNotes writes the property instead.
 - **⋯** shows the note's properties (hidden by default), reveals it in its folder, or moves it to
   `.trash/` in your notes folder. The header also stars a note and opens it as a sticky note.
-- **Editor engine** in Settings switches between Classic (rich text that writes Markdown back) and
-  CodeMirror (edits the Markdown text itself). Both look the same in Rich text. Only CodeMirror
+- **Editor engine** in Settings switches between CodeMirror (the default, edits the Markdown text
+  itself) and Classic (rich text that writes Markdown back). Both look the same in Rich text. Only CodeMirror
   offers the Markdown style, like Obsidian's Live Preview. Open notes reload to switch.
 - **Settings** opens in its own window (⌘, on Mac; Ctrl+, elsewhere). Expand **Keyboard shortcuts**
   for the full list.

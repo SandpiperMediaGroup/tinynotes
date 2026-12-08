@@ -61,9 +61,6 @@ body:not(.has-note) .head-right > :not(.spacer) { visibility: hidden; }
 .menu .n { color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
 .menu .danger:hover { color: var(--danger); }
 .menu .danger:hover svg { color: var(--danger); }
-.mode-text { display: flex; flex-direction: column; gap: 2px; }
-.mode-text b { font-weight: 600; }
-.mode-text small { font-size: 11.5px; color: var(--muted); }
 #group-menu { width: 232px; padding: 8px; }
 .layout-setting { display: flex; align-items: center; gap: 4px; min-height: 32px; }
 .layout-setting label { flex: 1; }
@@ -481,15 +478,16 @@ body.no-folder #onboard { background: var(--bg); }
 #title-label { min-width: 0; flex: 1; display: flex; }
 .head-right { padding: 0 10px 0 16px; }
 .note-tools { display: flex; align-items: center; gap: 2px; }
-#note-menu { min-width: 248px; }
-#note-menu [data-mode] { align-items: flex-start; padding: 7px 8px; }
+#note-menu { min-width: 220px; }
+.menu .menu-row { display: flex; align-items: center; gap: 2px; padding: 2px 4px 2px 8px; }
+.menu .menu-row > span { flex: 1; }
+.menu .menu-row .icon { width: 28px; height: 26px; padding: 0; justify-content: center; }
+.menu .menu-row .icon svg { width: 15px; height: 15px; }
+.menu .menu-row .icon::after { content: none; }
+.menu .menu-row [data-mode][aria-checked="true"] { background: var(--bg-hover); color: var(--accent); }
 .note-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 16px; min-height: 24px; }
 #edited { font-size: 12px; color: var(--muted); white-space: nowrap; }
 #chips:empty { display: none; }
-.text-size-row { display: flex; align-items: center; gap: 2px; padding: 2px 4px 2px 8px; }
-.text-size-row span { flex: 1; }
-.text-size-row .icon { width: 26px; height: 26px; }
-.text-size-row .icon svg { width: 14px; height: 14px; }
 #note-pane::before {
   content: ""; position: sticky; top: 0; z-index: 3; display: block; height: 52px; margin-bottom: -52px;
   background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 0%, transparent)); pointer-events: none;
