@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings — TinyNotes</title>
+<script src="themes.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="settings-window">
+    <div class="settings-header" data-tauri-drag-region="deep">
+      <h1 id="settings-title">Settings</h1>
+    </div>
+    <div class="settings-body">
+      <details id="shortcut-guide" class="shortcut-guide">
+        <summary><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M7 15h10"/></svg><span>Keyboard shortcuts</span><svg class="guide-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
+        <div class="shortcut-content">
+          <h3>Getting around</h3>
+          <dl class="shortcut-list">
+            <div><dt>Search every note</dt><dd><kbd data-key="primary">⌘</kbd><kbd>K</kbd></dd></div>
+            <div><dt>New note</dt><dd><kbd data-key="primary">⌘</kbd><kbd>N</kbd></dd></div>
+            <div><dt>Next or previous result</dt><dd><kbd>↓</kbd><span>or</span><kbd>↑</kbd></dd></div>
+            <div><dt>Show Markdown</dt><dd><kbd data-key="primary">⌘</kbd><kbd>Shift</kbd><kbd>M</kbd></dd></div>
+            <div><dt>Open Settings</dt><dd><kbd data-key="primary">⌘</kbd><kbd>,</kbd></dd></div>
+            <div><dt>Close Settings or a sticky note</dt><dd><kbd data-key="primary">⌘</kbd><kbd>W</kbd></dd></div>
+          </dl>
+          <h3>Writing</h3>
+          <dl class="shortcut-list">
+            <div><dt>Bold, italic, inline code</dt><dd><kbd data-key="primary">⌘</kbd><kbd>B</kbd><kbd>I</kbd><kbd>E</kbd></dd></div>
+            <div><dt>Link the selected text</dt><dd><kbd data-key="primary">⌘</kbd><kbd>K</kbd></dd></div>
+            <div><dt>Strikethrough</dt><dd><kbd data-key="primary">⌘</kbd><kbd>Shift</kbd><kbd>X</kbd></dd></div>
+            <div><dt>Indent or outdent a list item</dt><dd><kbd>Tab</kbd><span>or</span><kbd>Shift</kbd><kbd>Tab</kbd></dd></div>
+          </dl>
+          <p>At the start of a line, type <code>#</code>, <code>-</code>, <code>1.</code>, <code>[]</code> or <code>&gt;</code> and a space for a heading, list, numbered list, checklist or quote. Type <code>```</code> and Enter for code.</p>
+        </div>
+      </details>
+      <h2 id="appearance-heading">Appearance</h2>
+      <p class="settings-description">Follow your computer or choose a mode.</p>
+      <div id="appearance-modes" role="radiogroup" aria-labelledby="appearance-heading">
+        <label class="appearance-mode"><input type="radio" name="appearance" value="auto" aria-label="Auto"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>Auto</span></label>
+        <label class="appearance-mode"><input type="radio" name="appearance" value="light" aria-label="Light"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>Light</span></label>
+        <label class="appearance-mode"><input type="radio" name="appearance" value="dark" aria-label="Dark"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14a8 8 0 0 1-10-10 8 8 0 1 0 10 10z"/></svg>Dark</span></label>
+      </div>
+      <h2 id="theme-heading">Theme colors</h2>
+      <p class="settings-description">The same palettes as TinyTasks.</p>
+      <div id="themes" role="radiogroup" aria-labelledby="theme-heading"></div>
+      <p class="settings-footnote">Applies to your notes and sticky notes on this computer. Saved automatically.</p>
+      <section id="mcp-settings" class="settings-section" aria-labelledby="mcp-heading">
+        <h2 id="mcp-heading">MCP server</h2>
+        <p class="settings-description">Connect your agent using stdio and this installation of TinyNotes. Agents can search, read, create and update your notes.</p>
+        <pre id="mcp-config" tabindex="0" aria-label="MCP server configuration">Loading configuration…</pre>
+        <div class="settings-actions"><button id="copy-mcp" disabled>Copy configuration</button><a href="https://github.com/SandpiperMediaGroup/tinynotes/blob/main/docs/agent-setup.md" data-about-link="agent-setup">Setup guide ↗</a></div>
+        <p id="mcp-status" role="status" hidden></p>
+      </section>
+      <section class="settings-about" aria-labelledby="about-heading">
+        <h2 id="about-heading">About TinyNotes</h2>
+        <p id="installed-version">Loading version…</p>
+        <p>Made by Evan Olson at Sandpiper Media Group. A sibling of TinyTasks.</p>
+        <p>Open source under the MIT license.</p>
+        <div class="about-links">
+          <a href="https://github.com/SandpiperMediaGroup/tinynotes" data-about-link="source">View source on GitHub ↗</a>
+          <a href="https://github.com/SandpiperMediaGroup/tinytasks" data-about-link="tinytasks">TinyTasks ↗</a>
+        </div>
+        <p id="about-error" role="status" hidden></p>
+      </section>
+    </div>
+
+<script src="settings.js"></script>
+</body>
+</html>

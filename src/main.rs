@@ -1,0 +1,17 @@
+// No console window for the release app (stdio still works when an agent launches `tinynotes mcp`).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod frontmatter;
+mod library;
+mod links;
+mod mcp;
+mod search;
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("mcp") => mcp::run(),
+        _ => app::run(args.iter().any(|a| a == "--background")),
+    }
+}

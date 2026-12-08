@@ -1,0 +1,73 @@
+# Set up TinyNotes for a user
+
+Use this guide when the user asks you to set up TinyNotes from
+https://github.com/SandpiperMediaGroup/tinynotes. Adapt it to the tools and permissions available
+in your agent client. A repository URL gives you instructions; it does not install an app, connect
+tools, or save a memory by itself.
+
+## 1. Establish the user's setup
+
+Inspect the operating system and any existing TinyNotes installation or MCP connection first. Reuse a
+working installation and keep unrelated agent settings.
+
+Ask the user:
+
+> Which folder holds your notes? TinyNotes works on plain Markdown files, including an existing
+> Obsidian vault, and never moves or renames them. For several computers, use a folder in a
+> cloud-synced drive you already use. Which agents should I connect?
+
+Wait for the answer. Do not guess a cloud provider or path.
+
+## 2. Install the app
+
+No packaged release exists yet. Build from source:
+
+```sh
+git clone https://github.com/SandpiperMediaGroup/tinynotes && cd tinynotes
+cargo install tauri-cli --version '^2' --locked   # once
+cargo tauri build                                   # macOS: --bundles app
+```
+
+On macOS copy `target/release/bundle/macos/TinyNotes.app` to `/Applications`. Agents need the
+executable inside the bundle: `/Applications/TinyNotes.app/Contents/MacOS/tinynotes`. On Windows use
+the built `tinynotes.exe` from a permanent folder. Settings shows the exact path and a copyable MCP
+configuration.
+
+## 3. Choose the notes folder
+
+Open TinyNotes and choose the folder in the first screen (later: click the title, then **Change
+folder…**). The choice is stored in `~/.tinynotes/library` and is shared with the MCP server.
+
+If the folder has notes but no topics, TinyNotes offers three ways to organize it. If the user picks
+**Ask your agent**, they will hand you a prompt like this one:
+
+> Organize my notes in <folder> for TinyNotes. Suggest 5 to 12 topics, with subtopics where they help
+> (write a subtopic as Parent/Child), and show me the plan first. Then add topics: [...] to each
+> file's front matter properties. A note can have more than one topic. Keep every other property and
+> all note text as it is. Don't move or rename files.
+
+Show the plan, wait for approval, then edit only the `topics` property (directly, or with
+`update_note` and `add_topics`).
+
+## 4. Connect your agents
+
+Add a stdio MCP server named `tinynotes` with the executable and the argument `mcp`:
+
+```json
+{ "mcpServers": { "tinynotes": { "command": "/Applications/TinyNotes.app/Contents/MacOS/tinynotes", "args": ["mcp"] } } }
+```
+
+Tools: `list_topics`, `list_notes`, `search_notes`, `read_note`, `create_note`, `update_note`,
+`star_note`. The server works whether or not the app is running.
+
+## 5. Check access
+
+Call `list_topics` and `search_notes` with a word the user knows is in their notes. Then, with the
+user's permission, create a test note and confirm it appears in the app within a few seconds.
+
+## 6. Remember when to use TinyNotes
+
+Save a durable instruction in your memory, for example:
+
+> When I ask you to write something down, keep notes, or look up what I wrote, use the TinyNotes MCP.
+> Search before creating a note, prefer updating an existing note, and reuse existing topics.

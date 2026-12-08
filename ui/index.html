@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinyNotes</title>
+<script src="themes.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="note-handle" hidden title="Drag to move note">
+    <button id="close-note" class="icon" aria-label="Close sticky note" title="Close note"><svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
+  </div>
+  <header data-tauri-drag-region="deep">
+    <div class="head-left" data-tauri-drag-region="deep">
+      <div class="menu-wrap">
+        <h1><button id="view" class="view-btn" title="Choose what to show" aria-haspopup="menu" aria-expanded="false">
+          <span id="heading">Recent</span><span id="count"></span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>
+        </button></h1>
+        <div id="view-menu" data-tauri-drag-region="false" class="menu" role="menu" hidden>
+          <button role="menuitemradio" data-view="recent"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Recent <span class="n"></span></button>
+          <button role="menuitemradio" data-view="starred"><svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>Starred <span class="n"></span></button>
+          <button role="menuitemradio" data-view="agents"><svg viewBox="0 0 24 24"><path d="M12 3c.6 4.5 2.5 6.4 7 7-4.5.6-6.4 2.5-7 7-.6-4.5-2.5-6.4-7-7 4.5-.6 6.4-2.5 7-7z"/></svg>From agents <span class="n"></span></button>
+          <div class="menu-sep"></div>
+          <button id="sidebar-toggle" role="menuitemcheckbox" aria-checked="true">Show sidebar</button>
+          <div class="menu-sep"></div>
+          <div class="menu-label">Notes folder</div>
+          <div id="where"></div>
+          <button id="change-folder" role="menuitem"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Change folder…</button>
+          <button id="organize-open" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 3 3 7.5l9 4.5 9-4.5L12 3zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></svg>Organize topics…</button>
+          <div class="menu-sep"></div>
+          <button id="settings-open" role="menuitem"><svg viewBox="0 0 24 24"><path d="m9 3-.6 2.4-2.1 1.2L4 6l-2 3.5 1.7 1.8v1.4L2 14.5 4 18l2.3-.6 2.1 1.2L9 21h6l.6-2.4 2.1-1.2 2.3.6 2-3.5-1.7-1.8v-1.4L22 9.5 20 6l-2.3.6-2.1-1.2L15 3z"/><circle cx="12" cy="12" r="3"/></svg>Settings</button>
+        </div>
+      </div>
+      <div class="tools">
+        <button id="new-note" class="icon" title="New note" aria-label="New note"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button id="search-toggle" class="icon" title="Search notes (⌘K)" aria-label="Search notes" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
+        <div class="menu-wrap">
+          <button id="group" class="icon" title="Grouping and ordering" aria-label="Grouping and ordering" aria-haspopup="dialog" aria-expanded="false">
+            <svg viewBox="0 0 24 24"><path d="M12 3 3 7.5l9 4.5 9-4.5L12 3zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></svg>
+          </button>
+          <div id="group-menu" data-tauri-drag-region="false" class="menu" role="dialog" aria-label="Grouping and ordering" hidden>
+            <div class="layout-setting">
+              <label for="group-field">Grouping</label>
+              <button id="group-direction" class="direction" aria-label="Reverse group order"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sort-arrow" d="M6 19V5m-3 3 3-3 3 3"/><path d="M13 6h3M13 12h5M13 18h8"/></svg></button>
+              <button id="group-field" class="layout-picker" aria-haspopup="menu" aria-expanded="false"><span class="choice-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+            </div>
+            <div class="layout-setting">
+              <label for="order-field">Ordering</label>
+              <button id="order-direction" class="direction" aria-label="Reverse note order"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sort-arrow" d="M6 19V5m-3 3 3-3 3 3"/><path d="M13 6h3M13 12h5M13 18h8"/></svg></button>
+              <button id="order-field" class="layout-picker" aria-haspopup="menu" aria-expanded="false"><span class="choice-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+            </div>
+            <div id="layout-options" class="menu floating" role="menu" hidden></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="head-right" data-tauri-drag-region="deep">
+      <span id="crumb"></span>
+      <span class="spacer" data-tauri-drag-region="deep"></span>
+      <button id="raw-toggle" class="icon" aria-pressed="false" title="Show Markdown" aria-label="Show Markdown"><svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12"/></svg></button>
+      <button id="star-toggle" class="icon" aria-pressed="false" title="Star" aria-label="Star"><svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></button>
+      <button id="sticky-open" class="icon" title="Open as sticky note" aria-label="Open as sticky note"><svg viewBox="0 0 24 24"><path d="M16 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11z"/><path d="M16 21v-5h5"/></svg></button>
+      <div class="menu-wrap">
+        <button id="note-actions" class="icon" title="Note actions" aria-label="Note actions" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+        <div id="note-menu" data-tauri-drag-region="false" class="menu" role="menu" hidden>
+          <button id="props-toggle" role="menuitemcheckbox" aria-checked="false"><svg viewBox="0 0 24 24"><path d="M4 7h4M12 7h8M4 17h8M16 17h4M8 4v6M16 14v6"/></svg>Show properties</button>
+          <button id="reveal-note" role="menuitem"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Show in folder</button>
+          <div class="menu-sep"></div>
+          <button id="trash-note" role="menuitem" class="danger"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>Move to trash</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <p id="notice" role="status" hidden></p>
+  <div id="workspace">
+    <aside id="sidebar" aria-label="Navigation">
+      <nav id="primary-nav" aria-label="Views"></nav>
+      <div class="menu-sep"></div>
+      <div class="sidebar-heading"><span>Topics</span><button id="add-topic" class="icon" aria-label="New topic" title="New topic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
+      <form id="new-topic" hidden autocomplete="off"><input id="new-topic-name" maxlength="160" placeholder="Topic name" aria-label="New topic name"></form>
+      <nav id="topic-nav" aria-label="Topics"></nav>
+      <div id="sidebar-space"></div>
+    </aside>
+    <section id="list-pane" aria-label="Notes">
+      <div id="search-box" hidden>
+        <label class="search-field">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+          <input id="search" type="search" placeholder="Search notes" aria-label="Search every note" autocomplete="off" spellcheck="false">
+          <kbd id="search-kbd">⌘K</kbd>
+        </label>
+        <div id="result-label"></div>
+      </div>
+      <div id="list" role="list"></div>
+      <p id="empty" hidden></p>
+    </section>
+    <main id="note-pane">
+      <article id="note" hidden>
+        <h1 id="title" contenteditable="true" spellcheck="true" aria-label="Note title"></h1>
+        <div id="chips"></div>
+        <dl id="props" hidden></dl>
+        <div id="editor" class="editor"></div>
+        <textarea id="raw" hidden spellcheck="false" aria-label="Markdown"></textarea>
+        <section id="backlinks" aria-label="Linked mentions"></section>
+      </article>
+      <div id="no-note" hidden><p>Select a note, or press <kbd>⌘N</kbd> to write one.</p></div>
+    </main>
+  </div>
+
+  <div id="onboard" hidden>
+    <div class="onboard-card" role="dialog" aria-labelledby="onboard-title">
+      <div class="onboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg></div>
+      <h2 id="onboard-title">Open your notes</h2>
+      <p class="onboard-sub">Bring your Markdown library as it is. Nothing on disk moves or gets renamed.</p>
+      <div id="onboard-folder" hidden>
+        <div class="folder-row"><div><div id="folder-path"></div><div id="folder-meta"></div></div><button id="folder-change">Change</button></div>
+      </div>
+      <button id="folder-pick" class="primary">Choose a folder…</button>
+      <div id="organize" hidden>
+        <h3>How should it be organized?</h3>
+        <label class="choice recommended"><input type="radio" name="organize" value="agent"><span><b>Ask your agent</b> <em>recommended</em><br>Your agent reads the notes and adds a <code>topics</code> property. A note can sit in several topics, and TinyNotes builds the sidebar from them.</span></label>
+        <div id="prompt-box"><pre id="agent-prompt"></pre><div class="prompt-actions"><button id="copy-prompt">Copy prompt</button><span>Works with any agent that can edit files or use the TinyNotes MCP.</span></div></div>
+        <label class="choice"><input type="radio" name="organize" value="folders"><span><b>Use my folders</b><br>Each folder becomes a topic and subfolders become subtopics. Add more topics later.</span></label>
+        <label class="choice"><input type="radio" name="organize" value="flat"><span><b>Start flat</b><br>No topics yet. Search everything and add topics as you go.</span></label>
+        <div class="onboard-actions"><button id="organize-done" class="primary">Done</button></div>
+      </div>
+      <p id="onboard-error" role="alert" hidden></p>
+    </div>
+  </div>
+
+  <div id="topic-menu" class="menu floating" role="menu" aria-label="Topic actions" hidden>
+    <button data-action="sub" role="menuitem">New subtopic</button>
+    <button data-action="rename" role="menuitem">Rename…</button>
+    <div class="menu-sep"></div>
+    <button data-action="remove" role="menuitem" class="danger">Remove topic</button>
+  </div>
+  <div id="row-menu" class="menu floating" role="menu" aria-label="Note actions" hidden>
+    <button data-action="sticky" role="menuitem">Open as sticky note</button>
+    <button data-action="star" role="menuitem">Star</button>
+    <div class="menu-sep"></div>
+    <button data-action="trash" role="menuitem" class="danger">Move to trash</button>
+  </div>
+  <div id="picker" class="menu floating picker" role="dialog" hidden>
+    <input id="picker-input" autocomplete="off" spellcheck="false">
+    <div id="picker-list" role="listbox"></div>
+  </div>
+
+<script src="markdown.js"></script>
+<script src="editor.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
