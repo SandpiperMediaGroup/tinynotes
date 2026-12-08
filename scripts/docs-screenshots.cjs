@@ -29,7 +29,7 @@ const sample = {
 async function mainWindow(context, theme, mode) {
   const page = await context.newPage();
   await page.addInitScript(installMock, sample);
-  await page.goto(ui('index.html') + '?engine=classic');
+  await page.goto(ui('index.html'));
   await page.waitForSelector('.row');
   await page.evaluate(([t, m]) => { tinyThemes.select(t); tinyThemes.setMode(m); }, [theme, mode]);
   const home = page.locator('.topic-row[data-topic="Home"]');
@@ -53,7 +53,7 @@ async function mainWindow(context, theme, mode) {
     await page.screenshot({ path: path.join(out, 'notes-light.png') });
 
     // Floating format toolbar over a selection.
-    await page.locator('#editor h2').first().dblclick();
+    await page.locator('#editor .cm-line.cm-h2').first().dblclick();
     await page.waitForSelector('.format-bar:not([hidden])');
     await page.screenshot({ path: path.join(out, 'editing.png') });
 
@@ -96,7 +96,7 @@ async function mainWindow(context, theme, mode) {
     const sticky = await context.newPage();
     await sticky.setViewportSize({ width: 340, height: 380 });
     await sticky.addInitScript(installMock, sample);
-    await sticky.goto(ui('index.html') + '?engine=classic&note=' + encodeURIComponent('Kitchen remodel.md'));
+    await sticky.goto(ui('index.html') + '?note=' + encodeURIComponent('Kitchen remodel.md'));
     await sticky.evaluate(() => { tinyThemes.select('solarized'); tinyThemes.setMode('light'); });
     await sticky.waitForFunction(() => document.querySelector('#title').textContent === 'Kitchen remodel');
     await sticky.screenshot({ path: path.join(out, 'sticky-note.png') });

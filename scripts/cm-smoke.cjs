@@ -28,7 +28,7 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     await page.locator(`.row[data-path="${NOTE}"]`).click();
     await page.waitForFunction(() => document.querySelector('#title').textContent === 'Launch day notes');
 
-    // Unfocused, no Markdown symbols show; blocks render like the classic engine.
+    // Unfocused, no Markdown symbols show; blocks render as rich text.
     const text = await page.locator('#editor .cm-content').textContent();
     for (const s of ['[[', '##', '- [', '**', '| Who']) assert.ok(!text.includes(s), `hidden: ${s}`);
     assert.equal(await page.locator('#editor .cm-wikilink').textContent(), 'Redirect map');
@@ -36,6 +36,16 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     assert.equal(await page.locator('#editor .cm-opaque table').count(), 1);
     assert.equal(await page.locator('#editor .cm-opaque .callout-title').textContent(), 'Rollback');
     await page.screenshot({ path: path.join(out, '01-preview.png') });
+    // The text stays in the note's column, and clicking a blank line doesn't push text down.
+    const widths = await page.evaluate(() => [document.querySelector('#editor').clientWidth, document.querySelector('#editor .cm-content').getBoundingClientRect().width]);
+    assert.ok(widths[1] <= widths[0] + 1, `content fits the column: ${widths}`);
+    const yOf = () => page.evaluate(() => [...document.querySelectorAll('.cm-line')].find(l => l.textContent === 'Order of events').getBoundingClientRect().top);
+    const y0 = await yOf();
+    const gapBox = await page.locator('#editor .cm-line.cm-gap').first().boundingBox();
+    await page.mouse.click(gapBox.x + 20, gapBox.y + gapBox.height / 2);
+    await page.waitForTimeout(200);
+    assert.equal(await yOf(), y0, 'blank line keeps its height with the caret on it');
+    await page.keyboard.press('Escape');
 
     // Typing changes only what you typed; the rest of the file stays byte-for-byte.
     const before = await raw(page);

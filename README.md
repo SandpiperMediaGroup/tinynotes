@@ -117,10 +117,9 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
 - **The title** is the file name. Renaming a note renames the file, unless other notes link to it or
   the file already sets a `title:` property; then TinyNotes writes the property instead.
 - **⋯** shows the note's properties (hidden by default), reveals it in its folder, or moves it to
-  `.trash/` in your notes folder. The header also stars a note and opens it as a sticky note.
-- **Editor engine** in Settings switches between CodeMirror (the default, edits the Markdown text
-  itself) and Classic (rich text that writes Markdown back). Both look the same in Rich text. Only CodeMirror
-  offers the Markdown style, like Obsidian's Live Preview. Open notes reload to switch.
+  `.trash/` in your notes folder.
+- **The editor** is CodeMirror, drawn to look like rich text. It edits the Markdown text itself, so
+  anything you don't touch is saved byte-for-byte.
 - **Settings** opens in its own window (⌘, on Mac; Ctrl+, elsewhere). Expand **Keyboard shortcuts**
   for the full list.
 - **Closing the window** tucks TinyNotes into the tray; quit from the tray menu. The tray menu can also
@@ -207,7 +206,7 @@ existing install. `TINYNOTES_DATA_DIR` and `TINYNOTES_LIBRARY` override the sett
 folder for isolated checks, and `TINYNOTES_NO_LAUNCH=1` stops MCP from starting the app.
 
 `node scripts/panes-smoke.cjs` checks hiding and resizing the sidebar and list and the narrow layouts.
-`node scripts/cm-smoke.cjs` checks the CodeMirror editor engine the same way. That engine is
+`node scripts/cm-smoke.cjs` checks the editor and its editing styles. CodeMirror is
 bundled into `ui/vendor/codemirror.js`, committed so the app needs no build step; after changing
 `ui-src/codemirror-entry.js` or the versions in `package.json`, run `npm install` and
 `npm run build:codemirror`.

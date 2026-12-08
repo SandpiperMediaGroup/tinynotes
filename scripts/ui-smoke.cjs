@@ -20,7 +20,7 @@ fs.mkdirSync(out, { recursive: true });
     page.on('pageerror', e => errors.push(String(e)));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     await page.addInitScript(installMock);
-    await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + '?engine=classic');
+    await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href);
 
     // Organize choice is offered for a vault that has topics? No: this one has topics, so no card.
     await page.waitForSelector('.row');
@@ -74,18 +74,19 @@ fs.mkdirSync(out, { recursive: true });
     await page.locator('.topic-row[data-topic="Launches"]').click();
     await page.locator('.row', { hasText: 'Launch day notes' }).click();
     await page.waitForFunction(() => document.querySelector('#title').textContent === 'Launch day notes');
-    assert.equal(await page.locator('#editor h2').textContent(), 'Order of events');
-    assert.equal(await page.locator('#editor li.task[data-checked="true"]').count(), 1);
-    assert.equal(await page.locator('#editor .opaque table').count(), 1);
-    assert.equal(await page.locator('#editor .callout-title').textContent(), 'Rollback');
-    assert.ok(!(await page.locator('#editor').textContent()).includes('##'), 'no visible Markdown');
+    await page.waitForSelector('#editor .cm-line.cm-h2');
+    assert.equal(await page.locator('#editor .cm-line.cm-h2').textContent(), 'Order of events');
+    assert.equal(await page.locator('#editor .check[aria-checked="true"]').count(), 1);
+    assert.equal(await page.locator('#editor .cm-opaque table').count(), 1);
+    assert.equal(await page.locator('#editor .cm-opaque .callout-title').textContent(), 'Rollback');
+    assert.ok(!(await page.locator('#editor .cm-content').textContent()).includes('##'), 'no visible Markdown');
     assert.equal(await page.locator('#props').isHidden(), true, 'properties hidden by default');
     assert.equal(await page.locator('#backlinks button').count(), 1, 'linked mention from the daily note');
     await page.screenshot({ path: path.join(out, '03-note.png') });
 
     // Edit one paragraph: everything else is byte-for-byte unchanged.
     const before = await page.evaluate(() => testState.files['Projects/Website refresh/Launch day notes.md'].raw);
-    await page.locator('#editor p').first().click({ position: { x: 3, y: 8 } });
+    await page.locator('.cm-line', { hasText: 'Everything we decided' }).first().click();
     await page.keyboard.press('End');
     await page.keyboard.type(' Ship it.');
     await page.waitForFunction(() => testState.calls.some(c => c.cmd === 'save_note'), null, { timeout: 4000 });
@@ -93,7 +94,7 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(after, before.replace('#launch\n', '#launch Ship it.\n'));
 
     // Floating toolbar on selection.
-    await page.locator('#editor h2').dblclick();
+    await page.locator('#editor .cm-line.cm-h2').dblclick();
     await page.waitForSelector('.format-bar:not([hidden])');
     assert.equal(await page.locator('.format-bar button').count(), 10);
     await page.screenshot({ path: path.join(out, '04-toolbar.png') });
@@ -105,9 +106,9 @@ fs.mkdirSync(out, { recursive: true });
     assert.match(await page.textContent('#props'), /status\s*final/);
 
     // Raw Markdown view.
-    // Editing style menu: the classic engine offers rich text and code (no Markdown style).
+    // Editing style menu: rich text, Markdown and code.
     await page.click('#note-actions');
-    assert.equal(await page.locator('#note-menu [data-mode="markdown"]').isHidden(), true);
+    assert.equal(await page.locator('#note-menu [data-mode="markdown"]').isVisible(), true);
     await page.click('#note-menu [data-mode="code"]');
     assert.equal(await page.inputValue('#raw'), after);
     await page.click('#note-actions');
@@ -136,11 +137,12 @@ fs.mkdirSync(out, { recursive: true });
     await page.keyboard.type('Bread');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
     await page.keyboard.type('Plain **bold** text');
     await page.locator('#title').click();
     await page.waitForFunction(() => testState.files['Groceries.md'] && testState.files['Groceries.md'].raw.includes('Plain'), null, { timeout: 5000 });
     const groceries = await page.evaluate(() => testState.files['Groceries.md'].raw);
-    assert.equal(groceries, '---\ntopics: [Ideas]\n---\n# Weekly\n\n- [ ] Milk\n- [ ] Bread\n\nPlain **bold** text\n');
+    assert.equal(groceries, '---\ntopics: [Ideas]\n---\n# Weekly\n- [ ] Milk\n- [ ] Bread\n\nPlain **bold** text');
     await page.screenshot({ path: path.join(out, '05-new-note.png') });
 
     // Topic chips: remove and add.

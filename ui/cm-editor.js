@@ -1,4 +1,4 @@
-// The CodeMirror engine: the same look and API as NoteEditor (editor.js), but the document is the
+// The editor: CodeMirror drawn to look like rich text, where the document is the
 // Markdown text itself. Syntax is hidden on lines the cursor isn't on ("live preview", as in
 // Obsidian and SilverBullet), so untouched text is saved byte-for-byte by construction.
 (() => {
@@ -240,8 +240,9 @@
         add(from, to, mark('cm-highlight'));
         if (!on) { add(from, from + 2, hide); add(to - 2, to, hide); }
       }
-      // Blank lines between blocks are small gaps, like paragraph spacing, unless you're on them.
-      if (!s.trim() && !caretLines.has(l) && !inCode(ln.from)) add(ln.from, ln.from, line('cm-gap'));
+      // Blank lines between blocks are small gaps, like paragraph spacing. They stay that size with the
+      // caret on them, so clicking one doesn't push the text below down; typing there makes a full line.
+      if (!s.trim() && !inCode(ln.from)) add(ln.from, ln.from, line(caretLines.has(l) ? 'cm-gap cm-gap-caret' : 'cm-gap'));
     }
 
     decos.sort((a, b) => a.from - b.from || a.value.startSide - b.value.startSide);
@@ -343,6 +344,16 @@
           markdown({ base: markdownLanguage, extensions: [Strikethrough, Table, TaskList], addKeymap: false }),
           Prec.high(keymap.of(this.keys)),
           keymap.of([...markdownKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+          // "[] " at the start of a line becomes a checklist item, as the shortcuts guide says.
+          EditorView.inputHandler.of((view, from, to, text) => {
+            if (text !== ' ' || from !== to) return false;
+            const ln = view.state.doc.lineAt(from);
+            const before = view.state.doc.sliceString(ln.from, from);
+            const m = /^(\s*)\[ ?\]$/.exec(before);
+            if (!m) return false;
+            view.dispatch({ changes: { from: ln.from, to: from, insert: m[1] + '- [ ] ' }, selection: { anchor: ln.from + m[1].length + 6 }, userEvent: 'input' });
+            return true;
+          }),
           EditorView.contentAttributes.of({ spellcheck: 'true', 'aria-label': 'Note text', 'aria-multiline': 'true' }),
           focused,
           reveal.init(() => this.revealSyntax),

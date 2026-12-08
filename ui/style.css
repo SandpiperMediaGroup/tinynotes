@@ -315,7 +315,7 @@ body.compact-list #list-pane { width: auto; flex: 1; border-right: 0; }
 body.compact-list #note-pane, body.compact-list .head-right, body.compact #list-resizer { display: none; }
 body.compact-list .head-left { width: auto; flex: 1; }
 body.compact #note { padding: 18px 20px 32px; }
-/* ---- CodeMirror engine: the same look as the classic editor, drawn over the Markdown text ---- */
+/* ---- The editor: CodeMirror drawn as rich text over the Markdown ---- */
 .cm-host .cm-editor { outline: none; }
 .cm-host .cm-scroller { font: inherit; line-height: 1.6; overflow: visible; }
 .cm-host .cm-content { padding: 0; caret-color: var(--accent); }
@@ -450,7 +450,6 @@ body.no-folder #onboard { background: var(--bg); }
 .shortcut-list dt { font-size: 12px; min-width: 0; }
 .shortcut-list dd { display: flex; align-items: center; flex: none; gap: 3px; margin: 0; font-size: 10px; color: var(--muted); }
 .shortcut-list kbd { display: inline-block; padding: 1px 4px; min-width: 19px; text-align: center; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--bg-menu); color: var(--ink); font: 10px/17px system-ui, sans-serif; white-space: nowrap; }
-#engines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 22px; }
 #appearance-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 22px; }
 .appearance-mode { position: relative; min-width: 0; cursor: pointer; }
 .appearance-mode input { position: absolute; opacity: 0; width: 1px; height: 1px; }
@@ -520,7 +519,7 @@ body.sidebar-drawer #sidebar {
 .settings-about p, #mcp-status { font-size: 13px; line-height: 1.55; margin: 8px 0; }
 .settings-footnote { font-size: 12px; margin-top: 24px; }
 .folder-path { font-size: 13.5px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-menu); }
-#appearance-modes, #engines { gap: 12px; margin-bottom: 32px; }
+#appearance-modes { gap: 12px; margin-bottom: 32px; }
 .appearance-mode > span { padding: 14px 8px; gap: 9px; font-size: 13px; }
 #themes { gap: 20px 16px; }
 .theme-preview { height: 84px; }
@@ -570,3 +569,8 @@ body.no-sidebar.no-list.note-scrolled .head-left {
   background: color-mix(in srgb, var(--bg-menu) 88%, transparent); box-shadow: 0 2px 10px rgba(0, 0, 0, .14), 0 0 0 1px var(--line);
   -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
 }
+/* Keep CodeMirror's text in the note's column: a wide table scrolls inside its own frame. */
+.cm-host .cm-editor, .cm-host .cm-scroller { max-width: 100%; min-width: 0; }
+.cm-host .cm-content { min-width: 0; max-width: 100%; flex: 1 1 auto; }
+.cm-host .cm-line { min-width: 0; max-width: 100%; }
+.cm-host .cm-gap.cm-gap-caret { font-size: inherit; }

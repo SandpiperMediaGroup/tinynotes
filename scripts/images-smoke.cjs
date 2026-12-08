@@ -1,4 +1,4 @@
-// Image embeds in both editor engines, and pasting an image. Run: node scripts/images-smoke.cjs
+// Image embeds in the editor, and pasting an image. Run: node scripts/images-smoke.cjs
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -13,7 +13,7 @@ const raw = '---\ntopics: [Trips]\n---\nRome trip.\n\n![[map.png]]\n\nThe hotel:
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
   const errors = [];
   try {
-    for (const engine of ['classic', 'codemirror']) {
+    for (const engine of ['codemirror']) {
       const ctx = await browser.newContext({ viewport: { width: 1100, height: 760 } });
       await ctx.addInitScript(installMock, { files: { 'Trips/Rome.md': { ago: 60e3, raw } }, topics: ['Trips'] });
       const page = await ctx.newPage();
