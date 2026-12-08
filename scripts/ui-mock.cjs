@@ -55,7 +55,7 @@ function installMock(sample) {
     core: { invoke: async (cmd, a = {}) => {
       testState.calls.push({ cmd, a });
       switch (cmd) {
-        case 'library_state': return { chosen: true, missing: false, root: '/Users/you/Notes', short: 'you › Notes', noteCount: Object.keys(files).length, organize: saved.organize, isVault: true };
+        case 'library_state': return location.search.includes('noFolder') ? { chosen: false, missing: false, root: '', short: '', noteCount: 0, organize: null, isVault: false } : { chosen: true, missing: false, root: '/Users/you/Notes', short: 'you › Notes', noteCount: Object.keys(files).length, organize: saved.organize, isVault: true };
         case 'list_notes': return all();
         case 'list_topics': return topicList();
         case 'agent_prompt': return 'Organize my notes in /Users/you/Notes for TinyNotes. … Don\'t move or rename files.';

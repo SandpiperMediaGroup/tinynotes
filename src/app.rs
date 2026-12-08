@@ -209,6 +209,12 @@ fn library_state(state: State<Shared>) -> Value {
 #[tauri::command]
 async fn pick_library(app: AppHandle, state: State<'_, Shared>) -> Res<Option<Value>> {
     let mut dialog = app.dialog().file().set_title("Choose your notes folder");
+    // Attach the picker to the main window as a sheet. A free-floating panel can
+    // open without keyboard focus on macOS, so its New Folder name can't be typed.
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.set_focus();
+        dialog = dialog.set_parent(&main);
+    }
     if let Some(r) = library::root() { dialog = dialog.set_directory(r); }
     let Some(dir) = dialog.blocking_pick_folder().and_then(|p| p.into_path().ok()) else { return Ok(None) };
     library::set_root(&dir)?;

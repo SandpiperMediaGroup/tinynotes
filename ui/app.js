@@ -290,6 +290,8 @@ function renderHeader() {
   $('where').title = state.lib?.root || '';
   const note = state.note;
   document.body.classList.toggle('has-note', !!note);
+  applyPanes();
+  renderViewTopics();
   if (note) {
     const where = note.topics.length ? note.topics[0].split('/').join(' › ') + (note.topics.length > 1 ? ` +${note.topics.length - 1}` : '') : 'No topic';
     $('crumb').textContent = `${where} · Edited ${when(note.modified)}`;
@@ -356,6 +358,7 @@ async function selectNote(path, opts = {}) {
   catch (err) { notice(String(err)); return; }
   const switching = state.selected !== path;
   state.selected = path;
+  state.compactList = false;
   showNote(data, opts);
   if (switching) replay($('note'), 'note-enter');
   for (const row of $('list').querySelectorAll('.row')) row.setAttribute('aria-selected', String(row.dataset.path === path));
@@ -382,7 +385,10 @@ function showNote(data, opts = {}) {
   $('raw').hidden = !state.rawMode;
   renderBacklinks();
   renderHeader();
-  if (opts.focusTitle) {
+  if (opts.fresh) {
+    // A new note opens blank, with the caret in the title, ready to type.
+    const t = $('title'); t.textContent = ''; t.focus();
+  } else if (opts.focusTitle) {
     const t = $('title'); t.focus();
     const r = document.createRange(); r.selectNodeContents(t);
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
@@ -464,9 +470,10 @@ function renderProps() {
 
 function renderBacklinks() {
   const b = state.note.backlinks;
-  $('backlinks').innerHTML = `<h2>Linked mentions <span class="n">${b.length || ''}</span></h2>` +
-    (b.length ? b.map(x => `<button data-path="${esc(x.path)}"><b>${esc(x.title)}</b> <span class="where">${esc(x.topics.map(t => t.split('/').join(' › ')).join(' · '))}</span></button>`).join('')
-      : '<p>No other note links here yet.</p>');
+  // Only shown when another note links here.
+  $('backlinks').hidden = !b.length;
+  $('backlinks').innerHTML = b.length ? `<h2>Linked mentions <span class="n">${b.length}</span></h2>` +
+    b.map(x => `<button data-path="${esc(x.path)}"><b>${esc(x.title)}</b> <span class="where">${esc(x.topics.map(t => t.split('/').join(' › ')).join(' · '))}</span></button>`).join('') : '';
   for (const btn of $('backlinks').querySelectorAll('button')) btn.onclick = () => selectNote(btn.dataset.path);
 }
 
@@ -499,7 +506,8 @@ async function retitle() {
   const note = state.note;
   if (!note) return;
   const title = $('title').textContent.replace(/\s+/g, ' ').trim();
-  if (!title || title === note.title) return;
+  if (!title) { if (document.activeElement !== $('title')) $('title').textContent = note.title; return; }
+  if (title === note.title) return;
   editor.flush();
   await state.saving;
   try {
@@ -574,7 +582,8 @@ async function newNote() {
     if (state.query) closeSearch();
     state.selected = data.path;
     await refresh();
-    showNote(data, { focusTitle: true, force: true });
+    state.compactList = false;
+    showNote(data, { fresh: true, force: true });
   } catch {}
 }
 $('new-note').onclick = newNote;
@@ -584,12 +593,14 @@ $('new-note').onclick = newNote;
 let searchTimer = null, searchSeq = 0;
 function openSearch() {
   if (stickyPath) return;
+  state.peekList = true; applyPanes();
   $('search-box').hidden = false;
   $('search').focus();
   $('search').select();
   renderHeader();
 }
 function closeSearch() {
+  state.peekList = false; applyPanes();
   $('search-box').hidden = true;
   $('search').value = '';
   state.query = '';
@@ -640,14 +651,6 @@ document.addEventListener('mousedown', e => {
   if (!e.target.closest('.menu, .icon, .view-btn, .more, .add-chip, .format-bar')) closeMenus();
 });
 for (const b of $('view-menu').querySelectorAll('[data-view]')) b.onclick = () => { closeMenus(); setView({ kind: b.dataset.view }); };
-$('sidebar-toggle').onclick = () => {
-  const hide = !document.body.classList.contains('no-sidebar');
-  document.body.classList.toggle('no-sidebar', hide);
-  $('sidebar-toggle').setAttribute('aria-checked', String(!hide));
-  store.set('sidebar', !hide);
-  closeMenus();
-};
-if (store.get('sidebar', true) === false) { document.body.classList.add('no-sidebar'); $('sidebar-toggle').setAttribute('aria-checked', 'false'); }
 $('change-folder').onclick = () => { closeMenus(); pickFolder(); };
 $('organize-open').onclick = () => { closeMenus(); showOnboarding(true); };
 $('basics-open').onclick = () => { closeMenus(); call('open_basics').catch(() => {}); };
@@ -860,6 +863,7 @@ function showOnboarding(force) {
   const card = $('onboard');
   if (stickyPath || !lib) { card.hidden = true; return; }
   const needFolder = !lib.chosen || lib.missing;
+  document.body.classList.toggle('no-folder', needFolder);
   const needOrganize = !needFolder && (force || (lib.organize == null && lib.noteCount > 0 && state.topics.length === 0));
   card.hidden = !(needFolder || needOrganize);
   if (card.hidden) return;
@@ -944,6 +948,7 @@ window.addEventListener('beforeunload', () => editor.flush());
 document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey;
   const key = e.key.toLowerCase();
+  if (document.body.classList.contains('no-folder') && mod && (key === 'k' || key === 'n')) { e.preventDefault(); return; }
   if (mod && key === 'k' && !($('editor').contains(document.activeElement) && !getSelection().isCollapsed)) { e.preventDefault(); openSearch(); }
   else if (mod && key === 'n' && !stickyPath) { e.preventDefault(); newNote(); }
   else if (mod && key === ',') { e.preventDefault(); call('open_settings').catch(() => {}); }
@@ -973,3 +978,118 @@ if (stickyPath) {
   if (first && state.lib?.chosen) await selectNote(first.dataset.path);
   else clearNote();
 })();
+
+// ---- double-click empty space, as in TinyTasks ----
+// Empty space in the note list (below the rows) or an empty note pane starts a new note;
+// empty space in the sidebar starts a new topic.
+$('list-pane').ondblclick = e => {
+  if (stickyPath || ![$('list-pane'), $('list'), $('empty')].includes(e.target)) return;
+  newNote();
+};
+$('note-pane').ondblclick = e => {
+  if (stickyPath || !$('note').hidden || document.body.classList.contains('no-folder')) return;
+  newNote();
+};
+$('sidebar').ondblclick = e => {
+  if (document.body.classList.contains('no-folder') || e.target.closest('button, input, a, .topic-row, .nav-row, form, [contenteditable]')) return;
+  inlineTopicInput({});
+};
+
+
+// ---- panes: sidebar, note list, note ----
+// The header button steps through three columns, two (no sidebar), and one (just the note).
+// Narrow windows drop the sidebar (its topics move into the header menu); very narrow windows
+// show the list or the note, and the button switches between them.
+const sideRoom = matchMedia('(min-width: 861px)'), compactMQ = matchMedia('(max-width: 640px)');
+{
+  const legacy = store.get('sidebar', true) === false ? 2 : 3;
+  state.panes = [1, 2, 3].includes(store.get('panes', legacy)) ? store.get('panes', legacy) : 3;
+}
+state.compactList = true;
+function applyPanes() {
+  if (stickyPath) return;
+  const compact = compactMQ.matches;
+  // Entering the narrow layout shows the open note; leaving it shows every column again.
+  if (compact !== state.wasCompact) { state.wasCompact = compact; state.compactList = !state.note; }
+  let side = state.panes >= 3 && sideRoom.matches;
+  let list = state.panes >= 2 || !!state.peekList;
+  if (compact) { side = false; list = !state.note || state.compactList || !!state.peekList; }
+  const b = document.body.classList;
+  b.toggle('no-sidebar', !side); b.toggle('no-list', !list); b.toggle('compact', compact);
+  b.toggle('compact-list', compact && list);
+  const btn = $('panes-toggle');
+  const label = compact ? (list ? 'Show note' : 'Show notes list')
+    : state.panes === 3 && sideRoom.matches ? 'Hide sidebar' : state.panes >= 2 ? 'Hide notes list' : 'Show sidebar and notes list';
+  btn.setAttribute('aria-label', label);
+  btn.title = `${label} (${mac ? '⌘\\' : 'Ctrl+\\'})`;
+  btn.hidden = compact && !state.note;
+  btn.dataset.panes = side ? 3 : list ? 2 : 1;
+}
+function stepPanes() {
+  if (compactMQ.matches) { if (state.note) { state.compactList = !state.compactList; applyPanes(); } return; }
+  const shown = sideRoom.matches ? state.panes : Math.min(state.panes, 2);
+  state.panes = shown === 3 ? 2 : shown === 2 ? 1 : sideRoom.matches ? 3 : 2;
+  store.set('panes', state.panes);
+  closeMenus(); applyPanes(); renderViewTopics();
+}
+$('panes-toggle').onclick = stepPanes;
+document.addEventListener('keydown', e => {
+  if ((mac ? e.metaKey : e.ctrlKey) && e.key === '\\' && !stickyPath) { e.preventDefault(); stepPanes(); }
+});
+addEventListener('resize', () => { applyPanes(); renderViewTopics(); });
+
+// When the sidebar is hidden, its topics move into the header menu.
+function renderViewTopics() {
+  const box = $('view-topics');
+  if (!box) return;
+  if (!document.body.classList.contains('no-sidebar') || !state.topics.length) { box.innerHTML = ''; return; }
+  const kids = new Map();
+  for (const t of state.topics) { const p = (t.parent || '').toLowerCase(); if (!kids.has(p)) kids.set(p, []); kids.get(p).push(t); }
+  const rows = [];
+  const walk = (parent, depth) => { for (const t of kids.get(parent) || []) { rows.push([t, depth]); walk(t.name.toLowerCase(), depth + 1); } };
+  walk('', 0);
+  const cur = state.view.kind === 'topic' ? state.view.topic.toLowerCase() : null;
+  box.innerHTML = '<div class="menu-sep"></div><div class="menu-label">Topics</div>' + rows.map(([t, d]) =>
+    `<button role="menuitemradio" data-topic="${esc(t.name)}" aria-checked="${cur === t.name.toLowerCase()}" style="padding-left:${8 + d * 14}px">${d ? '<span class="sub-mark">#</span>' : `<span class="topic-dot" style="--topic:${esc(t.color)}"><i>${esc(t.label[0]?.toUpperCase() || '')}</i></span>`}<span class="label">${esc(t.label)}</span><span class="n">${t.count.toLocaleString()}</span></button>`).join('');
+  for (const b of box.querySelectorAll('[data-topic]')) b.onclick = () => { closeMenus(); setView({ kind: 'topic', topic: b.dataset.topic }); };
+}
+
+// Drag the column edges, as in TinyTasks. Double-click resets; arrow keys nudge.
+function resizable(id, cssVar, key, min, max, def, paneId) {
+  const handle = $(id);
+  const clamp = w => Math.round(Math.max(min, Math.min(max, innerWidth * .45, w)));
+  const set = (w, persist = true) => {
+    const px = clamp(w);
+    document.documentElement.style.setProperty(cssVar, `${px}px`);
+    handle.setAttribute('aria-valuenow', px); handle.setAttribute('aria-valuemin', min); handle.setAttribute('aria-valuemax', max);
+    if (persist) store.set(key, px);
+    return px;
+  };
+  let current = set(Number(store.get(key, def)) || def, false);
+  handle.onkeydown = e => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    current = set(e.key === 'Home' ? min : e.key === 'End' ? max : current + (e.key === 'ArrowLeft' ? -12 : 12));
+  };
+  handle.ondblclick = () => { current = set(def); };
+  handle.onpointerdown = e => {
+    if (e.button !== 0) return;
+    e.preventDefault(); closeMenus();
+    const original = current, pointer = e.pointerId, left = $(paneId).getBoundingClientRect().left;
+    handle.setPointerCapture(pointer);
+    document.body.classList.add('resizing');
+    const move = ev => { if (ev.pointerId === pointer) current = set(ev.clientX - left, false); };
+    const end = ev => {
+      if (ev.pointerId !== pointer) return;
+      document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end); document.removeEventListener('keydown', cancel);
+      if (handle.hasPointerCapture(pointer)) handle.releasePointerCapture(pointer);
+      document.body.classList.remove('resizing');
+      current = set(ev.type === 'pointercancel' ? original : current);
+    };
+    const cancel = ev => { if (ev.key === 'Escape') { ev.preventDefault(); end({ pointerId: pointer, type: 'pointercancel' }); } };
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end); document.addEventListener('keydown', cancel);
+  };
+}
+resizable('sidebar-resizer', '--sidebar-width', 'sidebarWidth', 160, 360, 220, 'sidebar');
+resizable('list-resizer', '--list-width', 'listWidth', 260, 520, 320, 'list-pane');
+applyPanes();

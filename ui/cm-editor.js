@@ -6,7 +6,7 @@
   const {
     EditorState, StateField, StateEffect, EditorView, Decoration, WidgetType, keymap, history, historyKeymap, defaultKeymap,
     indentWithTab, syntaxTree, ensureSyntaxTree, markdown, markdownLanguage, markdownKeymap, Strikethrough, Table,
-    TaskList, EditorSelection, Prec, placeholder,
+    TaskList, EditorSelection, Prec,
   } = window.CM;
   const M = window.TinyMarkdown;
 
@@ -322,7 +322,6 @@
           EditorView.lineWrapping,
           markdown({ base: markdownLanguage, extensions: [Strikethrough, Table, TaskList], addKeymap: false }),
           Prec.high(keymap.of(this.keys)),
-          placeholder('Start writing'),
           keymap.of([...markdownKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
           EditorView.contentAttributes.of({ spellcheck: 'true', 'aria-label': 'Note text', 'aria-multiline': 'true' }),
           focused,

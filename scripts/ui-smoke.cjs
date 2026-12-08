@@ -132,6 +132,30 @@ fs.mkdirSync(out, { recursive: true });
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => testState.files['Groceries.md'].raw.includes('topics: [Ideas, Reading]'));
 
+    // Double-clicking empty list space starts a note, and empty sidebar space a topic.
+    const notesBefore = Object.keys(await page.evaluate(() => testState.files)).length;
+    const box = await page.locator('#list-pane').boundingBox();
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height - 20);
+    await page.waitForFunction(n => Object.keys(testState.files).length > n, notesBefore);
+    await page.waitForFunction(() => document.activeElement.id === 'title' && document.getElementById('title').textContent === '');
+    assert.equal(await page.locator('#backlinks').isHidden(), true, 'no linked mentions on a new note');
+    await page.screenshot({ path: path.join(out, '05a-new-note.png') });
+    const side = await page.locator('#sidebar').boundingBox();
+    await page.mouse.dblclick(side.x + side.width / 2, side.y + side.height - 20);
+    await page.waitForSelector('#sidebar input');
+    await page.keyboard.press('Escape');
+
+    // Before a folder is chosen, only the "Open your notes" card shows.
+    await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + '?noFolder=1');
+    await page.waitForSelector('#onboard:not([hidden]) #folder-pick:not([hidden])');
+    for (const sel of ['#view', '#new-note', '#search-toggle', '#sidebar']) {
+      assert.equal(await page.locator(sel).evaluate(el => getComputedStyle(el).visibility), 'hidden', `${sel} hidden before a folder`);
+    }
+    await page.keyboard.press('Meta+n');
+    assert.equal(await page.locator('#note').isHidden(), true, 'no new note before a folder');
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(out, '05b-no-folder.png') });
+
     // Onboarding for a vault with no topics.
     await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + '?noTopics=1');
     await page.waitForSelector('#onboard:not([hidden])');

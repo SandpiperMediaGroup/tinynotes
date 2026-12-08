@@ -87,6 +87,10 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
   property to each file; **Use my folders** shows top-level folders as topics and subfolders as
   subtopics, without changing files; **Start flat** shows everything in Recent. Change it later from
   the title menu with **Organize topics…**.
+- **The sidebar button** at the left of the header hides the sidebar, then the note list, for just the
+  note (⌘\\ steps through). Drag a column's edge to resize it. In a narrow window the topics move into
+  the header menu, and below that the window shows the list or the note.
+- **Double-click** empty space in the note list to start a note, or in the sidebar to add a topic.
 - **Topics** live in the sidebar. A topic shows its own notes plus its subtopics' notes. Hover a topic
   to swap its icon for a chevron that expands its subtopics. Right-click a topic to add a subtopic,
   rename it, or remove it; removing a topic never deletes notes. Add a note to more topics with the
@@ -191,6 +195,7 @@ mocked desktop bridge. `PLAYWRIGHT_MODULE` and `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 
 existing install. `TINYNOTES_DATA_DIR` and `TINYNOTES_LIBRARY` override the settings folder and notes
 folder for isolated checks, and `TINYNOTES_NO_LAUNCH=1` stops MCP from starting the app.
 
+`node scripts/panes-smoke.cjs` checks hiding and resizing the sidebar and list and the narrow layouts.
 `node scripts/cm-smoke.cjs` checks the CodeMirror editor engine the same way. That engine is
 bundled into `ui/vendor/codemirror.js`, committed so the app needs no build step; after changing
 `ui-src/codemirror-entry.js` or the versions in `package.json`, run `npm install` and
