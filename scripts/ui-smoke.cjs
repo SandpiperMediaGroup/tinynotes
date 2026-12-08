@@ -88,9 +88,13 @@ fs.mkdirSync(out, { recursive: true });
     assert.match(await page.textContent('#props'), /status\s*final/);
 
     // Raw Markdown view.
+    // Editing style menu: the classic engine offers rich text and code (no Markdown style).
     await page.click('#raw-toggle');
+    assert.equal(await page.locator('#mode-menu [data-mode="markdown"]').isHidden(), true);
+    await page.click('#mode-menu [data-mode="code"]');
     assert.equal(await page.inputValue('#raw'), after);
     await page.click('#raw-toggle');
+    await page.click('#mode-menu [data-mode="rich"]');
     assert.equal(await page.locator('#editor').isVisible(), true);
 
     // Grouping popover.

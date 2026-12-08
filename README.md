@@ -50,7 +50,9 @@ sample notes.
 ### Writing feels like rich text
 
 Headings, lists, checklists, quotes, and code look formatted while you type; the file stays clean
-Markdown. Select text for the floating format toolbar, or press **</>** for the raw Markdown.
+Markdown. Select text for the floating format toolbar. The editing-style button in the note header
+picks one of three styles: **Rich text** (no Markdown symbols at all), **Markdown** (symbols show on
+the line you're editing), or **Code** (the whole file as plain text). ⌘⇧M cycles through them.
 
 | Format toolbar | Search every note with ⌘K |
 | --- | --- |
@@ -102,8 +104,8 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
 - **⋯** shows the note's properties (hidden by default), reveals it in its folder, or moves it to
   `.trash/` in your notes folder. The header also stars a note and opens it as a sticky note.
 - **Editor engine** in Settings switches between Classic (rich text that writes Markdown back) and
-  CodeMirror (the Markdown text itself, with symbols hidden except on the line you're typing in,
-  like Obsidian's Live Preview). Both look the same; open notes reload to switch.
+  CodeMirror (edits the Markdown text itself). Both look the same in Rich text. Only CodeMirror
+  offers the Markdown style, like Obsidian's Live Preview. Open notes reload to switch.
 - **Settings** opens in its own window (⌘, on Mac; Ctrl+, elsewhere). Expand **Keyboard shortcuts**
   for the full list.
 - **Closing the window** tucks TinyNotes into the tray; quit from the tray menu. The tray menu can also

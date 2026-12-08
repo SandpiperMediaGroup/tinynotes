@@ -60,7 +60,15 @@
     <div class="head-right" data-tauri-drag-region="deep">
       <span id="crumb"></span>
       <span class="spacer" data-tauri-drag-region="deep"></span>
-      <button id="raw-toggle" class="icon" aria-pressed="false" title="Show Markdown" aria-label="Show Markdown"><svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12"/></svg></button>
+      <div class="menu-wrap">
+        <button id="raw-toggle" class="icon" aria-haspopup="menu" aria-expanded="false" title="Editing style" aria-label="Editing style"><svg class="mode-icon" data-mode="rich" viewBox="0 0 24 24"><path d="M4 18 9 6l5 12M5.8 14h6.4M15.5 11.5c.6-.9 1.6-1.4 2.8-1.4 1.8 0 2.7 1 2.7 2.8V18m0-3.4c-.8-.4-1.7-.6-2.6-.6-1.7 0-2.9.8-2.9 2.1 0 1.2 1 2 2.3 2 1.4 0 2.6-.8 3.2-2"/></svg><svg class="mode-icon" data-mode="markdown" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 15V9l2.5 3L11 9v6M15.5 9v6m-2-2 2 2 2-2"/></svg><svg class="mode-icon" data-mode="code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12"/></svg></button>
+        <div id="mode-menu" data-tauri-drag-region="false" class="menu" role="menu" hidden>
+          <div class="menu-label">Editing style</div>
+          <button role="menuitemradio" data-mode="rich" aria-checked="false"><span class="mode-text"><b>Rich text</b><small>Formatting only, no symbols</small></span></button>
+          <button role="menuitemradio" data-mode="markdown" aria-checked="false"><span class="mode-text"><b>Markdown</b><small>Symbols show on the line you’re editing</small></span></button>
+          <button role="menuitemradio" data-mode="code" aria-checked="false"><span class="mode-text"><b>Code</b><small>The whole file as plain text</small></span></button>
+        </div>
+      </div>
       <button id="star-toggle" class="icon" aria-pressed="false" title="Star" aria-label="Star"><svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></button>
       <button id="sticky-open" class="icon" title="Open as sticky note" aria-label="Open as sticky note"><svg viewBox="0 0 24 24"><path d="M16 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11z"/><path d="M16 21v-5h5"/></svg></button>
       <div class="menu-wrap">

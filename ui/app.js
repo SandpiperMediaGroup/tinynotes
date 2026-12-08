@@ -33,6 +33,8 @@ const state = {
   hits: null,
   selected: null,
   note: null, // { path, title, head, crlf, raw, modified, ownTopics, topics, starred, agent, props, backlinks }
+  // Editing style: rich text, Markdown (syntax on the caret's line) or code (the whole file).
+  mode: 'rich',
   rawMode: false,
   showProps: store.get('showProps', false),
   layout: { group: 'updated', groupDesc: true, order: 'updated', orderDesc: true, ...store.get('layout', {}) },
@@ -294,8 +296,13 @@ function renderHeader() {
     $('star-toggle').setAttribute('aria-pressed', String(note.starred));
     $('star-toggle').title = $('star-toggle').ariaLabel = note.starred ? 'Unstar' : 'Star';
   }
-  $('raw-toggle').setAttribute('aria-pressed', String(state.rawMode));
-  $('raw-toggle').title = $('raw-toggle').ariaLabel = state.rawMode ? 'Show formatted note' : 'Show Markdown';
+  const modeNames = { rich: 'Rich text', markdown: 'Markdown', code: 'Code' };
+  $('raw-toggle').dataset.mode = state.mode;
+  $('raw-toggle').title = $('raw-toggle').ariaLabel = `Editing style: ${modeNames[state.mode]}`;
+  for (const b of $('mode-menu').querySelectorAll('[data-mode]')) {
+    b.setAttribute('aria-checked', String(b.dataset.mode === state.mode));
+    b.hidden = !MODES.includes(b.dataset.mode);
+  }
   $('props-toggle').setAttribute('aria-checked', String(state.showProps));
   $('search-toggle').setAttribute('aria-pressed', String(!$('search-box').hidden));
 }
@@ -306,7 +313,11 @@ function renderHeader() {
 const engineName = new URLSearchParams(location.search).get('engine') || store.get('editorEngine', 'classic');
 const Engine = engineName === 'codemirror' && window.CMEditor ? window.CMEditor : NoteEditor;
 document.body.dataset.engine = Engine === NoteEditor ? 'classic' : 'codemirror';
+const MODES = Engine === NoteEditor ? ['rich', 'code'] : ['rich', 'markdown', 'code'];
+state.mode = MODES.includes(store.get('editMode', 'rich')) ? store.get('editMode', 'rich') : 'rich';
+state.rawMode = state.mode === 'code';
 const editor = new Engine($('editor'), {
+  revealSyntax: state.mode === 'markdown',
   onChange: body => save(body),
   onWikilink: target => openLink(target),
   onLink: url => call('open_link', { url }).catch(() => {}),
@@ -516,12 +527,21 @@ function saveRaw() {
   return save(body);
 }
 
-$('raw-toggle').onclick = async () => {
-  if (!state.note) return;
-  if (state.rawMode) { saveRaw(); await state.saving; state.rawMode = false; await rereadCurrent(); }
-  else { editor.flush(); await state.saving; state.rawMode = true; await rereadCurrent(); $('raw').focus(); }
+async function setMode(mode) {
+  if (!MODES.includes(mode) || mode === state.mode) return;
+  if (state.rawMode) saveRaw(); else editor.flush();
+  await state.saving;
+  state.mode = mode;
+  store.set('editMode', mode);
+  editor.setReveal?.(mode === 'markdown');
+  const wasRaw = state.rawMode;
+  state.rawMode = mode === 'code';
+  if (state.note && wasRaw !== state.rawMode) await rereadCurrent();
   renderHeader();
-};
+  if (state.note) { if (state.rawMode) $('raw').focus(); else editor.focus(); }
+}
+$('raw-toggle').onclick = e => { e.stopPropagation(); toggleMenu('raw-toggle', 'mode-menu'); };
+for (const b of $('mode-menu').querySelectorAll('[data-mode]')) b.onclick = () => { closeMenus(); setMode(b.dataset.mode); };
 $('star-toggle').onclick = () => toggleStar(state.note?.path, !state.note?.starred);
 async function toggleStar(path, on) {
   if (!path) return;
@@ -601,10 +621,10 @@ $('search-kbd').textContent = mac ? '⌘K' : 'Ctrl K';
 // ---- menus ----
 
 function closeMenus(except) {
-  for (const id of ['view-menu', 'group-menu', 'note-menu', 'topic-menu', 'row-menu', 'layout-options', 'picker']) {
+  for (const id of ['view-menu', 'group-menu', 'note-menu', 'mode-menu', 'topic-menu', 'row-menu', 'layout-options', 'picker']) {
     if (id !== except && !$(id).hidden) $(id).hidden = true;
   }
-  for (const id of ['view', 'group', 'note-actions']) $(id).setAttribute('aria-expanded', String(!$(id === 'view' ? 'view-menu' : id === 'group' ? 'group-menu' : 'note-menu').hidden));
+  for (const [button, menu] of [['view', 'view-menu'], ['group', 'group-menu'], ['note-actions', 'note-menu'], ['raw-toggle', 'mode-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
 }
 function toggleMenu(button, menu) {
   const open = $(menu).hidden;
@@ -928,7 +948,7 @@ document.addEventListener('keydown', e => {
   else if (mod && key === 'n' && !stickyPath) { e.preventDefault(); newNote(); }
   else if (mod && key === ',') { e.preventDefault(); call('open_settings').catch(() => {}); }
   else if (mod && key === 'w' && stickyPath) { e.preventDefault(); editor.flush(); state.saving.then(() => invoke('close_note')); }
-  else if (mod && e.shiftKey && key === 'm' && state.note) { e.preventDefault(); $('raw-toggle').click(); }
+  else if (mod && e.shiftKey && key === 'm' && state.note) { e.preventDefault(); setMode(MODES[(MODES.indexOf(state.mode) + 1) % MODES.length]); }
   else if (e.key === 'Escape') closeMenus();
 });
 

@@ -73,23 +73,39 @@
     update: (v, tr) => { for (const e of tr.effects) if (e.is(setFocus)) v = e.value; return v; },
   });
 
+  // Rich text: symbols never show and the caret steps over them. Markdown: they show on the caret's lines.
+  const setReveal = StateEffect.define();
+  const reveal = StateField.define({
+    create: () => false,
+    update: (v, tr) => { for (const e of tr.effects) if (e.is(setReveal)) v = e.value; return v; },
+  });
+
   function build(state) {
     const doc = state.doc;
     const text = doc.toString();
-    const active = new Set();
+    const caretLines = new Set();
     if (state.field(focused, false)) for (const r of state.selection.ranges) {
-      for (let l = doc.lineAt(r.from).number; l <= doc.lineAt(r.to).number; l++) active.add(l);
+      for (let l = doc.lineAt(r.from).number; l <= doc.lineAt(r.to).number; l++) caretLines.add(l);
     }
+    // Lines whose syntax shows. Tables, callouts and code fences still open as source under the caret
+    // in rich text, because there is no other way to edit them.
+    const active = state.field(reveal, false) ? caretLines : new Set();
+    const hidden = [];
     const isActive = (from, to = from) => {
       for (let l = doc.lineAt(from).number; l <= doc.lineAt(to).number; l++) if (active.has(l)) return true;
       return false;
     };
     const decos = [];
-    const add = (from, to, d) => { if (to >= from) decos.push(d.range(from, to)); };
+    const add = (from, to, d) => {
+      if (to < from) return;
+      decos.push(d.range(from, to));
+      if (d.spec.widget || d === hide) { if (to > from) hidden.push(Decoration.mark({}).range(from, to)); }
+    };
     const covered = []; // ranges replaced by block widgets; nothing else is decorated inside them
 
+    const caretIn = (from, to) => { for (let l = doc.lineAt(from).number; l <= doc.lineAt(to).number; l++) if (caretLines.has(l)) return true; return false; };
     for (const b of blocksOf(text)) {
-      if (!OPAQUE.has(b.kind) || isActive(b.from, b.to)) continue;
+      if (!OPAQUE.has(b.kind) || caretIn(b.from, b.to)) continue;
       add(b.from, b.to, Decoration.replace({ widget: new BlockWidget({ kind: b.kind, src: b.src }, b.from), block: true }));
       covered.push([b.from, b.to]);
     }
@@ -127,7 +143,7 @@
             for (let l = first; l <= last; l++) {
               const fence = name === 'FencedCode' && (l === first || l === last) && /^\s*(```|~~~)/.test(doc.line(l).text);
               const cls = 'cm-codeblock' + (l === first ? ' cm-code-first' : '') + (l === last ? ' cm-code-last' : '') +
-                (fence ? (on ? ' cm-fence' : ' cm-fence cm-fence-quiet') : '');
+                (fence ? (caretIn(from, to) ? ' cm-fence' : ' cm-fence cm-fence-quiet') : '');
               add(doc.line(l).from, doc.line(l).from, line(cls));
             }
             return false;
@@ -205,18 +221,20 @@
         if (!on) { add(from, from + 2, hide); add(to - 2, to, hide); }
       }
       // Blank lines between blocks are small gaps, like paragraph spacing, unless you're on them.
-      if (!s.trim() && !on && !inCode(ln.from)) add(ln.from, ln.from, line('cm-gap'));
+      if (!s.trim() && !caretLines.has(l) && !inCode(ln.from)) add(ln.from, ln.from, line('cm-gap'));
     }
 
     decos.sort((a, b) => a.from - b.from || a.value.startSide - b.value.startSide);
-    try { return Decoration.set(decos, true); }
-    catch { return Decoration.none; }
+    let all = Decoration.none, atoms = Decoration.none;
+    try { all = Decoration.set(decos, true); } catch {}
+    try { atoms = Decoration.set(hidden, true); } catch {}
+    return { all, atoms };
   }
 
   const preview = StateField.define({
     create: state => build(state),
-    update: (value, tr) => (tr.docChanged || tr.selection || tr.reconfigured || tr.effects.some(e => e.is(setFocus))) ? build(tr.state) : value,
-    provide: f => EditorView.decorations.from(f),
+    update: (value, tr) => (tr.docChanged || tr.selection || tr.reconfigured || tr.effects.some(e => e.is(setFocus) || e.is(setReveal))) ? build(tr.state) : value,
+    provide: f => [EditorView.decorations.from(f, v => v.all), EditorView.atomicRanges.of(view => view.state.field(f).atoms)],
   });
 
   // ---- commands ----
@@ -264,6 +282,7 @@
       this.prefix = '';
       this.timer = null;
       this.dirty = false;
+      this.revealSyntax = !!opts.revealSyntax;
       this.loading = false;
       root.classList.add('cm-host');
       root.removeAttribute('contenteditable');
@@ -307,6 +326,7 @@
           keymap.of([...markdownKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
           EditorView.contentAttributes.of({ spellcheck: 'true', 'aria-label': 'Note text', 'aria-multiline': 'true' }),
           focused,
+          reveal.init(() => this.revealSyntax),
           EditorView.focusChangeEffect.of((_, on) => setFocus.of(on)),
           preview,
         ],
@@ -328,6 +348,12 @@
       this.view.setState(this.makeState(body.slice(this.prefix.length)));
       this.loading = false;
       this.dirty = false;
+    }
+
+    /** Markdown mode shows syntax on the caret's lines; rich text never does. */
+    setReveal(on) {
+      this.revealSyntax = !!on;
+      this.view.dispatch({ effects: setReveal.of(this.revealSyntax) });
     }
 
     markdown() { return this.prefix + this.view.state.doc.toString(); }

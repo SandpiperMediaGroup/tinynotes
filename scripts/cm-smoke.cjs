@@ -44,9 +44,23 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     await page.keyboard.type(' Ship it.');
     await saved(page, /Ship it\./);
     assert.equal(await raw(page), before.replace('#launch\n', '#launch Ship it.\n'));
-    // The caret's line shows its syntax.
+    // Rich text (the default): no symbols even on the caret's line.
+    assert.ok(!(await lineOf(page, 'Everything we decided').textContent()).includes('[['));
+    await page.screenshot({ path: path.join(out, '02-rich.png') });
+    // Markdown style: the caret's line shows its syntax.
+    await page.click('#raw-toggle');
+    await page.click('#mode-menu [data-mode="markdown"]');
+    await lineOf(page, 'Everything we decided').click();
     assert.ok((await lineOf(page, 'Everything we decided').textContent()).includes('[[Redirect map]]'));
-    await page.screenshot({ path: path.join(out, '02-editing.png') });
+    await page.screenshot({ path: path.join(out, '03-markdown.png') });
+    // Code style: the whole file, front matter included.
+    await page.click('#raw-toggle');
+    await page.click('#mode-menu [data-mode="code"]');
+    assert.equal(await page.inputValue('#raw'), await raw(page));
+    await page.screenshot({ path: path.join(out, '04-code.png') });
+    await page.click('#raw-toggle');
+    await page.click('#mode-menu [data-mode="rich"]');
+    await page.waitForSelector('#editor .cm-content');
 
     // Checkboxes toggle the file's [ ] / [x].
     await lineOf(page, 'Order of events').click();
@@ -67,7 +81,19 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     await page.waitForSelector('.format-bar:not([hidden])');
     await page.click('.format-bar [data-cmd="bold"]');
     await saved(page, /Tag the \*\*release\*\*/);
-    await page.screenshot({ path: path.join(out, '03-toolbar.png') });
+    await page.screenshot({ path: path.join(out, '05-toolbar.png') });
+
+    // Rich text: Markdown shortcuts turn into formatting as you type, and the symbols vanish.
+    await lineOf(page, 'Everything we decided').click({ position: { x: 4, y: 8 } });
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('## Next steps');
+    await page.waitForFunction(() => [...document.querySelectorAll('#editor .cm-line.cm-h2')].some(l => l.textContent === 'Next steps'));
+    await saved(page, /\n\n## Next steps\n/);
+    await page.click('#raw-toggle');
+    await page.screenshot({ path: path.join(out, '06-style-menu.png') });
+    await page.keyboard.press('Escape');
 
     // Clicking a table shows its source to edit.
     await page.locator('#editor .cm-opaque table').click();
