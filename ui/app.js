@@ -132,7 +132,9 @@ function viewTitle() {
 
 function renderSidebar() {
   const counts = { recent: state.notes.length, starred: state.notes.filter(n => n.starred).length, agents: state.notes.filter(n => n.agent).length };
-  $('primary-nav').innerHTML = Object.entries(VIEWS).map(([id, label]) =>
+  // Starred and From Agents only show once they have notes (or are the open view).
+  const shown = id => id === 'recent' || counts[id] > 0 || state.view.kind === id;
+  $('primary-nav').innerHTML = Object.entries(VIEWS).filter(([id]) => shown(id)).map(([id, label]) =>
     `<button class="nav-row" data-view="${id}"${state.view.kind === id ? ' aria-current="page"' : ''}><span class="nav-icon">${ICON[id]}</span><span class="label">${label}</span><span class="n">${counts[id].toLocaleString()}</span></button>`).join('');
   for (const b of $('primary-nav').children) b.onclick = () => setView({ kind: b.dataset.view });
 
@@ -163,7 +165,7 @@ function renderSidebar() {
   walk('', 0);
   state.toggled = null;
   const nav = $('topic-nav');
-  nav.innerHTML = rows.join('') || (state.lib?.chosen ? '<p class="sidebar-hint">No topics yet. Add one with +, or from a note’s “+ Topic”.</p>' : '');
+  nav.innerHTML = rows.join('');
   for (const row of nav.querySelectorAll('.topic-row')) {
     const name = row.dataset.topic;
     row.onclick = e => {
@@ -288,6 +290,7 @@ function renderHeader() {
     b.setAttribute('aria-checked', String(state.view.kind === b.dataset.view));
     const n = b.dataset.view === 'recent' ? state.notes.length : b.dataset.view === 'starred' ? state.notes.filter(x => x.starred).length : state.notes.filter(x => x.agent).length;
     b.querySelector('.n').textContent = n.toLocaleString();
+    b.hidden = b.dataset.view !== 'recent' && n === 0 && state.view.kind !== b.dataset.view;
   }
   $('where').textContent = state.lib?.short || 'No folder chosen';
   $('where').title = state.lib?.root || '';
@@ -296,8 +299,8 @@ function renderHeader() {
   applyPanes();
   renderViewTopics();
   if (note) {
-    const where = note.topics.length ? note.topics[0].split('/').join(' › ') + (note.topics.length > 1 ? ` +${note.topics.length - 1}` : '') : 'No topic';
-    $('crumb').textContent = `${where} · Edited ${when(note.modified)}`;
+    // Topics already show as chips under the title; the header just says when it changed.
+    $('crumb').textContent = `Edited ${when(note.modified)}`;
     $('star-toggle').setAttribute('aria-pressed', String(note.starred));
     $('star-toggle').title = $('star-toggle').ariaLabel = note.starred ? 'Unstar' : 'Star';
   }

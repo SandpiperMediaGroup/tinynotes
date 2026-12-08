@@ -1,0 +1,58 @@
+# Working on TinyNotes
+
+Instructions for coding agents (Claude Code, Codex, Cursor and others) working in this repository.
+The rules that outrank everything here are in [.specify/memory/constitution.md](.specify/memory/constitution.md).
+
+## What this is
+
+TinyNotes is a desktop notes app for a folder of plain Markdown files, including large Obsidian
+vaults. It is the sibling of [TinyTasks](https://github.com/SandpiperMediaGroup/tinytasks) and should
+look and behave like it: same themes, header menu, sizes, sticky notes and agent setup.
+
+- **Rust + Tauri 2** in `src/`: `app.rs` (window, tray and commands), `library.rs` (reading and writing
+  notes), `frontmatter.rs`, `links.rs` (wikilinks and backlinks), `search.rs`, `mcp.rs` (the
+  `tinynotes mcp` stdio server), `launch.rs`, `notify.rs`, `updates.rs`.
+- **Vanilla JavaScript UI** in `ui/` with no build step. `app.js` runs the main window, `editor.js` is
+  the classic editor, `cm-editor.js` is the CodeMirror editor, and `markdown.js` renders Markdown.
+  `ui/vendor/codemirror.js` is a committed bundle; rebuild it with `npm run build:codemirror` only
+  when changing `ui-src/`.
+- **Specs** in `specs/NNN-*/` follow Spec Kit (`.specify/`, skills in `.agents/skills/speckit-*`).
+  New features get a spec, plan and tasks there first.
+
+## Rules
+
+- Never move, rename or reformat a note the user didn't edit. Saving must keep every untouched byte:
+  front matter keys, wikilinks, embeds, tables, callouts, HTML and whitespace.
+- Topics, stars and other organization are ordinary front matter properties. App-only state goes in
+  `.tinynotes/` inside the library or in `~/.tinynotes`.
+- No folder tree in the interface. Notes are flat and organized by topics, which can nest.
+- Writing feels like rich text. Markdown symbols stay hidden unless the user picks the Markdown or
+  Code editing style.
+- Match TinyTasks for small details: sizes, spacing, colors, menus and wording. When in doubt, look at
+  how TinyTasks does it and copy that.
+- No network on the paths for opening the app, switching notes, creating a note, or search.
+- Interface text is plain, short and sentence case, except for names of views like All Notes.
+
+## Checks
+
+Run what matches your change, and say what you ran:
+
+```bash
+cargo test                                   # storage, front matter, links, search, updates
+cargo build && python3 scripts/mcp-smoke.py target/debug/tinynotes   # the MCP protocol
+node scripts/ui-smoke.cjs                    # main UI with a mocked backend
+node scripts/cm-smoke.cjs                    # CodeMirror editor and editing styles
+node scripts/panes-smoke.cjs                 # sidebar/list toggling, resizing, narrow windows
+```
+
+The UI scripts need Playwright. Browser checks use a mocked backend, so they don't prove native
+behavior such as file dialogs, Finder, notifications or the tray; say so when a change depends on
+those. On Linux, building needs `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
+libayatana-appindicator3-dev libxdo-dev`.
+
+## Docs to keep current
+
+- `README.md` for anything a user sees (screenshots come from `node scripts/docs-screenshots.cjs`).
+- `ui/settings.html` keyboard shortcuts when you add one.
+- `ui/basics.html` when a basic workflow changes.
+- `docs/agent-setup.md` when MCP tools or setup change.
