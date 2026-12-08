@@ -302,7 +302,11 @@ function renderHeader() {
 
 // ---- the open note ----
 
-const editor = new NoteEditor($('editor'), {
+// Two editor engines with the same look and API; Settings picks one (or ?engine= for tests).
+const engineName = new URLSearchParams(location.search).get('engine') || store.get('editorEngine', 'classic');
+const Engine = engineName === 'codemirror' && window.CMEditor ? window.CMEditor : NoteEditor;
+document.body.dataset.engine = Engine === NoteEditor ? 'classic' : 'codemirror';
+const editor = new Engine($('editor'), {
   onChange: body => save(body),
   onWikilink: target => openLink(target),
   onLink: url => call('open_link', { url }).catch(() => {}),
@@ -311,14 +315,22 @@ const editor = new NoteEditor($('editor'), {
 });
 
 window.tinyEditor = editor; // for tests
+window.addEventListener('storage', e => {
+  if (e.key !== 'editorEngine') return;
+  editor.flush();
+  state.saving.then(() => location.reload());
+});
 
 function askLink() {
   // Inline prompt for a URL; returns synchronously only when the clipboard holds one.
   const s = getSelection();
   const range = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
   openPicker({ anchor: editor.toolbar, placeholder: 'Paste a link and press Enter', items: q => q.trim() ? [{ title: q.trim(), hint: 'Link to this address' }] : [], onPick: item => {
-    $('editor').focus();
-    if (range) { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range); }
+    if (editor.view) editor.view.focus(); // CodeMirror keeps its own selection
+    else {
+      $('editor').focus();
+      if (range) { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range); }
+    }
     editor.cmd('link', /^[a-z][\w+.-]*:/i.test(item.title) ? item.title : `https://${item.title}`);
   } });
   return null;
@@ -897,7 +909,7 @@ async function onLibraryChanged() {
   if (summary.modified !== note.modified && !typing) {
     await state.saving;
     const pane = $('note-pane'), top = pane.scrollTop;
-    const focused = document.activeElement === $('editor');
+    const focused = $('editor').contains(document.activeElement);
     if (!focused) { await rereadCurrent(); pane.scrollTop = top; }
   }
 }
@@ -912,7 +924,7 @@ window.addEventListener('beforeunload', () => editor.flush());
 document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey;
   const key = e.key.toLowerCase();
-  if (mod && key === 'k' && !(document.activeElement === $('editor') && !getSelection().isCollapsed)) { e.preventDefault(); openSearch(); }
+  if (mod && key === 'k' && !($('editor').contains(document.activeElement) && !getSelection().isCollapsed)) { e.preventDefault(); openSearch(); }
   else if (mod && key === 'n' && !stickyPath) { e.preventDefault(); newNote(); }
   else if (mod && key === ',') { e.preventDefault(); call('open_settings').catch(() => {}); }
   else if (mod && key === 'w' && stickyPath) { e.preventDefault(); editor.flush(); state.saving.then(() => invoke('close_note')); }

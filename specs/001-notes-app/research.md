@@ -107,3 +107,12 @@ tags) is the compatibility target, and these open projects are the references fo
 | Speed and editor feel | Outline (ProseMirror) | ⌘K and instant navigation patterns |
 | Large folders, file watching, conflicts | Zettlr, Joplin | Debounced watching, external-edit reloads, conflict copies |
 | Parsing and search at scale | pulldown-cmark / comrak, notify, tantivy, nucleo (Rust crates) | Spec-accurate parsing, OS file events with a polling fallback, indexed search past ~50k notes, fuzzy title matching |
+
+## R12 — A second editor engine on CodeMirror 6 (experiment)
+
+Decision (Dec 8, Evan): try CodeMirror on a branch while the visible design stays the same, with a
+Settings switch to compare. `ui/cm-editor.js` implements the same API as `NoteEditor`: the
+document is the Markdown text, so untouched bytes are preserved by construction; syntax (`#`, `**`,
+`[[ ]]`, list and task markers, quote marks, fences) is hidden except on lines the caret is on
+while the editor has focus; tables, callouts, embeds, math and HTML use the classic renderer as
+read-only blocks until clicked. Lists continue on Enter via CodeMirror's Markdown keymap.
