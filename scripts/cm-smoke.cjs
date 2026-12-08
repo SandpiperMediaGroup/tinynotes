@@ -48,18 +48,18 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     assert.ok(!(await lineOf(page, 'Everything we decided').textContent()).includes('[['));
     await page.screenshot({ path: path.join(out, '02-rich.png') });
     // Markdown style: the caret's line shows its syntax.
-    await page.click('#raw-toggle');
-    await page.click('#mode-menu [data-mode="markdown"]');
+    await page.click('#note-actions');
+    await page.click('#note-menu [data-mode="markdown"]');
     await lineOf(page, 'Everything we decided').click();
     assert.ok((await lineOf(page, 'Everything we decided').textContent()).includes('[[Redirect map]]'));
     await page.screenshot({ path: path.join(out, '03-markdown.png') });
     // Code style: the whole file, front matter included.
-    await page.click('#raw-toggle');
-    await page.click('#mode-menu [data-mode="code"]');
+    await page.click('#note-actions');
+    await page.click('#note-menu [data-mode="code"]');
     assert.equal(await page.inputValue('#raw'), await raw(page));
     await page.screenshot({ path: path.join(out, '04-code.png') });
-    await page.click('#raw-toggle');
-    await page.click('#mode-menu [data-mode="rich"]');
+    await page.click('#note-actions');
+    await page.click('#note-menu [data-mode="rich"]');
     await page.waitForSelector('#editor .cm-content');
 
     // Checkboxes toggle the file's [ ] / [x].
@@ -91,7 +91,7 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     await page.keyboard.type('## Next steps');
     await page.waitForFunction(() => [...document.querySelectorAll('#editor .cm-line.cm-h2')].some(l => l.textContent === 'Next steps'));
     await saved(page, /\n\n## Next steps\n/);
-    await page.click('#raw-toggle');
+    await page.click('#note-actions');
     await page.screenshot({ path: path.join(out, '06-style-menu.png') });
     await page.keyboard.press('Escape');
 

@@ -60,15 +60,24 @@ const { installMock } = require('./ui-mock.cjs');
     await page.reload(); await page.waitForSelector('.row');
     await page.screenshot({ path: path.join(out, '02-three.png') });
 
-    // Medium: the sidebar steps aside and its topics move into the header menu.
+    // Medium: the sidebar steps aside; the header button opens it over the list.
     await page.setViewportSize({ width: 760, height: 600 });
     await page.waitForSelector('#sidebar', { state: 'hidden' });
     assert.ok(await headingWidth() > 30, 'view title keeps room');
-    await page.click('#view');
-    await page.waitForSelector('#view-topics [data-topic="Projects"]');
-    await page.screenshot({ path: path.join(out, '03-medium-menu.png') });
-    await page.click('#view-topics [data-topic="Projects"]');
+    await page.click('#panes-toggle');
+    await page.waitForSelector('body.sidebar-drawer #sidebar [data-topic="Projects"]');
+    await page.screenshot({ path: path.join(out, '03-medium-drawer.png') });
+    await page.click('#sidebar [data-topic="Projects"]');
     assert.equal(await page.locator('#heading').textContent(), 'Projects');
+    await page.waitForSelector('#sidebar', { state: 'hidden' });
+    // ⌘1 goes back to All Notes from anywhere.
+    const primary = await page.evaluate(() => /Mac/.test(navigator.platform)) ? 'Meta' : 'Control';
+    await page.keyboard.press(`${primary}+1`);
+    await page.waitForFunction(() => document.querySelector('#heading').textContent === 'All Notes', null, { timeout: 3000 });
+    await page.click('#panes-toggle');
+    await page.waitForSelector('body.sidebar-drawer');
+    await page.mouse.click(700, 300);
+    await page.waitForSelector('#sidebar', { state: 'hidden' });
 
     // Narrow: the list or the note, one at a time.
     await page.setViewportSize({ width: 480, height: 600 });

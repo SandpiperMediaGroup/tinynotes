@@ -8,6 +8,7 @@ mod launch;
 mod library;
 mod links;
 mod mcp;
+mod menu;
 mod notify;
 mod search;
 mod updates;

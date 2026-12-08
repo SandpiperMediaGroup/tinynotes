@@ -50,8 +50,8 @@ pub fn run(background: bool) {
         .invoke_handler(tauri::generate_handler![
             library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
-            create_topic, rename_topic, remove_topic, open_sticky, close_note, drag_note, reveal_note, open_note_file, note_file_path, resolve_image, save_image,
-            open_link, open_settings, close_settings, open_basics, close_basics, app_info, open_about_link, check_for_updates
+            create_topic, rename_topic, remove_topic, open_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
+            open_link, open_settings, close_settings, open_basics, close_basics, app_info, open_about_link, check_for_updates, crate::menu::sync_menu
         ])
         .setup(move |app| {
             launch::clear_quiet_request();
@@ -80,6 +80,8 @@ pub fn run(background: bool) {
                 });
             if let Some(icon) = icon { tray = tray.icon(icon); }
             tray.build(app)?;
+            crate::menu::install(app.handle())?;
+            if let Some(r) = library::root() { crate::menu::set_folder(app.handle(), &r.to_string_lossy()); }
             if !background { show(app.handle()); }
             watch(app.handle().clone(), identity_just_registered);
             Ok(())
@@ -218,6 +220,7 @@ async fn pick_library(app: AppHandle, state: State<'_, Shared>) -> Res<Option<Va
     if let Some(r) = library::root() { dialog = dialog.set_directory(r); }
     let Some(dir) = dialog.blocking_pick_folder().and_then(|p| p.into_path().ok()) else { return Ok(None) };
     library::set_root(&dir)?;
+    crate::menu::set_folder(&app, &dir.to_string_lossy());
     if let Ok(mut g) = state.0.lock() { *g = Some(Library::load(&dir)); }
     // Sticky notes belong to the old library.
     for (label, window) in app.webview_windows() {
@@ -396,6 +399,12 @@ fn drag_note(window: tauri::WebviewWindow) -> Res<()> {
 }
 
 #[tauri::command]
+fn reveal_library() -> Res<()> {
+    let root = library::require_root()?;
+    open::that_detached(root).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn reveal_note(path: String) -> Res<()> {
     let root = library::require_root()?;
     library::check_rel(&path)?;
@@ -525,13 +534,16 @@ fn close_basics(window: tauri::WebviewWindow) -> Res<()> {
 }
 
 #[tauri::command]
-async fn open_settings(app: AppHandle) -> Res<()> {
+async fn open_settings(app: AppHandle, section: Option<String>) -> Res<()> {
+    let section = section.filter(|s| s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
     if let Some(window) = app.get_webview_window("settings") {
+        if let Some(section) = &section { let _ = window.emit("settings-section", section.clone()); }
         window.unminimize().map_err(|e| e.to_string())?;
         window.show().map_err(|e| e.to_string())?;
         return window.set_focus().map_err(|e| e.to_string());
     }
-    let builder = tauri::WebviewWindowBuilder::new(&app, "settings", tauri::WebviewUrl::App("settings.html".into()))
+    let page = match &section { Some(s) => format!("settings.html#{s}"), None => "settings.html".into() };
+    let builder = tauri::WebviewWindowBuilder::new(&app, "settings", tauri::WebviewUrl::App(page.into()))
         .title("Settings — TinyNotes")
         .inner_size(420.0, 620.0)
         .min_inner_size(320.0, 400.0)

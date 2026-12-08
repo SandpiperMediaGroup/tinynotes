@@ -27,10 +27,27 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(await page.locator('#onboard').isHidden(), true, 'no onboarding when topics exist');
     assert.equal(await page.locator('header').count(), 1, 'one header bar');
     assert.equal(await page.textContent('#heading'), 'All Notes');
-    assert.equal(await page.textContent('#count'), '4');
+    assert.equal(await page.locator('#count').count(), 0, 'no count in the title');
     // The newest note opens first.
     await page.waitForFunction(() => document.querySelector('#title').textContent === '2026-12-07');
     await page.screenshot({ path: path.join(out, '01-main.png') });
+
+    // The open note has no bar: Star and ⋯ sit top right, and "Edited" sits under the title.
+    assert.match(await page.textContent('#edited'), /^Edited /);
+    assert.equal(await page.locator('.head-right').evaluate(el => getComputedStyle(el).borderBottomWidth), '0px');
+    // The menu bar drives the window, and its check marks follow it.
+    await page.evaluate(() => testState.menu('view:starred'));
+    await page.waitForFunction(() => document.querySelector('#heading').textContent === 'Starred');
+    await page.evaluate(() => testState.menu('view:recent'));
+    await page.waitForFunction(() => document.querySelector('#heading').textContent === 'All Notes');
+    await page.waitForFunction(() => testState.calls.some(c => c.cmd === 'sync_menu' && c.a.view === 'recent'));
+    await page.evaluate(() => testState.menu('size-up'));
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ts').trim()), '1.12');
+    await page.evaluate(() => testState.menu('size-reset'));
+    await page.evaluate(() => testState.menu('reveal-folder'));
+    assert.ok(await page.evaluate(() => testState.calls.some(c => c.cmd === 'reveal_library')));
+    await page.evaluate(() => testState.menu('about'));
+    assert.ok(await page.evaluate(() => testState.calls.some(c => c.cmd === 'open_settings' && c.a.section === 'about')));
 
     // Topics: subtopic hidden until expanded; chevron replaces the icon on hover.
     const projects = page.locator('.topic-row[data-topic="Projects"]');
@@ -89,12 +106,12 @@ fs.mkdirSync(out, { recursive: true });
 
     // Raw Markdown view.
     // Editing style menu: the classic engine offers rich text and code (no Markdown style).
-    await page.click('#raw-toggle');
-    assert.equal(await page.locator('#mode-menu [data-mode="markdown"]').isHidden(), true);
-    await page.click('#mode-menu [data-mode="code"]');
+    await page.click('#note-actions');
+    assert.equal(await page.locator('#note-menu [data-mode="markdown"]').isHidden(), true);
+    await page.click('#note-menu [data-mode="code"]');
     assert.equal(await page.inputValue('#raw'), after);
-    await page.click('#raw-toggle');
-    await page.click('#mode-menu [data-mode="rich"]');
+    await page.click('#note-actions');
+    await page.click('#note-menu [data-mode="rich"]');
     assert.equal(await page.locator('#editor').isVisible(), true);
 
     // Grouping popover.
@@ -148,7 +165,7 @@ fs.mkdirSync(out, { recursive: true });
     // Before a folder is chosen, only the "Open your notes" card shows.
     await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + '?noFolder=1');
     await page.waitForSelector('#onboard:not([hidden]) #folder-pick:not([hidden])');
-    for (const sel of ['#view', '#new-note', '#search-toggle', '#sidebar']) {
+    for (const sel of ['#title-label', '#new-note', '#search-toggle', '#sidebar']) {
       assert.equal(await page.locator(sel).evaluate(el => getComputedStyle(el).visibility), 'hidden', `${sel} hidden before a folder`);
     }
     await page.keyboard.press('Meta+n');

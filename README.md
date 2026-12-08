@@ -50,9 +50,9 @@ sample notes.
 ### Writing feels like rich text
 
 Headings, lists, checklists, quotes, and code look formatted while you type; the file stays clean
-Markdown. Select text for the floating format toolbar. The editing-style button in the note header
-picks one of three styles: **Rich text** (no Markdown symbols at all), **Markdown** (symbols show on
-the line you're editing), or **Code** (the whole file as plain text). ⌘⇧M cycles through them.
+Markdown. Select text for the floating format toolbar. The ⋯ menu at the top right of a note
+picks one of three editing styles: **Rich text** (no Markdown symbols at all), **Markdown** (symbols show on
+the line you're editing), or **Code** (the whole file as plain text). ⌘/ or ⌘⇧M cycles through them.
 
 | Format toolbar | Search every note with ⌘K |
 | --- | --- |
@@ -85,11 +85,11 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
 - **Organize an existing library** the way you like. TinyNotes offers three choices: **Ask your agent**
   (recommended) copies a short prompt for your AI agent, which reads your notes and adds a `topics:`
   property to each file; **Use my folders** shows top-level folders as topics and subfolders as
-  subtopics, without changing files; **Start flat** shows everything in All Notes. Change it later from
-  the title menu with **Organize topics…**.
+  subtopics, without changing files; **Start flat** shows everything in All Notes. Change it later with
+  **File › Organize Topics…**.
 - **The sidebar button** at the left of the header hides the sidebar, then the note list, for just the
-  note (⌘\\ steps through). Drag a column's edge to resize it. In a narrow window the topics move into
-  the header menu, and below that the window shows the list or the note.
+  note (⌘\\ steps through). Drag a column's edge to resize it. In a narrower window the same button opens
+  the sidebar over the list, and below that the window shows the list or the note.
 - **Images** in your notes show inline, both `![[photo.png]]` and `![alt](photo.png)`, found the way
   Obsidian finds them. Paste or drop an image into a note to save it in an `attachments/` folder next to
   the note.
@@ -98,9 +98,17 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
   to swap its icon for a chevron that expands its subtopics. Right-click a topic to add a subtopic,
   rename it, or remove it; removing a topic never deletes notes. Add a note to more topics with the
   chips under its title.
-- **All Notes, Starred, and From Agents** are the fixed views above Topics. Click the title in the
-  header for the same views, plus **Change folder…**, **Organize topics…**, **TinyNotes basics…**
-  and **Settings**.
+- **All Notes, Starred, and From Agents** are the fixed views above Topics (⌘1, ⌘2, ⌘3). Starred
+  and From Agents appear once they have notes.
+- **The menu bar** holds everything else. **File** has New Note, New Topic, Open as Sticky Note, your
+  notes folder with Change Folder… and Reveal in Finder, and Organize Topics…. **View** has the views,
+  Show Sidebar (⌃⌘S), Show Properties (⌥⌘P), Editing Style, Group By, Order By and Text Size (⌘=, ⌘−,
+  ⌘0). **Help** has TinyNotes Basics, Keyboard Shortcuts and Connect Your Agents…. Settings also shows
+  the notes folder with **Change folder…**.
+- **An open note has no header bar.** Star and ⋯ sit at its top right, "Edited" sits under the title
+  next to its topics, and text fades under the top edge as you scroll. The ⋯ menu opens the note as a
+  sticky note, adds a topic, shows properties, picks the editing style and text size, shows the file,
+  or moves it to the trash.
 - **⌘K** (Ctrl+K on Windows) searches every note as you type: all words must match, titles rank first,
   and arrow keys plus Enter open a result.
 - **Write** with Markdown shortcuts: type `#`, `-`, `1.`, `[]` or `>` and a space at the start of a

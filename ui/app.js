@@ -192,6 +192,7 @@ function toggleTopic(name) {
 
 function setView(view) {
   state.view = view;
+  if (state.drawer) { state.drawer = false; applyPanes(); }
   store.set('view', view);
   if (state.query) closeSearch();
   renderSidebar();
@@ -285,34 +286,21 @@ function moveSelection(step, focus) {
 
 function renderHeader() {
   $('heading').textContent = state.query ? 'Search' : viewTitle();
-  $('count').textContent = (state.listCount ?? 0).toLocaleString();
-  for (const b of $('view-menu').querySelectorAll('[data-view]')) {
-    b.setAttribute('aria-checked', String(state.view.kind === b.dataset.view));
-    const n = b.dataset.view === 'recent' ? state.notes.length : b.dataset.view === 'starred' ? state.notes.filter(x => x.starred).length : state.notes.filter(x => x.agent).length;
-    b.querySelector('.n').textContent = n.toLocaleString();
-    b.hidden = b.dataset.view !== 'recent' && n === 0 && state.view.kind !== b.dataset.view;
-  }
-  $('where').textContent = state.lib?.short || 'No folder chosen';
-  $('where').title = state.lib?.root || '';
   const note = state.note;
   document.body.classList.toggle('has-note', !!note);
   applyPanes();
-  renderViewTopics();
   if (note) {
-    // Topics already show as chips under the title; the header just says when it changed.
-    $('crumb').textContent = `Edited ${when(note.modified)}`;
+    $('edited').textContent = `Edited ${when(note.modified)}`;
     $('star-toggle').setAttribute('aria-pressed', String(note.starred));
     $('star-toggle').title = $('star-toggle').ariaLabel = note.starred ? 'Unstar' : 'Star';
   }
-  const modeNames = { rich: 'Rich text', markdown: 'Markdown', code: 'Code' };
-  $('raw-toggle').dataset.mode = state.mode;
-  $('raw-toggle').title = $('raw-toggle').ariaLabel = `Editing style: ${modeNames[state.mode]}`;
-  for (const b of $('mode-menu').querySelectorAll('[data-mode]')) {
+  for (const b of $('note-menu').querySelectorAll('[data-mode]')) {
     b.setAttribute('aria-checked', String(b.dataset.mode === state.mode));
     b.hidden = !MODES.includes(b.dataset.mode);
   }
   $('props-toggle').setAttribute('aria-checked', String(state.showProps));
   $('search-toggle').setAttribute('aria-pressed', String(!$('search-box').hidden));
+  syncMenu();
 }
 
 // ---- the open note ----
@@ -554,15 +542,15 @@ async function setMode(mode) {
   renderHeader();
   if (state.note) { if (state.rawMode) $('raw').focus(); else editor.focus(); }
 }
-$('raw-toggle').onclick = e => { e.stopPropagation(); toggleMenu('raw-toggle', 'mode-menu'); };
-for (const b of $('mode-menu').querySelectorAll('[data-mode]')) b.onclick = () => { closeMenus(); setMode(b.dataset.mode); };
+for (const b of $('note-menu').querySelectorAll('[data-mode]')) b.onclick = () => { closeMenus(); setMode(b.dataset.mode); };
 $('star-toggle').onclick = () => toggleStar(state.note?.path, !state.note?.starred);
 async function toggleStar(path, on) {
   if (!path) return;
   if (state.note?.path === path) { editor.flush(); await state.saving; }
   try { await call('set_starred', { path, starred: on }); if (state.note?.path === path) await rereadCurrent(); await refresh(); } catch {}
 }
-$('sticky-open').onclick = () => state.note && call('open_sticky', { path: state.note.path }).catch(() => {});
+$('sticky-open').onclick = () => { closeMenus(); state.note && call('open_sticky', { path: state.note.path }).catch(() => {}); };
+$('add-topic-menu').onclick = () => { closeMenus(); $('add-chip')?.click(); };
 $('props-toggle').onclick = () => { state.showProps = !state.showProps; store.set('showProps', state.showProps); closeMenus(); if (state.note) renderProps(); renderHeader(); };
 $('reveal-note').onclick = () => { closeMenus(); state.note && call('reveal_note', { path: state.note.path }).catch(() => {}); };
 $('trash-note').onclick = () => { closeMenus(); state.note && trash(state.note.path); };
@@ -638,10 +626,10 @@ $('search-kbd').textContent = mac ? '⌘K' : 'Ctrl K';
 // ---- menus ----
 
 function closeMenus(except) {
-  for (const id of ['view-menu', 'group-menu', 'note-menu', 'mode-menu', 'topic-menu', 'row-menu', 'layout-options', 'picker']) {
+  for (const id of ['group-menu', 'note-menu', 'topic-menu', 'row-menu', 'layout-options', 'picker']) {
     if (id !== except && !$(id).hidden) $(id).hidden = true;
   }
-  for (const [button, menu] of [['view', 'view-menu'], ['group', 'group-menu'], ['note-actions', 'note-menu'], ['raw-toggle', 'mode-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
+  for (const [button, menu] of [['group', 'group-menu'], ['note-actions', 'note-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
 }
 function toggleMenu(button, menu) {
   const open = $(menu).hidden;
@@ -650,17 +638,11 @@ function toggleMenu(button, menu) {
   $(button).setAttribute('aria-expanded', String(open));
   if (open) $(menu).querySelector('button')?.focus({ preventScroll: true });
 }
-$('view').onclick = e => { e.stopPropagation(); renderHeader(); toggleMenu('view', 'view-menu'); };
 $('group').onclick = e => { e.stopPropagation(); renderLayout(); toggleMenu('group', 'group-menu'); };
 $('note-actions').onclick = e => { e.stopPropagation(); toggleMenu('note-actions', 'note-menu'); };
 document.addEventListener('mousedown', e => {
   if (!e.target.closest('.menu, .icon, .view-btn, .more, .add-chip, .format-bar')) closeMenus();
 });
-for (const b of $('view-menu').querySelectorAll('[data-view]')) b.onclick = () => { closeMenus(); setView({ kind: b.dataset.view }); };
-$('change-folder').onclick = () => { closeMenus(); pickFolder(); };
-$('organize-open').onclick = () => { closeMenus(); showOnboarding(true); };
-$('basics-open').onclick = () => { closeMenus(); call('open_basics').catch(() => {}); };
-$('settings-open').onclick = () => { closeMenus(); call('open_settings').catch(() => {}); };
 
 function placeFloating(menu, x, y) {
   menu.hidden = false;
@@ -959,8 +941,8 @@ document.addEventListener('keydown', e => {
   const key = e.key.toLowerCase();
   if (document.body.classList.contains('no-folder') && mod && (key === 'k' || key === 'n')) { e.preventDefault(); return; }
   if (mod && key === 'k' && !($('editor').contains(document.activeElement) && !getSelection().isCollapsed)) { e.preventDefault(); openSearch(); }
-  else if (mod && key === 'n' && !stickyPath) { e.preventDefault(); newNote(); }
-  else if (mod && key === ',') { e.preventDefault(); call('open_settings').catch(() => {}); }
+  else if (mod && key === 'n' && !e.shiftKey && !stickyPath) { e.preventDefault(); runMenu('new-note'); }
+  else if (mod && key === ',') { e.preventDefault(); runMenu('settings'); }
   else if (mod && key === 'w' && stickyPath) { e.preventDefault(); editor.flush(); state.saving.then(() => invoke('close_note')); }
   else if (mod && e.shiftKey && key === 'm' && state.note) { e.preventDefault(); setMode(MODES[(MODES.indexOf(state.mode) + 1) % MODES.length]); }
   else if (e.key === 'Escape') closeMenus();
@@ -1026,42 +1008,36 @@ function applyPanes() {
   const b = document.body.classList;
   b.toggle('no-sidebar', !side); b.toggle('no-list', !list); b.toggle('compact', compact);
   b.toggle('compact-list', compact && list);
+  // Without room for the sidebar, it opens as a drawer over the list instead.
+  if (side || !list) state.drawer = false;
+  b.toggle('sidebar-drawer', !!state.drawer);
   const btn = $('panes-toggle');
-  const label = compact ? (list ? 'Show note' : 'Show notes list')
-    : state.panes === 3 && sideRoom.matches ? 'Hide sidebar' : state.panes >= 2 ? 'Hide notes list' : 'Show sidebar and notes list';
+  const label = state.drawer ? 'Hide sidebar' : compact ? (list ? 'Show sidebar' : 'Show notes list')
+    : !sideRoom.matches ? (list ? 'Show sidebar' : 'Show notes list')
+    : state.panes === 3 ? 'Hide sidebar' : state.panes >= 2 ? 'Hide notes list' : 'Show sidebar and notes list';
   btn.setAttribute('aria-label', label);
   btn.title = `${label} (${mac ? '⌘\\' : 'Ctrl+\\'})`;
-  btn.hidden = compact && !state.note;
-  btn.dataset.panes = side ? 3 : list ? 2 : 1;
+  btn.dataset.panes = side || state.drawer ? 3 : list ? 2 : 1;
 }
 function stepPanes() {
-  if (compactMQ.matches) { if (state.note) { state.compactList = !state.compactList; applyPanes(); } return; }
-  const shown = sideRoom.matches ? state.panes : Math.min(state.panes, 2);
-  state.panes = shown === 3 ? 2 : shown === 2 ? 1 : sideRoom.matches ? 3 : 2;
+  const listShown = !document.body.classList.contains('no-list');
+  if (compactMQ.matches) {
+    if (!listShown) state.compactList = true; else state.drawer = !state.drawer;
+    applyPanes(); syncMenu(); return;
+  }
+  if (!sideRoom.matches) {
+    if (listShown) state.drawer = !state.drawer; else state.panes = 2;
+    store.set('panes', state.panes); applyPanes(); syncMenu(); return;
+  }
+  state.panes = state.panes === 3 ? 2 : state.panes === 2 ? 1 : 3;
   store.set('panes', state.panes);
-  closeMenus(); applyPanes(); renderViewTopics();
+  closeMenus(); applyPanes(); syncMenu();
 }
 $('panes-toggle').onclick = stepPanes;
 document.addEventListener('keydown', e => {
   if ((mac ? e.metaKey : e.ctrlKey) && e.key === '\\' && !stickyPath) { e.preventDefault(); stepPanes(); }
 });
-addEventListener('resize', () => { applyPanes(); renderViewTopics(); });
-
-// When the sidebar is hidden, its topics move into the header menu.
-function renderViewTopics() {
-  const box = $('view-topics');
-  if (!box) return;
-  if (!document.body.classList.contains('no-sidebar') || !state.topics.length) { box.innerHTML = ''; return; }
-  const kids = new Map();
-  for (const t of state.topics) { const p = (t.parent || '').toLowerCase(); if (!kids.has(p)) kids.set(p, []); kids.get(p).push(t); }
-  const rows = [];
-  const walk = (parent, depth) => { for (const t of kids.get(parent) || []) { rows.push([t, depth]); walk(t.name.toLowerCase(), depth + 1); } };
-  walk('', 0);
-  const cur = state.view.kind === 'topic' ? state.view.topic.toLowerCase() : null;
-  box.innerHTML = '<div class="menu-sep"></div><div class="menu-label">Topics</div>' + rows.map(([t, d]) =>
-    `<button role="menuitemradio" data-topic="${esc(t.name)}" aria-checked="${cur === t.name.toLowerCase()}" style="padding-left:${8 + d * 14}px">${d ? '<span class="sub-mark">#</span>' : `<span class="topic-dot" style="--topic:${esc(t.color)}"><i>${esc(t.label[0]?.toUpperCase() || '')}</i></span>`}<span class="label">${esc(t.label)}</span><span class="n">${t.count.toLocaleString()}</span></button>`).join('');
-  for (const b of box.querySelectorAll('[data-topic]')) b.onclick = () => { closeMenus(); setView({ kind: 'topic', topic: b.dataset.topic }); };
-}
+addEventListener('resize', () => applyPanes());
 
 // Drag the column edges, as in TinyTasks. Double-click resets; arrow keys nudge.
 function resizable(id, cssVar, key, min, max, def, paneId) {
@@ -1162,3 +1138,93 @@ const TinyImages = (() => {
   return { scan, clear: () => cache.clear() };
 })();
 listen('notes-changed', () => TinyImages.clear()).catch?.(() => {});
+
+document.addEventListener('mousedown', e => {
+  if (state.drawer && !e.target.closest('#sidebar, #panes-toggle, .menu')) { state.drawer = false; applyPanes(); }
+});
+
+// ---- text size ----
+const SIZES = ['small', 'default', 'large', 'larger'];
+const SCALE = { small: 0.9, default: 1, large: 1.12, larger: 1.25 };
+state.textSize = SIZES.includes(store.get('textSize', 'default')) ? store.get('textSize', 'default') : 'default';
+function setTextSize(size) {
+  state.textSize = SIZES.includes(size) ? size : 'default';
+  store.set('textSize', state.textSize);
+  document.documentElement.style.setProperty('--ts', SCALE[state.textSize]);
+  editor.view?.requestMeasure?.();
+  syncMenu();
+}
+const stepSize = d => setTextSize(SIZES[Math.max(0, Math.min(SIZES.length - 1, SIZES.indexOf(state.textSize) + d))]);
+$('size-up').onclick = () => stepSize(1);
+$('size-down').onclick = () => stepSize(-1);
+setTextSize(state.textSize);
+
+// ---- the menu bar ----
+// Check marks in the native menu follow the window's state.
+var menuTimer = null;
+function syncMenu() {
+  clearTimeout(menuTimer);
+  menuTimer = setTimeout(() => {
+    if (stickyPath || typeof state.panes !== 'number') return;
+    invoke('sync_menu', {
+      view: state.view.kind === 'topic' ? '' : state.view.kind,
+      sidebar: !document.body.classList.contains('no-sidebar') || !!state.drawer,
+      props: !!state.showProps, mode: state.mode, group: state.layout.group, order: state.layout.order, size: state.textSize || 'default',
+    }).catch(() => {});
+  }, 50);
+}
+function toggleSidebar() {
+  if (sideRoom.matches && !compactMQ.matches) { state.panes = state.panes === 3 ? 2 : 3; store.set('panes', state.panes); }
+  else state.drawer = !state.drawer;
+  applyPanes(); syncMenu();
+}
+// A key can reach both the native menu and the page; act on it once.
+var lastMenu = { id: "", at: 0 };
+function runMenu(id) {
+  const now = Date.now();
+  if (lastMenu.id === id && now - lastMenu.at < 250) return;
+  lastMenu = { id, at: now };
+  const [kind, arg] = id.split(':');
+  const ready = !!state.lib?.chosen && !state.lib.missing;
+  switch (kind) {
+    case 'view': if (ready) setView({ kind: arg }); break;
+    case 'mode': setMode(arg); break;
+    case 'group': setLayout({ group: arg }); break;
+    case 'order': setLayout({ order: arg }); break;
+    case 'size': setTextSize(arg); break;
+    case 'size-up': stepSize(1); break;
+    case 'size-down': stepSize(-1); break;
+    case 'size-reset': setTextSize('default'); break;
+    case 'group-reverse': setLayout({ groupDesc: !state.layout.groupDesc }); break;
+    case 'order-reverse': setLayout({ orderDesc: !state.layout.orderDesc }); break;
+    case 'mode-next': setMode(MODES[(MODES.indexOf(state.mode) + 1) % MODES.length]); break;
+    case 'new-note': if (ready) newNote(); break;
+    case 'new-topic': if (ready) { if (document.body.classList.contains('no-sidebar')) { state.drawer = true; applyPanes(); } inlineTopicInput({}); } break;
+    case 'sticky': $('sticky-open').click(); break;
+    case 'find': if (ready) openSearch(); break;
+    case 'toggle-sidebar': toggleSidebar(); break;
+    case 'toggle-props': $('props-toggle').click(); break;
+    case 'change-folder': pickFolder(); break;
+    case 'reveal-folder': call('reveal_library').catch(() => {}); break;
+    case 'organize': if (ready) showOnboarding(true); break;
+    case 'settings': call('open_settings').catch(() => {}); break;
+    case 'updates': call('open_settings', { section: 'updates' }).catch(() => {}); break;
+    case 'about': call('open_settings', { section: 'about' }).catch(() => {}); break;
+    case 'shortcuts': call('open_settings', { section: 'shortcuts' }).catch(() => {}); break;
+    case 'agents': call('open_settings', { section: 'agents' }).catch(() => {}); break;
+    case 'basics': call('open_basics').catch(() => {}); break;
+    case 'github': call('open_about_link', { destination: 'source' }).catch(() => {}); break;
+  }
+}
+listen('menu', e => runMenu(String(e.payload)));
+// The same shortcuts when no native menu catches them (tests, other platforms).
+document.addEventListener('keydown', e => {
+  if (!(mac ? e.metaKey : e.ctrlKey) || stickyPath) return;
+  if (!e.shiftKey && !e.altKey && ['1', '2', '3'].includes(e.key)) { e.preventDefault(); runMenu('view:' + ['recent', 'starred', 'agents'][+e.key - 1]); }
+  else if (e.key === '=' || e.key === '+') { e.preventDefault(); runMenu('size-up'); }
+  else if (e.key === '-') { e.preventDefault(); runMenu('size-down'); }
+  else if (e.key === '0') { e.preventDefault(); runMenu('size-reset'); }
+});
+
+// Text fades under the top edge once the note scrolls.
+$('note-pane').addEventListener('scroll', () => $('note-pane').classList.toggle('scrolled', $('note-pane').scrollTop > 2), { passive: true });

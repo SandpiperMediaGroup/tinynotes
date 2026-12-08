@@ -48,7 +48,7 @@ function installMock(sample) {
     files[p].raw = (lines.length ? `---\n${lines.join('\n')}\n---\n` : '') + body;
     files[p].m = Date.now();
   };
-  window.testState = { files, saved, calls: [], emit: () => listeners['notes-changed']?.() };
+  window.testState = { files, saved, calls: [], emit: () => listeners['notes-changed']?.(), menu: id => listeners.menu?.({ payload: id }) };
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { window.testClipboard = t; } } });
   window.__TAURI__ = {
     event: { listen: async (e, cb) => { listeners[e] = cb; } },

@@ -16,6 +16,11 @@ for (const link of settings.querySelectorAll("[data-about-link]")) {
 }
 const macKeyboard = /Mac|iPhone|iPad/.test(navigator.platform);
 for (const key of settings.querySelectorAll("[data-key]")) {
+  if (key.dataset.key === "sidebar") {
+    key.textContent = macKeyboard ? "⌃" : "Shift";
+    key.setAttribute("aria-label", macKeyboard ? "Control" : "Shift");
+    continue;
+  }
   const primary = key.dataset.key === "primary";
   key.textContent = primary ? (macKeyboard ? "⌘" : "Ctrl") : (macKeyboard ? "⌥" : "Alt");
   key.setAttribute("aria-label", primary ? (macKeyboard ? "Command" : "Control") : (macKeyboard ? "Option" : "Alt"));
@@ -98,6 +103,30 @@ $("settings-download").onclick = async () => {
 };
 window.__TAURI__.event.listen("updates-changed", event => showUpdate(event.payload));
 checkUpdates(false);
+
+// Notes folder: the main window owns the picker, so it can open as a sheet there.
+function showFolder(lib) {
+  $("folder-path").textContent = lib?.chosen ? String(lib.root) : "No folder chosen";
+  $("folder-path").title = lib?.chosen ? String(lib.root) : "";
+  $("reveal-folder").hidden = !lib?.chosen;
+}
+const loadFolder = () => invoke("library_state").then(showFolder).catch(() => {});
+loadFolder();
+window.__TAURI__.event.listen("notes-changed", loadFolder);
+$("reveal-folder").textContent = macKeyboard ? "Show in Finder" : /Win/.test(navigator.platform) ? "Show in File Explorer" : "Open folder";
+$("change-folder").onclick = () => window.__TAURI__.event.emitTo("main", "menu", "change-folder");
+$("reveal-folder").onclick = () => invoke("reveal_library").catch(() => {});
+
+// The app and Help menus open Settings at a section.
+function showSection(section) {
+  if (section === "shortcuts") $("shortcut-guide").open = true;
+  const target = $(section === "updates" ? "about" : section === "shortcuts" ? "shortcut-guide" : section);
+  if (!target) return;
+  target.scrollIntoView({ block: "start" });
+  if (section === "updates") checkUpdates(true);
+}
+if (location.hash) showSection(location.hash.slice(1));
+window.__TAURI__.event.listen("settings-section", e => showSection(String(e.payload)));
 
 document.addEventListener("keydown", async e => {
   if (e.key === "Escape" || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "w")) {

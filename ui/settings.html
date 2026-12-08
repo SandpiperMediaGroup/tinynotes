@@ -19,7 +19,14 @@
           <dl class="shortcut-list">
             <div><dt>Search every note</dt><dd><kbd data-key="primary">⌘</kbd><kbd>K</kbd></dd></div>
             <div><dt>New note</dt><dd><kbd data-key="primary">⌘</kbd><kbd>N</kbd></dd></div>
+            <div><dt>New topic</dt><dd><kbd data-key="primary">⌘</kbd><kbd>Shift</kbd><kbd>N</kbd></dd></div>
+            <div><dt>All Notes, Starred, From Agents</dt><dd><kbd data-key="primary">⌘</kbd><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dd></div>
             <div><dt>Hide or show the sidebar and list</dt><dd><kbd data-key="primary">⌘</kbd><kbd>\</kbd></dd></div>
+            <div><dt>Show or hide the sidebar</dt><dd><kbd data-key="sidebar">⌃</kbd><kbd data-key="primary">⌘</kbd><kbd>S</kbd></dd></div>
+            <div><dt>Open as sticky note</dt><dd><kbd data-key="alt">⌥</kbd><kbd data-key="primary">⌘</kbd><kbd>S</kbd></dd></div>
+            <div><dt>Show properties</dt><dd><kbd data-key="alt">⌥</kbd><kbd data-key="primary">⌘</kbd><kbd>P</kbd></dd></div>
+            <div><dt>Next editing style</dt><dd><kbd data-key="primary">⌘</kbd><kbd>/</kbd></dd></div>
+            <div><dt>Bigger, smaller or default text</dt><dd><kbd data-key="primary">⌘</kbd><kbd>=</kbd><kbd>-</kbd><kbd>0</kbd></dd></div>
             <div><dt>Next or previous result</dt><dd><kbd>↓</kbd><span>or</span><kbd>↑</kbd></dd></div>
             <div><dt>Next control</dt><dd><kbd>Tab</kbd></dd></div>
             <div><dt>Previous control</dt><dd><kbd>Shift</kbd><kbd>Tab</kbd></dd></div>
@@ -38,6 +45,12 @@
           <p>At the start of a line, type <code>#</code>, <code>-</code>, <code>1.</code>, <code>[]</code> or <code>&gt;</code> and a space for a heading, list, numbered list, checklist or quote. Type <code>```</code> and Enter for code.</p>
         </div>
       </details>
+      <section id="folder" class="settings-section settings-folder" aria-labelledby="folder-heading">
+        <h2 id="folder-heading">Notes folder</h2>
+        <p class="settings-description">TinyNotes reads and saves plain Markdown files in this folder.</p>
+        <p id="folder-path" class="folder-path">No folder chosen</p>
+        <div class="settings-actions"><button id="change-folder">Change folder…</button><button id="reveal-folder">Show in Finder</button></div>
+      </section>
       <h2 id="appearance-heading">Appearance</h2>
       <p class="settings-description">Follow your computer or choose a mode.</p>
       <div id="appearance-modes" role="radiogroup" aria-labelledby="appearance-heading">
@@ -57,14 +70,14 @@
           <label class="appearance-mode"><input type="radio" name="engine" value="codemirror" aria-label="CodeMirror"><span>CodeMirror</span></label>
         </div>
       </section>
-      <section id="mcp-settings" class="settings-section" aria-labelledby="mcp-heading">
+      <section id="agents" class="settings-section" aria-labelledby="mcp-heading">
         <h2 id="mcp-heading">MCP server</h2>
         <p class="settings-description">Connect your agent using stdio and this installation of TinyNotes. Agents can search, read, create and update your notes.</p>
         <pre id="mcp-config" tabindex="0" aria-label="MCP server configuration">Loading configuration…</pre>
         <div class="settings-actions"><button id="copy-mcp" disabled>Copy configuration</button><a href="https://github.com/SandpiperMediaGroup/tinynotes/blob/main/docs/agent-setup.md" data-about-link="agent-setup">Setup guide ↗</a></div>
         <p id="mcp-status" role="status" hidden></p>
       </section>
-      <section class="settings-about" aria-labelledby="about-heading">
+      <section id="about" class="settings-about" aria-labelledby="about-heading">
         <h2 id="about-heading">About TinyNotes</h2>
         <p id="installed-version">Loading version…</p>
         <div class="settings-actions"><button id="check-updates">Check for updates</button><button id="settings-download" hidden>View download ↗</button></div>
