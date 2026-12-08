@@ -47,6 +47,14 @@ function updateThemes() {
 window.addEventListener("themechange", updateThemes);
 updateThemes();
 
+// Editor engine: read by every note window when it opens; open windows reload to switch.
+const engineInputs = [...document.querySelectorAll('input[name="engine"]')];
+const currentEngine = () => { try { return JSON.parse(localStorage.getItem("editorEngine")) || "classic"; } catch { return "classic"; } };
+const showEngine = () => { for (const i of engineInputs) i.checked = i.value === currentEngine(); };
+showEngine();
+for (const i of engineInputs) i.onchange = () => { if (i.checked) try { localStorage.setItem("editorEngine", JSON.stringify(i.value)); } catch {} };
+window.addEventListener("storage", e => { if (e.key === "editorEngine" || e.key == null) showEngine(); });
+
 let mcpConfiguration = "";
 invoke("app_info").then(info => {
   $("installed-version").textContent = `Version ${info.version}`;

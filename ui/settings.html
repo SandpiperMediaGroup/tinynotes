@@ -48,6 +48,14 @@
       <p class="settings-description">The same palettes as TinyTasks.</p>
       <div id="themes" role="radiogroup" aria-labelledby="theme-heading"></div>
       <p class="settings-footnote">Applies to your notes and sticky notes on this computer. Saved automatically.</p>
+      <section class="settings-section" aria-labelledby="engine-heading">
+        <h2 id="engine-heading">Editor engine</h2>
+        <p class="settings-description">Both look the same in rich text. CodeMirror edits the Markdown underneath directly, and adds the Markdown editing style. Choose the style from the note header.</p>
+        <div id="engines" role="radiogroup" aria-labelledby="engine-heading">
+          <label class="appearance-mode"><input type="radio" name="engine" value="classic" aria-label="Classic"><span>Classic</span></label>
+          <label class="appearance-mode"><input type="radio" name="engine" value="codemirror" aria-label="CodeMirror"><span>CodeMirror</span></label>
+        </div>
+      </section>
       <section id="mcp-settings" class="settings-section" aria-labelledby="mcp-heading">
         <h2 id="mcp-heading">MCP server</h2>
         <p class="settings-description">Connect your agent using stdio and this installation of TinyNotes. Agents can search, read, create and update your notes.</p>

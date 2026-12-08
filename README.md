@@ -50,7 +50,9 @@ sample notes.
 ### Writing feels like rich text
 
 Headings, lists, checklists, quotes, and code look formatted while you type; the file stays clean
-Markdown. Select text for the floating format toolbar, or press **</>** for the raw Markdown.
+Markdown. Select text for the floating format toolbar. The editing-style button in the note header
+picks one of three styles: **Rich text** (no Markdown symbols at all), **Markdown** (symbols show on
+the line you're editing), or **Code** (the whole file as plain text). ⌘⇧M cycles through them.
 
 | Format toolbar | Search every note with ⌘K |
 | --- | --- |
@@ -101,6 +103,9 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
   the file already sets a `title:` property; then TinyNotes writes the property instead.
 - **⋯** shows the note's properties (hidden by default), reveals it in its folder, or moves it to
   `.trash/` in your notes folder. The header also stars a note and opens it as a sticky note.
+- **Editor engine** in Settings switches between Classic (rich text that writes Markdown back) and
+  CodeMirror (edits the Markdown text itself). Both look the same in Rich text. Only CodeMirror
+  offers the Markdown style, like Obsidian's Live Preview. Open notes reload to switch.
 - **Settings** opens in its own window (⌘, on Mac; Ctrl+, elsewhere). Expand **Keyboard shortcuts**
   for the full list.
 - **Closing the window** tucks TinyNotes into the tray; quit from the tray menu. The tray menu can also
@@ -186,6 +191,11 @@ mocked desktop bridge. `PLAYWRIGHT_MODULE` and `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 
 existing install. `TINYNOTES_DATA_DIR` and `TINYNOTES_LIBRARY` override the settings folder and notes
 folder for isolated checks, and `TINYNOTES_NO_LAUNCH=1` stops MCP from starting the app.
 
+`node scripts/cm-smoke.cjs` checks the CodeMirror editor engine the same way. That engine is
+bundled into `ui/vendor/codemirror.js`, committed so the app needs no build step; after changing
+`ui-src/codemirror-entry.js` or the versions in `package.json`, run `npm install` and
+`npm run build:codemirror`.
+
 `node scripts/docs-screenshots.cjs` refreshes the README previews from the current UI using fictional
 notes. It does not open or modify your real notes.
 
@@ -205,3 +215,5 @@ Copyright (c) 2026 Sandpiper Media Group.
 TinyNotes is licensed under the [GNU Affero General Public License v3.0](LICENSE)
 (AGPL-3.0-only). If you distribute TinyNotes, or a modified version, or run a modified version
 as a network service, you must make your source available under the same license.
+
+`ui/vendor/codemirror.js` bundles [CodeMirror 6](https://codemirror.net) and [Lezer](https://lezer.codemirror.net), © Marijn Haverbeke and others, under the MIT license.

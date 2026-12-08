@@ -43,10 +43,14 @@ jobs:
           "$RUNNER_TEMP/tinynotes-ui/node_modules/.bin/playwright" install --with-deps chromium
       - name: UI smoke test
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/ui-smoke.cjs
+      - name: CodeMirror engine smoke test
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/cm-smoke.cjs
       - name: Keep screenshots
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: ui-smoke
-          path: artifacts/ui-smoke/
+          path: |
+            artifacts/ui-smoke/
+            artifacts/cm-smoke/
           retention-days: 14

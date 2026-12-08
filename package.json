@@ -1,0 +1,17 @@
+{
+  "name": "tinynotes-ui-build",
+  "private": true,
+  "description": "Builds ui/vendor/codemirror.js. The app itself needs no build step; the bundle is committed.",
+  "scripts": {
+    "build:codemirror": "node scripts/build-codemirror.mjs"
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.8.1",
+    "@codemirror/lang-markdown": "^6.3.4",
+    "@codemirror/language": "^6.11.3",
+    "@codemirror/state": "^6.5.2",
+    "@codemirror/view": "^6.38.6",
+    "@lezer/markdown": "^1.4.3",
+    "esbuild": "^0.25.0"
+  }
+}
