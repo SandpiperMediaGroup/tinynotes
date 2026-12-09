@@ -142,13 +142,17 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     Ok(menu)
 }
 
-/// Shows the menu: the menu bar on macOS, the main window's menu elsewhere.
+/// The whole menu, kept for the header's menu button on Windows and Linux.
+pub struct AppMenu(pub Menu<Wry>);
+
+/// Shows the menu: the menu bar on macOS. On Windows and Linux the main window draws its own
+/// title bar, so the menu opens from a button in the header instead of a row under the title.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let menu = build(app)?;
     if cfg!(target_os = "macos") {
         app.set_menu(menu)?;
-    } else if let Some(w) = app.get_webview_window("main") {
-        w.set_menu(menu)?;
+    } else {
+        app.manage(AppMenu(menu));
     }
     app.on_menu_event(|app, e| {
         let id = e.id.as_ref().to_string();
@@ -158,6 +162,18 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     });
     Ok(())
 }
+
+/// Opens the menu under the header's menu button (Windows and Linux).
+#[tauri::command]
+pub fn show_app_menu(window: tauri::Window, x: f64, y: f64) {
+    let app = window.app_handle().clone();
+    if let Some(m) = app.try_state::<AppMenu>() {
+        let _ = window.popup_menu_at(&m.0, tauri::LogicalPosition::new(x, y));
+    }
+}
+
+#[tauri::command]
+pub fn quit_app(app: AppHandle) { app.exit(0); }
 
 pub fn set_folder(app: &AppHandle, label: &str) {
     if let Some(m) = app.try_state::<MenuState>() { let _ = m.folder.set_text(label); }

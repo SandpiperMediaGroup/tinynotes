@@ -9,7 +9,7 @@ TinyNotes is a desktop notes app for a folder of plain Markdown files, including
 vaults. It is the sibling of [TinyTasks](https://github.com/SandpiperMediaGroup/tinytasks) and should
 look and behave like it: same themes, header menu, sizes, sticky notes and agent setup.
 
-- **Rust + Tauri 2** in `src/`: `app.rs` (window, tray and commands), `menu.rs` (the menu bar; items send a `menu` event to the main window), `library.rs` (reading and writing
+- **Rust + Tauri 2** in `src/`: `app.rs` (window, tray and commands), `menu.rs` (the menu bar on macOS, the header's menu button on Windows and Linux; items send a `menu` event to the main window), `library.rs` (reading and writing
   notes), `frontmatter.rs`, `images.rs` (finding and saving images), `links.rs` (wikilinks and backlinks), `search.rs`, `mcp.rs` (the
   `tinynotes mcp` stdio server), `launch.rs`, `notify.rs`, `updates.rs`.
 - **Vanilla JavaScript UI** in `ui/` with no build step. `app.js` runs the main window, `cm-editor.js` is
@@ -45,6 +45,7 @@ node scripts/ui-smoke.cjs                    # main UI with a mocked backend
 node scripts/cm-smoke.cjs                    # the editor and editing styles
 node scripts/panes-smoke.cjs                 # sidebar/list toggling, resizing, narrow windows
 node scripts/images-smoke.cjs                # image embeds, pasting images
+node scripts/titlebar-smoke.cjs              # Windows/Linux title bar: menu button, window buttons
 ```
 
 The UI scripts need Playwright. Browser checks use a mocked backend, so they don't prove native

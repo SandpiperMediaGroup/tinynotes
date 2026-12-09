@@ -10,6 +10,7 @@ for (const el of document.querySelectorAll('.reveal-label')) el.textContent = ma
 const stickyPath = new URLSearchParams(location.search).get('note');
 if (stickyPath) document.body.classList.add('sticky-note');
 else if (mac) document.body.classList.add('mac-titlebar');
+else document.body.classList.add('own-titlebar');
 
 const ICON = {
   recent: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg>',
@@ -1230,6 +1231,63 @@ document.addEventListener('keydown', e => {
   else if (e.key === '=' || e.key === '+') { e.preventDefault(); runMenu('size-up'); }
   else if (e.key === '-') { e.preventDefault(); runMenu('size-down'); }
   else if (e.key === '0') { e.preventDefault(); runMenu('size-reset'); }
+});
+
+// ---- Windows and Linux: the header is the title bar ----
+// No system title bar or menu row: the menu opens from a header button, and the
+// window buttons sit at the header's right end, as in Obsidian.
+if (document.body.classList.contains('own-titlebar')) {
+  const win = window.__TAURI__.window?.getCurrentWindow?.();
+  $('app-menu').hidden = false;
+  $('win-controls').hidden = false;
+  const openAppMenu = () => {
+    const r = $('app-menu').getBoundingClientRect();
+    closeMenus();
+    invoke('show_app_menu', { x: r.left, y: r.bottom + 2 }).catch(() => {});
+  };
+  $('app-menu').onclick = openAppMenu;
+  $('win-min').onclick = () => win?.minimize();
+  $('win-max').onclick = () => win?.toggleMaximize();
+  $('win-close').onclick = () => win?.close();
+  const syncMax = async () => {
+    const on = !!(await win?.isMaximized?.().catch(() => false));
+    document.body.classList.toggle('maximized', on);
+    $('win-max').setAttribute('aria-label', on ? 'Restore' : 'Maximize'); $('win-max').title = on ? 'Restore' : 'Maximize';
+  };
+  win?.onResized?.(syncMax); syncMax();
+  // Shortcuts the menu shows; without a menu bar nothing else catches them.
+  document.addEventListener('keydown', e => {
+    if (!e.ctrlKey || e.metaKey || stickyPath) return;
+    const k = e.key.toLowerCase();
+    const id = e.shiftKey && !e.altKey && k === 'n' ? 'new-topic'
+      : e.shiftKey && !e.altKey && k === 's' ? 'toggle-sidebar'
+      : e.altKey && !e.shiftKey && k === 's' ? 'sticky'
+      : e.altKey && !e.shiftKey && k === 'p' ? 'toggle-props'
+      : !e.altKey && !e.shiftKey && k === '/' ? 'mode-next'
+      : !e.altKey && !e.shiftKey && k === 'q' ? 'quit' : null;
+    if (!id) return;
+    e.preventDefault();
+    if (id === 'quit') { editor.flush(); state.saving.then(() => invoke('quit_app')); } else runMenu(id);
+  });
+}
+
+// ---- click anywhere in the note to write ----
+// Empty space around and below the text puts the caret on the nearest line (or at the end),
+// so a short or empty note doesn't need an exact click on its first line.
+$('note-pane').addEventListener('mousedown', e => {
+  if (e.button !== 0 || $('note').hidden || stickyPath && e.target.closest('#note-handle')) return;
+  if (e.target.closest('#title, .note-meta, #props, #backlinks, button, a, input, textarea, [contenteditable="true"], .cm-content, .cm-scroller > :not(.cm-content), .menu')) return;
+  if (state.rawMode) { e.preventDefault(); $('raw').focus(); return; }
+  const view = editor.view;
+  if (!view) return;
+  const box = view.contentDOM.getBoundingClientRect();
+  e.preventDefault();
+  if (e.clientY >= box.bottom) { editor.focus(true); return; }
+  if (e.clientY < box.top) { editor.focus(); view.dispatch({ selection: { anchor: 0 } }); return; }
+  const x = Math.min(Math.max(e.clientX, box.left + 1), box.right - 1);
+  const pos = view.posAtCoords({ x, y: e.clientY }, false);
+  view.focus();
+  view.dispatch({ selection: { anchor: pos ?? view.state.doc.length } });
 });
 
 // Once the note scrolls under the header strip, Star and ⋯ get a small island behind them.

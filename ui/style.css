@@ -607,3 +607,22 @@ body.no-list #display-wrap { display: none; }
   .row-meta:has(.time-sub) { display: flex; gap: 6px; }
   .row-meta :is(.where, .agent-badge) ~ .time-sub::before { content: "–"; margin-right: 6px; }
 }
+
+/* ---- Windows and Linux: the header is the title bar (no system bar or menu row) ---- */
+.own-titlebar { --header-h: 44px; }
+.own-titlebar .head-left { padding-left: 8px; }
+.own-titlebar #app-menu { margin-right: -2px; }
+#win-controls { display: flex; align-self: stretch; flex: none; margin-left: 4px; }
+#win-controls button { width: 46px; display: grid; place-items: center; color: var(--soft); }
+#win-controls svg { width: 10px; height: 10px; stroke-width: 1; fill: none; stroke: currentColor; stroke-linecap: butt; stroke-linejoin: miter; }
+#win-controls button:hover, #win-controls button.is-hovered { background: var(--bg-hover); color: var(--ink); }
+#win-controls #win-close:hover { background: #c42b1c; color: #fff; }
+#win-max .restore, .maximized #win-max .max { display: none; }
+.maximized #win-max .restore { display: inline; }
+.own-titlebar .head-right { padding-right: 4px; }
+body.own-titlebar.compact-list #win-controls { margin-left: auto; }
+/* Settings, Basics and the welcome guide: a slim bar with a close button. */
+.own-titlebar .settings-header { height: 40px; min-height: 40px; padding: 0 0 0 16px; }
+.own-titlebar .settings-header .spacer { flex: 1; align-self: stretch; }
+.own-titlebar .settings-header #win-controls { margin-left: 0; }
+.basics-window .window-strip { position: sticky; top: -24px; margin: -24px -24px 8px; background: var(--bg); border-bottom: 0; z-index: 2; }

@@ -51,7 +51,7 @@ pub fn run(background: bool) {
             library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
             create_topic, rename_topic, remove_topic, open_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
-            open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::menu::sync_menu
+            open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app
         ])
         .setup(move |app| {
             launch::clear_quiet_request();
@@ -81,6 +81,9 @@ pub fn run(background: bool) {
             if let Some(icon) = icon { tray = tray.icon(icon); }
             tray.build(app)?;
             crate::menu::install(app.handle())?;
+            // Windows and Linux: the header is the title bar, with its own window buttons.
+            #[cfg(not(target_os = "macos"))]
+            if let Some(w) = app.get_webview_window("main") { let _ = w.set_decorations(false); }
             if let Some(r) = library::root() { crate::menu::set_folder(app.handle(), &r.to_string_lossy()); }
             if !background { show(app.handle()); }
             watch(app.handle().clone(), identity_just_registered);
@@ -519,10 +522,13 @@ async fn open_basics(app: AppHandle) -> Res<()> {
         window.show().map_err(|e| e.to_string())?;
         return window.set_focus().map_err(|e| e.to_string());
     }
-    tauri::WebviewWindowBuilder::new(&app, "basics", tauri::WebviewUrl::App("basics.html".into()))
+    let builder = tauri::WebviewWindowBuilder::new(&app, "basics", tauri::WebviewUrl::App("basics.html".into()))
         .title("TinyNotes basics").inner_size(440.0, 600.0).min_inner_size(320.0, 300.0)
-        .center().disable_drag_drop_handler()
-        .build().map_err(|e| e.to_string())?;
+        .center().disable_drag_drop_handler();
+    // Windows and Linux: the page draws a slim title bar with its own close button.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+    builder.build().map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -546,6 +552,8 @@ async fn open_welcome(app: AppHandle) -> Res<()> {
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
         .traffic_light_position(tauri::LogicalPosition::new(16.0, 25.0));
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
     builder.build().map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -583,6 +591,8 @@ async fn open_settings(app: AppHandle, section: Option<String>) -> Res<()> {
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
         .traffic_light_position(tauri::LogicalPosition::new(16.0, 25.0));
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
     builder.build().map_err(|e| e.to_string())?;
     Ok(())
 }
