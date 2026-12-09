@@ -615,6 +615,8 @@ body.no-list #display-wrap { display: none; }
 .own-titlebar { --header-h: 44px; }
 .own-titlebar .head-left { padding-left: 8px; }
 .own-titlebar #app-menu { margin-right: -2px; }
+/* The app's own icon opens the menu, as in other frameless apps. */
+#app-menu img { width: 18px; height: 18px; display: block; pointer-events: none; }
 #win-controls { display: flex; align-self: stretch; flex: none; margin-left: 4px; }
 #win-controls button { width: 46px; display: grid; place-items: center; color: var(--soft); }
 #win-controls svg { width: 10px; height: 10px; stroke-width: 1; fill: none; stroke: currentColor; stroke-linecap: butt; stroke-linejoin: miter; }
