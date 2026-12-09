@@ -55,6 +55,12 @@ fs.mkdirSync(out, { recursive: true });
     await page.waitForTimeout(300); // a repeat within 250ms counts as the same key
     await page.keyboard.press('Control+Shift+S');
     await page.waitForFunction(() => !document.body.classList.contains('no-sidebar'));
+    // No scrollbar runs up beside the window buttons: every scrolling pane starts under the title bar.
+    const panes = await page.evaluate(() => [...document.querySelectorAll('body *')]
+      .filter(el => { const cs = getComputedStyle(el); return /(auto|scroll)/.test(cs.overflowY) && el.offsetParent; })
+      .map(el => ({ id: el.id || el.className, top: el.getBoundingClientRect().top })));
+    assert.ok(panes.length >= 2, 'found scrolling panes');
+    for (const p of panes) assert.ok(p.top >= 44, `${p.id} scrolls under the title bar (top ${p.top})`);
     await page.screenshot({ path: path.join(out, '01-windows.png'), clip: { x: 0, y: 0, width: 1200, height: 200 } });
     // A narrow window keeps the buttons at the right.
     await page.setViewportSize({ width: 520, height: 700 });
