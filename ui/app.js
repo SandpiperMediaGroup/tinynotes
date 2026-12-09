@@ -1103,7 +1103,6 @@ function applyPanes() {
     : state.panes === 3 ? 'Hide sidebar' : state.panes >= 2 ? 'Hide notes list' : 'Show sidebar and notes list';
   btn.setAttribute('aria-label', label);
   btn.title = `${label} (${mac ? '⌘\\' : 'Ctrl+\\'})`;
-  btn.dataset.panes = side || state.drawer ? 3 : list ? 2 : 1;
 }
 function stepPanes() {
   const listShown = !document.body.classList.contains('no-list');

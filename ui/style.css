@@ -317,9 +317,6 @@ body.no-sidebar .head-left { width: var(--list-width); }
 body.no-sidebar.no-list .head-left { width: auto; container-type: normal; }
 body.no-list .head-left > .menu-wrap, body.no-list #group-wrap { display: none; }
 #panes-toggle { margin-left: -6px; }
-#panes-toggle .pane-b { display: none; }
-#panes-toggle[data-panes="3"] .pane-b { display: inline; }
-#panes-toggle[data-panes="1"] .pane-a { display: none; }
 /* When the header gets tight, the grouping tool goes first; the title always keeps room. */
 /* When the header gets tight, the view title gives way first; the list's tools stay. */
 @container (max-width: 310px) { #title-label { visibility: hidden; } }
