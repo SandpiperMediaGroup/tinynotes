@@ -109,7 +109,9 @@ function bucket(ms) {
 
 const under = (topic, name) => { const t = topic.toLowerCase(), n = name.toLowerCase(); return t === n || t.startsWith(n + '/'); };
 const topicLabel = name => name.split('/').pop();
-const agentName = a => a ? a.replace(/[-_]/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).replace(/^Claude Code$/i, 'Claude Code') : '';
+// Agent names and logos come from TinyTasks' agents.js, so both apps show the same marks.
+const agentName = a => a ? agentInfo(a).name : '';
+const agentBadge = a => agentIcon(a).outerHTML;
 
 function splitRaw(raw) {
   const crlf = raw.includes('\r\n');
@@ -257,11 +259,11 @@ function rowHtml(n, hit) {
   const pre = hit ? `${esc(hit.snippet.pre)}<mark>${esc(hit.snippet.hit)}</mark>${esc(hit.snippet.post)}` : esc(n.preview);
   const where = P.topics && n.topics.length
     ? n.topics.map(t => `<span class="row-topic">${topicIcon(topicByName(t))}<span>${esc(t.split('/').join(' › '))}</span></span>`).join('') : '';
-  const agent = P.agent && n.agent ? `<span class="agent-badge">${ICON.spark}${esc(agentName(n.agent))}</span>` : '';
+  const agent = P.agent && n.agent ? agentBadge(n.agent) : '';
   const time = P.updated ? esc(when(n.modified)) : '';
   const meta = (where ? `<span class="where">${where}</span>` : '') + agent + (time ? `<span class="time-sub">${time}</span>` : '');
   return `<div class="row" role="listitem" tabindex="0" data-path="${esc(n.path)}" aria-selected="${n.path === state.selected}">
-    <div class="row-top"><span class="row-title">${esc(n.title)}</span>${n.starred ? `<span class="row-star" role="img" aria-label="Starred">${ICON.starred}</span>` : ''}${time ? `<span class="row-time">${time}</span>` : ''}</div>
+    <div class="row-top"><span class="row-title">${esc(n.title)}</span>${n.starred ? `<span class="row-star" role="img" aria-label="Starred">${ICON.starred}</span>` : ''}${time ? `<span class="row-time">${time}</span>` : ''}<button class="row-more" tabindex="-1" aria-label="Note actions for ${esc(n.title)}" title="Note actions" aria-haspopup="menu" aria-expanded="false">${ICON.more}</button></div>
     ${P.preview || hit ? `<div class="row-preview">${pre || '&nbsp;'}</div>` : ''}
     ${meta ? `<div class="row-meta">${meta}</div>` : ''}
   </div>`;
@@ -286,7 +288,7 @@ function renderList() {
       const shut = !!g.label && state.collapsedGroups.has(fold);
       if (g.label) {
         const icon = g.topic ? topicIcon(g.topic)
-          : state.layout.group === 'agent' && g.key ? `<span class="agent-badge">${ICON.spark}</span>` : '';
+          : state.layout.group === 'agent' && g.key ? agentBadge(g.rows[0].agent) : '';
         html += `<button class="group-head" data-fold="${esc(fold)}" aria-expanded="${!shut}" aria-label="${esc(g.label)}, ${g.rows.length} notes">${icon}<span class="group-label">${esc(g.label)}</span><span class="n">${g.rows.length}</span><span class="group-chevron" aria-hidden="true">›</span></button>`;
       }
       if (!shut) html += g.rows.map(n => rowHtml(n)).join('');
@@ -307,7 +309,11 @@ function renderList() {
     list.querySelector(`.group-head[data-fold="${CSS.escape(k)}"]`)?.focus();
   };
   for (const row of list.querySelectorAll('.row')) {
-    row.onclick = () => selectNote(row.dataset.path);
+    row.onclick = e => {
+      const more = e.target.closest('.row-more');
+      if (more) { e.stopPropagation(); const r = more.getBoundingClientRect(); openRowMenu(row.dataset.path, r.right, r.bottom + 4, more); return; }
+      selectNote(row.dataset.path);
+    };
     row.onkeydown = e => { if (e.key === 'Enter') selectNote(row.dataset.path); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') moveSelection(e.key === 'ArrowDown' ? 1 : -1, true); };
     row.oncontextmenu = e => { e.preventDefault(); openRowMenu(row.dataset.path, e.clientX, e.clientY); };
   }
@@ -664,6 +670,7 @@ function closeMenus(except) {
     if (id !== except && !$(id).hidden) $(id).hidden = true;
   }
   for (const [button, menu] of [['group', 'group-menu'], ['display', 'display-menu'], ['note-actions', 'note-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
+  if ($('row-menu').hidden) for (const b of $('list').querySelectorAll('.row-more[aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false');
 }
 function toggleMenu(button, menu) {
   const open = $(menu).hidden;
@@ -875,13 +882,16 @@ $('add-topic').onclick = () => inlineTopicInput({});
 $('new-topic').onsubmit = e => e.preventDefault();
 
 // Row actions.
-function openRowMenu(path, x, y) {
+function openRowMenu(path, x, y, button) {
   closeMenus();
+  for (const b of $('list').querySelectorAll('.row-more[aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false');
+  button?.setAttribute('aria-expanded', 'true');
   const note = state.notes.find(n => n.path === path);
   const menu = $('row-menu');
   menu.dataset.path = path;
   menu.querySelector('[data-action="star"]').textContent = note?.starred ? 'Unstar' : 'Star';
-  placeFloating(menu, x, y);
+  menu.hidden = false;
+  placeFloating(menu, button ? x - menu.offsetWidth : x, y); // from the ⋯, the menu's right edge lines up with it
 }
 $('row-menu').onclick = e => {
   const b = e.target.closest('button');

@@ -90,6 +90,21 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(await meta.locator('.topic-symbol').count(), 2);
     assert.equal(await page.locator('.topic-dot').count(), 0, 'no letter avatars');
     await page.screenshot({ path: path.join(out, '02c-row-topics.png') });
+    // Agents show their logo, as in TinyTasks, and the star lines up with the time.
+    assert.equal(await page.locator('.row', { hasText: 'Launch day notes' }).locator('.agent-badge').getAttribute('title'), 'Claude Code');
+    const starBox = await page.locator('.row-star').first().boundingBox();
+    const timeMid = await page.locator('.row-star').first().evaluate(s => { const t = s.parentElement.querySelector('.row-time'); const pr = document.createElement('span'); pr.style.cssText = 'display:inline-block;width:0;height:0'; t.append(pr); const base = pr.getBoundingClientRect().top; pr.remove(); return base - parseFloat(getComputedStyle(t).fontSize) * 0.29; });
+    assert.ok(Math.abs(starBox.y + starBox.height / 2 - timeMid) < 1.5, `star centered on the time (${starBox.y + starBox.height / 2} vs ${timeMid})`);
+    // Hovering a row swaps its time for ⋯, which opens the note's menu.
+    const hovered = page.locator('.row[data-path="Projects/Website refresh/Launch day notes.md"]');
+    await hovered.hover();
+    assert.equal(await hovered.locator('.row-time').evaluate(t => getComputedStyle(t).visibility), 'hidden');
+    await hovered.locator('.row-more').click();
+    await page.waitForSelector('#row-menu:not([hidden])');
+    assert.equal(await hovered.locator('.row-more').getAttribute('aria-expanded'), 'true');
+    await page.screenshot({ path: path.join(out, '02d-row-more.png') });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#row-menu', { state: 'hidden' });
 
     // Open the rich note: formatted blocks, no Markdown symbols, read-only table and callout.
     await page.locator('.topic-row[data-topic="Launches"]').click();
