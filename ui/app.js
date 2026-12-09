@@ -883,13 +883,20 @@ async function librarySwitched() {
 listen('library-switched', () => librarySwitched());
 
 // Before a folder is chosen the window shows only a way to open the guide; the guide is its own window.
-function showOnboarding(force) {
+// The main window's own state follows the folder on every refresh, whichever window picked it.
+function showFolderState() {
   const lib = state.lib;
-  if (stickyPath || !lib) { $('onboard').hidden = true; return; }
+  if (stickyPath || !lib) { $('onboard').hidden = true; return false; }
   const needFolder = !lib.chosen || lib.missing;
   document.body.classList.toggle('no-folder', needFolder);
   $('onboard').hidden = !needFolder;
   $('onboard-title').textContent = lib.missing ? `${lib.root} can’t be found. Reconnect it, or choose another folder.` : 'Choose a folder of Markdown notes to start.';
+  return needFolder;
+}
+function showOnboarding(force) {
+  const lib = state.lib;
+  if (stickyPath || !lib) { $('onboard').hidden = true; return; }
+  const needFolder = showFolderState();
   const needOrganize = !needFolder && (lib.organize == null && lib.noteCount > 0 && state.topics.length === 0);
   if (force || needFolder || needOrganize) call('open_welcome').catch(() => {});
 }
@@ -902,7 +909,7 @@ async function refresh() {
   if (refreshing) return refreshing;
   refreshing = (async () => {
     try { await loadAll(); } catch (err) { notice(String(err)); }
-    if (!stickyPath) { renderSidebar(); renderList(); }
+    if (!stickyPath) { showFolderState(); renderSidebar(); renderList(); }
     renderHeader();
   })().finally(() => { refreshing = null; });
   return refreshing;

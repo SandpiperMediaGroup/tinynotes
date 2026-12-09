@@ -48,14 +48,14 @@ function installMock(sample) {
     files[p].raw = (lines.length ? `---\n${lines.join('\n')}\n---\n` : '') + body;
     files[p].m = Date.now();
   };
-  window.testState = { files, saved, calls: [], emit: () => listeners['notes-changed']?.(), menu: id => listeners.menu?.({ payload: id }) };
+  window.testState = { files, saved, calls: [], emit: () => listeners['notes-changed']?.(), menu: id => listeners.menu?.({ payload: id }), fire: (e, payload) => listeners[e]?.({ payload }) };
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { window.testClipboard = t; } } });
   window.__TAURI__ = {
     event: { listen: async (e, cb) => { listeners[e] = cb; } },
     core: { invoke: async (cmd, a = {}) => {
       testState.calls.push({ cmd, a });
       switch (cmd) {
-        case 'library_state': return location.search.includes('noFolder') ? { chosen: false, missing: false, root: '', short: '', noteCount: 0, organize: null, isVault: false } : { chosen: true, missing: false, root: '/Users/you/Notes', short: 'you › Notes', noteCount: Object.keys(files).length, organize: saved.organize, isVault: true };
+        case 'library_state': return location.search.includes('noFolder') && !testState.picked ? { chosen: false, missing: false, root: '', short: '', noteCount: 0, organize: null, isVault: false } : { chosen: true, missing: false, root: '/Users/you/Notes', short: 'you › Notes', noteCount: Object.keys(files).length, organize: saved.organize, isVault: true };
         case 'list_notes': return all();
         case 'note_file_path': return '/Users/you/Notes/' + a.path;
         case 'reveal_note': case 'open_note_file': return null;

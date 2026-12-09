@@ -195,6 +195,11 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(await page.locator('#note').isHidden(), true, 'no new note before a folder');
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(out, '05b-no-folder.png') });
+    // Picking a folder in the welcome window brings up the notes here.
+    await page.evaluate(() => { testState.picked = true; testState.fire('library-switched'); });
+    await page.waitForSelector('#onboard', { state: 'hidden' });
+    await page.waitForSelector('.row');
+    assert.equal(await page.evaluate(() => document.body.classList.contains('no-folder')), false);
 
     // A vault with no topics opens the guide in its own window; the main window stays as it is.
     await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + '?noTopics=1');
