@@ -98,7 +98,13 @@ fs.mkdirSync(out, { recursive: true });
     // Hovering a row swaps its time for ⋯, which opens the note's menu.
     const hovered = page.locator('.row[data-path="Projects/Website refresh/Launch day notes.md"]');
     await hovered.hover();
-    assert.equal(await hovered.locator('.row-time').evaluate(t => getComputedStyle(t).visibility), 'hidden');
+    assert.equal(await hovered.locator('.row-time').isVisible(), false);
+    const [star, more] = [await hovered.locator('.row-star').boundingBox(), await hovered.locator('.row-more').boundingBox()];
+    assert.ok(more.x - (star.x + star.width) < 12, 'star stays beside the ⋯');
+    const rowH = (await hovered.boundingBox()).height;
+    await page.mouse.move(5, 700);
+    assert.equal((await hovered.boundingBox()).height, rowH, 'hover does not change row height');
+    await hovered.hover();
     await hovered.locator('.row-more').click();
     await page.waitForSelector('#row-menu:not([hidden])');
     assert.equal(await hovered.locator('.row-more').getAttribute('aria-expanded'), 'true');

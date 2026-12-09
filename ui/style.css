@@ -112,10 +112,11 @@ body.no-sidebar #sidebar { display: none; }
 .nav-row[data-open="true"] .chevron svg { transform: rotate(90deg); }
 .nav-row.has-children:hover .chevron, .nav-row.has-children:focus-within .chevron { display: grid; }
 .nav-row.has-children:hover .topic-icon, .nav-row.has-children:focus-within .topic-icon { display: none; }
-.nav-row .more { visibility: hidden; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 5px; color: var(--muted); }
+.nav-row .more { display: none; width: 20px; height: 20px; place-items: center; border-radius: 5px; color: var(--muted); }
 .nav-row .more svg { width: 14px; height: 14px; }
-.nav-row:hover .more, .nav-row .more:focus-visible { visibility: visible; }
-.topic-row:hover .n { display: none; }
+/* The ⋯ takes the count's place on hover, so counts line up with the counts and + above. */
+.nav-row:hover .more, .nav-row:focus-within .more { display: grid; }
+.topic-row:hover .n, .topic-row:focus-within .n { display: none; }
 .nav-row .more:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 #sidebar > .menu-sep { margin: 12px 0 7px; flex: none; }
 .sidebar-heading { display: flex; align-items: center; justify-content: space-between; color: var(--muted); padding-left: 8px; font-size: 11px; }
@@ -651,14 +652,13 @@ body.own-titlebar.compact-list #win-controls { margin-left: auto; }
 #topic-icon-menu button::after { display: none; }
 #topic-icon-menu button[aria-pressed="true"] { background: var(--bg-hover); outline: 1px solid var(--accent); }
 
-/* Row actions: on hover a ⋯ takes the time's place, as in TinyTasks. */
-.row-top { position: relative; }
+/* Row actions: on hover a ⋯ takes the time's place (as in TinyTasks), and the star stays beside it. */
 .row-more {
-  position: absolute; right: -6px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; display: grid; place-items: center;
-  border-radius: 6px; color: var(--muted); opacity: 0; pointer-events: none;
+  display: none; align-self: center; width: 26px; height: 26px; margin: -6px -7px -6px -4px; place-items: center;
+  border-radius: 6px; color: var(--muted); flex: none;
 }
 .row-more svg { width: 16px; height: 16px; }
 .row-more:hover, .row-more[aria-expanded="true"] { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
-.row:hover .row-more, .row:focus-visible .row-more, .row-more[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
-.row:hover .row-time, .row:focus-visible .row-time, .row:has(.row-more[aria-expanded="true"]) .row-time { visibility: hidden; }
-@media (hover: none) { .row-more { opacity: 1; pointer-events: auto; } .row-time { visibility: hidden; } }
+.row:hover .row-more, .row:focus-visible .row-more, .row-more[aria-expanded="true"] { display: grid; }
+.row:hover .row-time, .row:focus-visible .row-time, .row:has(.row-more[aria-expanded="true"]) .row-time { display: none; }
+@media (hover: none) { .row-more { display: grid; } .row-time { display: none; } }
