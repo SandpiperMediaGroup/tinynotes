@@ -504,7 +504,6 @@ body.no-folder #onboard { background: var(--bg); }
 .menu .menu-row .icon::after { content: none; }
 .menu .menu-row [data-mode][aria-checked="true"] { background: var(--bg-hover); color: var(--accent); }
 .note-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 16px; min-height: 24px; }
-#edited { font-size: 12px; color: var(--muted); white-space: nowrap; }
 #chips:empty { display: none; }
 /* The note runs up under the header strip; when it scrolls, Star and ⋯ sit on a small island. */
 header { position: relative; z-index: 6; pointer-events: none; }

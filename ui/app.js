@@ -336,7 +336,6 @@ function renderHeader() {
   document.body.classList.toggle('has-note', !!note);
   applyPanes();
   if (note) {
-    $('edited').textContent = `Edited ${when(note.modified)}`;
     $('star-toggle').setAttribute('aria-pressed', String(note.starred));
     $('star-toggle').title = $('star-toggle').ariaLabel = note.starred ? 'Unstar' : 'Star';
   }

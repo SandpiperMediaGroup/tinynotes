@@ -109,8 +109,8 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
   Show Sidebar (⌃⌘S), Show Properties (⌥⌘P), Editing Style, Group By, Order By and Text Size (⌘=, ⌘−,
   ⌘0). **Help** has TinyNotes Basics, Keyboard Shortcuts and Connect Your Agents…. Settings also shows
   the notes folder with **Change folder…**.
-- **An open note has no header bar.** Star and ⋯ sit at its top right, "Edited" sits under the title
-  next to its topics, and as you scroll, text runs up under them and they sit on a small island. The ⋯ menu opens the note as a
+- **An open note has no header bar.** Star and ⋯ sit at its top right, topics sit under the title,
+  and as you scroll, text runs up under them and they sit on a small island. The ⋯ menu opens the note as a
   sticky note, adds a topic, shows properties, picks the editing style and text size, shows the file,
   or moves it to the trash.
 - **⌘K** (Ctrl+K on Windows) searches every note as you type: all words must match, titles rank first,

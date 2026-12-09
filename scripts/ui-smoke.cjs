@@ -33,7 +33,7 @@ fs.mkdirSync(out, { recursive: true });
     await page.screenshot({ path: path.join(out, '01-main.png') });
 
     // The open note has no bar: Star and ⋯ sit top right, and "Edited" sits under the title.
-    assert.match(await page.textContent('#edited'), /^Edited /);
+    assert.equal(await page.locator('#edited').count(), 0, 'no Edited label under the title');
     assert.equal(await page.locator('.head-right').evaluate(el => getComputedStyle(el).borderBottomWidth), '0px');
     // The menu bar drives the window, and its check marks follow it.
     await page.evaluate(() => testState.menu('view:starred'));
