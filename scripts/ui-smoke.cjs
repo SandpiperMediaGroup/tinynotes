@@ -222,6 +222,20 @@ fs.mkdirSync(out, { recursive: true });
     await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href);
     await page.waitForSelector('.topic-row');
 
+    // Notices are a small toast at the bottom: nothing in the window moves.
+    await page.evaluate(() => testState.menu('view:recent'));
+    await page.locator('.row').first().click();
+    const listTop = (await page.locator('#list-pane').boundingBox()).y;
+    await page.click('#note-actions');
+    await page.click('#trash-note');
+    await page.waitForSelector('#notice.show');
+    const toast = await page.locator('#notice').boundingBox();
+    assert.equal((await page.locator('#list-pane').boundingBox()).y, listTop, 'toast pushes nothing down');
+    assert.ok(toast.y > 600 && toast.width < 460, 'toast sits at the bottom and is small');
+    await page.screenshot({ path: path.join(out, '06c-toast.png') });
+    await page.click('#notice');
+    await page.waitForSelector('#notice:not(.show)');
+
     // Dark theme renders.
     await page.evaluate(() => tinyThemes.setMode('dark'));
     await page.screenshot({ path: path.join(out, '07-dark.png') });

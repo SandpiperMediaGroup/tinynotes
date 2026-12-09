@@ -42,7 +42,9 @@ pub fn run(background: bool) {
                 show(app);
             }
         }))
-        .plugin(tauri_plugin_dialog::init());
+        .plugin(tauri_plugin_dialog::init())
+        // Hovering the header's maximize button opens Windows 11's snap layouts, as with a system title bar.
+        .plugin(tauri_plugin_snap_layout::init().button_id("win-max").build());
     #[cfg(not(windows))]
     let builder = builder.plugin(tauri_plugin_notification::init());
     builder

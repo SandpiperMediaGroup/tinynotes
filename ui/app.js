@@ -50,12 +50,21 @@ const state = {
 
 // ---- helpers ----
 
+// A small toast at the bottom of the window: it doesn't push anything down, fades after a few
+// seconds (longer for errors to read), stays while the pointer is on it, and closes on click.
 function notice(text) {
   const n = $('notice');
-  n.textContent = text || '';
-  n.hidden = !text;
   clearTimeout(notice.timer);
-  if (text) notice.timer = setTimeout(() => { n.hidden = true; }, 8000);
+  if (!text) { n.classList.remove('show'); return; }
+  n.textContent = text;
+  n.hidden = false;
+  requestAnimationFrame(() => n.classList.add('show'));
+  const hide = () => { n.classList.remove('show'); };
+  const wait = Math.min(9000, 3000 + text.length * 40);
+  notice.timer = setTimeout(hide, wait);
+  n.onmouseenter = () => clearTimeout(notice.timer);
+  n.onmouseleave = () => { notice.timer = setTimeout(hide, 2000); };
+  n.onclick = hide;
 }
 
 async function call(cmd, args) {
@@ -585,7 +594,7 @@ async function trash(path) {
   try {
     await call('trash_note', { path });
     if (state.note?.path === path) clearNote();
-    notice('Moved to the trash folder in your notes folder.');
+    notice('Moved to trash');
     await refresh();
   } catch {}
 }
