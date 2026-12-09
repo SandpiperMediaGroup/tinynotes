@@ -48,6 +48,16 @@ const state = {
   saving: Promise.resolve(),
 };
 
+// ---- topic icons ----
+// Topics pick a symbol from the same set TinyTasks uses for lists (icons.js). Without one, a
+// topic shows a plain #. The choice is kept in the library's .tinynotes/topics.json.
+const TOPIC_ICONS = { hash: '<path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/>', ...LIST_ICON_PATHS };
+const topicByName = name => state.topics.find(t => t.name.toLowerCase() === String(name).toLowerCase());
+function topicIcon(topic) {
+  const name = topic && Object.hasOwn(TOPIC_ICONS, topic.icon) ? topic.icon : 'hash';
+  return `<span class="topic-symbol" aria-hidden="true"><svg viewBox="0 0 24 24">${TOPIC_ICONS[name]}</svg></span>`;
+}
+
 // ---- helpers ----
 
 // A small toast at the bottom of the window: it doesn't push anything down, fades after a few
@@ -163,9 +173,7 @@ function renderSidebar() {
       const children = kids.get(key) || [];
       const open = state.openTopics.has(key);
       const current = state.view.kind === 'topic' && state.view.topic.toLowerCase() === key;
-      const icon = depth === 0
-        ? `<span class="topic-dot topic-icon" style="--topic:${esc(t.color)}" aria-hidden="true"><i>${esc(t.label[0]?.toUpperCase() || '')}</i></span>`
-        : '<span class="sub-mark topic-icon" aria-hidden="true">#</span>';
+      const icon = `<span class="topic-icon" title="Change icon">${topicIcon(t)}</span>`;
       const motion = state.toggled === key ? ' just-toggled' : state.toggled && parent === state.toggled ? ' entering' : '';
       rows.push(`<div class="nav-row topic-row${children.length ? ' has-children' : ''}${motion}" role="button" tabindex="0" data-topic="${esc(t.name)}" data-open="${open}" style="padding-left:${8 + depth * 16}px"${current ? ' aria-current="page"' : ''}>
         <span class="nav-icon">${icon}${children.length ? `<span class="chevron" role="button" aria-label="${open ? 'Collapse' : 'Expand'} ${esc(t.label)}">${ICON.chevron}</span>` : ''}</span>
@@ -183,6 +191,7 @@ function renderSidebar() {
     row.onclick = e => {
       if (e.target.closest('.chevron')) { toggleTopic(name); return; }
       if (e.target.closest('.more')) { openTopicMenu(name, e.target.closest('.more')); return; }
+      if (e.target.closest('.topic-icon')) { openTopicIconMenu(name, e.target.closest('.topic-icon')); return; }
       setView({ kind: 'topic', topic: name });
     };
     row.onkeydown = e => {
@@ -233,7 +242,7 @@ function groupsFor(notes) {
     else if (L.group === 'topic') {
       const t = n.topics[0];
       if (!t) add('', 'No topic', n);
-      else { const top = t.split('/')[0]; add(t.toLowerCase(), t.split('/').join(' › '), n, { topic: state.topics.find(x => x.name.toLowerCase() === top.toLowerCase()) }); }
+      else add(t.toLowerCase(), t.split('/').join(' › '), n, { topic: topicByName(t) });
     }
   }
   const list = [...groups.values()];
@@ -246,10 +255,11 @@ function groupsFor(notes) {
 function rowHtml(n, hit) {
   const P = state.properties;
   const pre = hit ? `${esc(hit.snippet.pre)}<mark>${esc(hit.snippet.hit)}</mark>${esc(hit.snippet.post)}` : esc(n.preview);
-  const where = P.topics && n.topics.length ? n.topics.map(t => t.split('/').join(' › ')).join(' · ') : '';
+  const where = P.topics && n.topics.length
+    ? n.topics.map(t => `<span class="row-topic">${topicIcon(topicByName(t))}<span>${esc(t.split('/').join(' › '))}</span></span>`).join('') : '';
   const agent = P.agent && n.agent ? `<span class="agent-badge">${ICON.spark}${esc(agentName(n.agent))}</span>` : '';
   const time = P.updated ? esc(when(n.modified)) : '';
-  const meta = (where ? `<span class="where">${esc(where)}</span>` : '') + agent + (time ? `<span class="time-sub">${time}</span>` : '');
+  const meta = (where ? `<span class="where">${where}</span>` : '') + agent + (time ? `<span class="time-sub">${time}</span>` : '');
   return `<div class="row" role="listitem" tabindex="0" data-path="${esc(n.path)}" aria-selected="${n.path === state.selected}">
     <div class="row-top"><span class="row-title">${esc(n.title)}</span>${n.starred ? `<span class="row-star" role="img" aria-label="Starred">${ICON.starred}</span>` : ''}${time ? `<span class="row-time">${time}</span>` : ''}</div>
     ${P.preview || hit ? `<div class="row-preview">${pre || '&nbsp;'}</div>` : ''}
@@ -275,7 +285,7 @@ function renderList() {
       const fold = JSON.stringify([state.view.kind, state.layout.group, g.key]);
       const shut = !!g.label && state.collapsedGroups.has(fold);
       if (g.label) {
-        const icon = g.topic ? `<span class="topic-dot" style="--topic:${esc(g.topic.color)}" aria-hidden="true"><i>${esc(g.topic.label[0]?.toUpperCase() || '')}</i></span>`
+        const icon = g.topic ? topicIcon(g.topic)
           : state.layout.group === 'agent' && g.key ? `<span class="agent-badge">${ICON.spark}</span>` : '';
         html += `<button class="group-head" data-fold="${esc(fold)}" aria-expanded="${!shut}" aria-label="${esc(g.label)}, ${g.rows.length} notes">${icon}<span class="group-label">${esc(g.label)}</span><span class="n">${g.rows.length}</span><span class="group-chevron" aria-hidden="true">›</span></button>`;
       }
@@ -650,7 +660,7 @@ $('search-kbd').textContent = mac ? '⌘K' : 'Ctrl K';
 // ---- menus ----
 
 function closeMenus(except) {
-  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'row-menu', 'layout-options', 'picker']) {
+  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'topic-icon-menu', 'row-menu', 'layout-options', 'picker']) {
     if (id !== except && !$(id).hidden) $(id).hidden = true;
   }
   for (const [button, menu] of [['group', 'group-menu'], ['display', 'display-menu'], ['note-actions', 'note-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
@@ -743,6 +753,10 @@ $('topic-menu').onclick = async e => {
   const topic = state.topics.find(t => t.name === name);
   if (b.dataset.action === 'sub') { closeMenus(); inlineTopicInput({ parent: name }); }
   if (b.dataset.action === 'rename') { closeMenus(); inlineTopicInput({ rename: name }); }
+  if (b.dataset.action === 'icon') {
+    const row = $('topic-nav').querySelector(`[data-topic="${CSS.escape(name)}"]`);
+    closeMenus(); openTopicIconMenu(name, row?.querySelector('.nav-icon') || row || $('topic-nav'));
+  }
   if (b.dataset.action === 'remove') {
     if (!b.dataset.confirm && topic?.count) {
       b.dataset.confirm = '1';
@@ -758,6 +772,53 @@ $('topic-menu').onclick = async e => {
       await rereadCurrent();
     } catch {}
   }
+};
+
+// The icon picker, as TinyTasks has for lists: a grid of symbols, arrow keys move.
+function openTopicIconMenu(name, anchor) {
+  closeMenus();
+  const menu = $('topic-icon-menu');
+  menu.dataset.topic = name;
+  const current = topicByName(name)?.icon;
+  $('topic-icon-options').replaceChildren(...Object.keys(TOPIC_ICONS).map(icon => {
+    const b = document.createElement('button');
+    b.dataset.icon = icon;
+    b.title = icon === 'hash' ? 'No icon' : icon[0].toUpperCase() + icon.slice(1);
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-pressed', String(icon === (Object.hasOwn(TOPIC_ICONS, current) ? current : 'hash')));
+    b.innerHTML = `<svg viewBox="0 0 24 24">${TOPIC_ICONS[icon]}</svg>`;
+    return b;
+  }));
+  const r = anchor.getBoundingClientRect();
+  placeFloating(menu, r.left, r.bottom + 4);
+  (menu.querySelector('[aria-pressed="true"]') || menu.querySelector('button')).focus();
+}
+$('topic-icon-options').onclick = async e => {
+  const b = e.target.closest('button[data-icon]');
+  if (!b) return;
+  const name = $('topic-icon-menu').dataset.topic;
+  closeMenus();
+  try {
+    state.topics = await call('set_topic_icon', { name, icon: b.dataset.icon === 'hash' ? null : b.dataset.icon });
+    renderSidebar(); renderList(); renderHeader();
+  } catch {}
+  $('topic-nav').querySelector(`[data-topic="${CSS.escape(name)}"]`)?.focus();
+};
+$('topic-icon-menu').onkeydown = e => {
+  if (e.key === 'Escape') {
+    e.preventDefault(); e.stopPropagation();
+    const name = $('topic-icon-menu').dataset.topic;
+    closeMenus();
+    $('topic-nav').querySelector(`[data-topic="${CSS.escape(name)}"]`)?.focus();
+    return;
+  }
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+  e.preventDefault(); e.stopPropagation();
+  const options = [...$('topic-icon-options').querySelectorAll('button')];
+  const i = options.indexOf(document.activeElement);
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -8, ArrowDown: 8 }[e.key];
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? options.length - 1 : i < 0 ? 0 : Math.max(0, Math.min(options.length - 1, i + step));
+  options[next]?.focus();
 };
 
 function inlineTopicInput({ parent, rename }) {

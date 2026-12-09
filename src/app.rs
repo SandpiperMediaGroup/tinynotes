@@ -52,7 +52,7 @@ pub fn run(background: bool) {
         .invoke_handler(tauri::generate_handler![
             library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
-            create_topic, rename_topic, remove_topic, open_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
+            create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
             open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app
         ])
         .setup(move |app| {
@@ -344,6 +344,13 @@ fn create_topic(app: AppHandle, state: State<Shared>, name: String) -> Res<Vec<l
 #[tauri::command]
 fn rename_topic(app: AppHandle, state: State<Shared>, name: String, new_name: String) -> Res<Vec<library::Topic>> {
     let t = state.with(|l| { l.rename_topic(&name, &new_name)?; Ok(l.topics()) })?;
+    changed(&app);
+    Ok(t)
+}
+
+#[tauri::command]
+fn set_topic_icon(app: AppHandle, state: State<Shared>, name: String, icon: Option<String>) -> Res<Vec<library::Topic>> {
+    let t = state.with(|l| { l.set_topic_icon(&name, icon.as_deref())?; Ok(l.topics()) })?;
     changed(&app);
     Ok(t)
 }

@@ -70,6 +70,27 @@ fs.mkdirSync(out, { recursive: true });
     await page.screenshot({ path: path.join(out, '02-search.png') });
     await page.keyboard.press('Escape');
 
+    // Topic icons: TinyTasks' symbols, picked from the icon in the sidebar; shown in rows too.
+    const pathOf = name => `path[d="${name}"]`;
+    await page.locator('.topic-row[data-topic="Launches"] .topic-icon').click();
+    await page.waitForSelector('#topic-icon-menu:not([hidden])');
+    assert.equal(await page.locator('#topic-icon-options button').count(), 81);
+    assert.equal(await page.locator('#topic-icon-options [aria-pressed="true"]').getAttribute('data-icon'), 'hash');
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(out, '02b-topic-icons.png') });
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#topic-icon-menu[hidden]', { state: 'attached' });
+    assert.deepEqual(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'set_topic_icon').at(-1).a), { name: 'Launches', icon: 'folder' });
+    assert.equal(await page.locator('.topic-row[data-topic="Launches"] .topic-symbol path').getAttribute('d'), await page.evaluate(() => LIST_ICON_PATHS.folder.match(/d="([^"]+)"/)[1]));
+    await page.evaluate(() => testState.menu('view:recent'));
+    const meta = page.locator('.row', { hasText: 'Launch day notes' }).locator('.row-topic');
+    assert.deepEqual(await meta.allTextContents(), ['Projects › Website refresh', 'Launches']);
+    assert.equal(await meta.locator('.topic-symbol').count(), 2);
+    assert.equal(await page.locator('.topic-dot').count(), 0, 'no letter avatars');
+    await page.screenshot({ path: path.join(out, '02c-row-topics.png') });
+
     // Open the rich note: formatted blocks, no Markdown symbols, read-only table and callout.
     await page.locator('.topic-row[data-topic="Launches"]').click();
     await page.locator('.row', { hasText: 'Launch day notes' }).click();

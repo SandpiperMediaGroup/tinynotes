@@ -14,6 +14,7 @@ const min = 60e3, hour = 3600e3, day = 86400e3;
 
 const sample = {
   topics: ['Ideas'],
+  icons: { home: 'home', 'home/kitchen': 'utensils', 'home/garden': 'leaf', budget: 'wallet', ideas: 'bulb', reading: 'book', travel: 'plane', work: 'briefcase' },
   files: {
     'Kitchen remodel.md': { ago: 25 * min, raw: '---\ntopics: [Home/Kitchen, Budget]\nstarred: true\n---\nNotes from the walkthrough with the contractor. Final numbers are in [[Remodel budget]]. #decided\n\n## What we chose\n\n- [x] Keep the window where it is\n- [x] Move the sink to the island\n- [ ] Pick a tile for the backsplash\n- [ ] Order the range hood\n\n## Still open\n\nThe pantry door swings into the walkway. Options:\n\n1. Pocket door\n2. Barn door on a rail\n3. Leave it open shelving\n\n> Measure twice: the island needs **42 inches** of clearance on every side.\n' },
     'Remodel budget.md': { ago: 3 * hour, raw: '---\ntopics: [Home/Kitchen, Budget]\n---\nCabinets come in under the estimate. Counters are the swing item.\n\n- Cabinets: $9,800\n- Counters: $4,200 to $6,500\n- Labor: $7,000\n' },
@@ -28,6 +29,8 @@ const sample = {
 
 async function mainWindow(context, theme, mode) {
   const page = await context.newPage();
+  // README screenshots show the Mac window (traffic lights drawn by macOS, so none here).
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }));
   await page.addInitScript(installMock, sample);
   await page.goto(ui('index.html'));
   await page.waitForSelector('.row');

@@ -125,8 +125,13 @@
   <div id="topic-menu" class="menu floating" role="menu" aria-label="Topic actions" hidden>
     <button data-action="sub" role="menuitem">New subtopic</button>
     <button data-action="rename" role="menuitem">Rename…</button>
+    <button data-action="icon" role="menuitem">Change icon…</button>
     <div class="menu-sep"></div>
     <button data-action="remove" role="menuitem" class="danger">Remove topic</button>
+  </div>
+  <div id="topic-icon-menu" class="menu floating" role="dialog" aria-label="Topic icon" hidden>
+    <div class="menu-label">Topic icon</div>
+    <div id="topic-icon-options" role="group" aria-label="Topic symbols"></div>
   </div>
   <div id="row-menu" class="menu floating" role="menu" aria-label="Note actions" hidden>
     <button data-action="sticky" role="menuitem">Open as sticky note</button>
@@ -143,6 +148,7 @@
     <div id="picker-list" role="listbox"></div>
   </div>
 
+<script src="icons.js"></script>
 <script src="markdown.js"></script>
 <script src="vendor/codemirror.js"></script>
 <script src="cm-editor.js"></script>

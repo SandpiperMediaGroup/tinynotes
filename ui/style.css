@@ -139,7 +139,7 @@ body.no-sidebar #sidebar { display: none; }
 .group-head:hover { color: var(--ink); }
 .group-head .group-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-head .n { font-weight: 500; opacity: .8; }
-.group-head .topic-dot { width: 14px; height: 14px; font-size: 9px; flex: none; }
+.group-head .topic-symbol svg { width: 14px; height: 14px; }
 .group-head .agent-badge svg { width: 12px; height: 12px; }
 .group-chevron { margin-left: auto; font-size: 17px; line-height: 14px; width: 10px; transform: rotate(90deg); }
 .group-head[aria-expanded="false"] .group-chevron { transform: none; }
@@ -632,3 +632,21 @@ body.own-titlebar.compact-list #win-controls { margin-left: auto; }
 .own-titlebar .settings-header .spacer { flex: 1; align-self: stretch; }
 .own-titlebar .settings-header #win-controls { margin-left: 0; }
 .basics-window .window-strip { position: sticky; top: -24px; margin: -24px -24px 8px; background: var(--bg); border-bottom: 0; z-index: 2; }
+
+/* ---- Topic icons: the same symbols as TinyTasks lists, in the muted ink ---- */
+.topic-symbol { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; color: var(--muted); }
+.topic-symbol svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.topic-row .topic-icon { display: grid; place-items: center; border-radius: 4px; cursor: pointer; }
+.topic-row .topic-icon:hover { color: var(--ink); }
+.topic-row .topic-icon:hover .topic-symbol { color: var(--ink); }
+.row-meta .where { display: flex; align-items: center; gap: 10px; }
+.row-topic { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.row-topic > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-topic .topic-symbol, .row-topic .topic-symbol svg { width: 13px; height: 13px; }
+#topic-icon-menu { width: 340px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; padding: 10px; }
+#topic-icon-menu .menu-label { padding: 0 2px 8px; }
+#topic-icon-options { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; }
+#topic-icon-menu button { justify-content: center; height: 32px; padding: 5px; border-radius: 5px; }
+#topic-icon-menu button svg { width: 18px; height: 18px; color: var(--ink); stroke-width: 1.6; }
+#topic-icon-menu button::after { display: none; }
+#topic-icon-menu button[aria-pressed="true"] { background: var(--bg-hover); outline: 1px solid var(--accent); }

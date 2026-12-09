@@ -269,6 +269,9 @@ pub struct SavedTopic {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// A symbol from the app's icon set (the same set TinyTasks uses for lists).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -283,6 +286,7 @@ pub struct Topic {
     pub label: String,
     pub parent: Option<String>,
     pub color: String,
+    pub icon: Option<String>,
     pub count: usize,
 }
 
@@ -380,7 +384,7 @@ impl Library {
         self.stamps = stamps;
         let organize = organize(&self.root);
         let saved = read_json::<TopicsFile>(&app_dir(&self.root).join("topics.json")).topics;
-        if organize != self.organize || saved.len() != self.saved_topics.len() || saved.iter().zip(&self.saved_topics).any(|(a, b)| a.name != b.name || a.color != b.color) {
+        if organize != self.organize || saved.len() != self.saved_topics.len() || saved.iter().zip(&self.saved_topics).any(|(a, b)| a.name != b.name || a.color != b.color || a.icon != b.icon) {
             changed = true;
         }
         self.organize = organize;
@@ -424,9 +428,11 @@ impl Library {
         let mut out: Vec<Topic> = names.into_iter().map(|(key, name)| {
             let parent = name.rsplit_once('/').map(|(p, _)| p.to_string());
             let label = name.rsplit('/').next().unwrap_or(&name).to_string();
-            let color = self.saved_topics.iter().find(|s| s.name.eq_ignore_ascii_case(&name)).and_then(|s| s.color.clone())
+            let saved = self.saved_topics.iter().find(|s| s.name.eq_ignore_ascii_case(&name));
+            let color = saved.and_then(|s| s.color.clone())
                 .unwrap_or_else(|| color_for(name.split('/').next().unwrap_or(&name)));
-            Topic { count: counts.get(&key).copied().unwrap_or(0), name, label, parent, color }
+            let icon = saved.and_then(|s| s.icon.clone());
+            Topic { count: counts.get(&key).copied().unwrap_or(0), name, label, parent, color, icon }
         }).collect();
         // Display parents with the same spelling as the parent entry.
         let display: HashMap<String, String> = out.iter().map(|t| (t.name.to_lowercase(), t.name.clone())).collect();
@@ -607,10 +613,26 @@ impl Library {
         let _l = lock()?;
         let mut saved = self.saved_topics.clone();
         if !saved.iter().any(|s| s.name.eq_ignore_ascii_case(&name)) {
-            saved.push(SavedTopic { name: name.clone(), color: None });
+            saved.push(SavedTopic { name: name.clone(), ..Default::default() });
         }
         self.save_topics(saved)?;
         Ok(name)
+    }
+
+    /// Sets or clears a topic's icon in `topics.json`. Notes don't change.
+    pub fn set_topic_icon(&mut self, name: &str, icon: Option<&str>) -> Res<()> {
+        let name = clean_topic(name).ok_or("Which topic?")?;
+        let icon = icon.map(str::trim).filter(|i| !i.is_empty());
+        if let Some(i) = icon {
+            if i.len() > 40 || !i.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') { return Err("That isn't an icon.".into()); }
+        }
+        let _l = lock()?;
+        let mut saved = self.saved_topics.clone();
+        match saved.iter_mut().find(|s| s.name.eq_ignore_ascii_case(&name)) {
+            Some(s) => s.icon = icon.map(String::from),
+            None => saved.push(SavedTopic { name, icon: icon.map(String::from), ..Default::default() }),
+        }
+        self.save_topics(saved)
     }
 
     /// Renames a topic and its subtopics in every note that has them and in `topics.json`.
@@ -622,7 +644,7 @@ impl Library {
         };
         self.rewrite_topics(&name, |ts| ts.iter().map(|t| map(t)).collect())?;
         let _l = lock()?;
-        let saved = self.saved_topics.iter().map(|s| SavedTopic { name: map(&s.name), color: s.color.clone() }).collect();
+        let saved = self.saved_topics.iter().map(|s| SavedTopic { name: map(&s.name), ..s.clone() }).collect();
         self.save_topics(saved)
     }
 
@@ -744,9 +766,18 @@ pub mod tests {
         let t = lib.topics();
         assert_eq!(t.iter().find(|t| t.name == "Projects").unwrap().count, 1);
         assert!(t.iter().any(|t| t.name == "Projects/Empty" && t.count == 0));
+        // Icons live in topics.json, follow renames, and leave notes alone.
+        let note = fs::read_to_string(root.join(rel)).unwrap();
+        lib.set_topic_icon("Projects/Empty", Some("rocket")).unwrap();
+        lib.set_topic_icon("Launches", Some("flag")).unwrap();
+        assert!(lib.set_topic_icon("Launches", Some("<svg>")).is_err());
+        assert_eq!(fs::read_to_string(root.join(rel)).unwrap(), note);
+        assert_eq!(Library::load(&root).topics().iter().find(|t| t.name == "Launches").unwrap().icon.as_deref(), Some("flag"));
         lib.rename_topic("Projects", "Work").unwrap();
         assert_eq!(lib.get(rel).unwrap().topics, vec!["Work/Web", "Launches"]);
-        assert!(lib.topics().iter().any(|t| t.name == "Work/Empty"));
+        assert_eq!(lib.topics().iter().find(|t| t.name == "Work/Empty").unwrap().icon.as_deref(), Some("rocket"));
+        lib.set_topic_icon("Launches", None).unwrap();
+        assert_eq!(lib.topics().iter().find(|t| t.name == "Launches").unwrap().icon, None);
         lib.remove_topic("Work").unwrap();
         assert_eq!(lib.get(rel).unwrap().topics, vec!["Launches"]);
         assert!(!lib.topics().iter().any(|t| t.name.starts_with("Work")));

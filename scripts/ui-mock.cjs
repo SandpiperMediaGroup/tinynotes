@@ -10,7 +10,7 @@ function installMock(sample) {
     'Reading/Books.md': { m: now - 40 * day, raw: '---\ntopics: [Reading]\n---\nA reading list. Nothing about launches.\n' },
   };
   const listeners = {};
-  const saved = { topics: sample?.topics || ['Ideas'], organize: null };
+  const saved = { topics: sample?.topics || ['Ideas'], organize: null, icons: sample?.icons || { 'projects': 'briefcase', 'reading': 'book' } };
   if (location.search.includes('noTopics')) { for (const f of Object.values(files)) f.raw = f.raw.replace(/topics: \[[^\]]*\]\n/, ''); saved.topics = []; }
   const split = raw => {
     const m = raw.match(/^---\n([\s\S]*?)\n---\n/);
@@ -38,7 +38,7 @@ function installMock(sample) {
     const add = n => { const parts = n.split('/'); for (let i = 1; i <= parts.length; i++) { const x = parts.slice(0, i).join('/'); if (!names.has(x.toLowerCase())) names.set(x.toLowerCase(), x); } };
     saved.topics.forEach(add);
     all().forEach(n => n.topics.forEach(add));
-    return [...names.values()].sort().map(name => ({ name, label: name.split('/').pop(), parent: name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : null, color: colorFor(name.split('/')[0]),
+    return [...names.values()].sort().map(name => ({ name, label: name.split('/').pop(), parent: name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : null, color: colorFor(name.split('/')[0]), icon: saved.icons[name.toLowerCase()] ?? null,
       count: all().filter(n => n.topics.some(t => t.toLowerCase() === name.toLowerCase() || t.toLowerCase().startsWith(name.toLowerCase() + '/'))).length }));
   };
   const setProp = (p, k, v) => {
@@ -86,6 +86,7 @@ function installMock(sample) {
         case 'trash_note': delete files[a.path]; return null;
         case 'create_topic': saved.topics.push(a.name); return topicList();
         case 'rename_topic': case 'remove_topic': return topicList();
+        case 'set_topic_icon': if (a.icon) saved.icons[a.name.toLowerCase()] = a.icon; else delete saved.icons[a.name.toLowerCase()]; return topicList();
         case 'app_info': return { version: '0.1.0', library: '/Users/you/Notes', mcp: { mcpServers: { tinynotes: { command: '/Applications/TinyNotes.app/Contents/MacOS/tinynotes', args: ['mcp'] } } } };
         case 'check_for_updates': return { current_version: '0.1.0', latest_version: '0.1.0', update_available: false };
         default: return null;
