@@ -658,3 +658,10 @@ body.own-titlebar.compact-list #win-controls { margin-left: auto; }
 .row:hover .row-more, .row:focus-visible .row-more, .row-more[aria-expanded="true"] { display: grid; }
 .row:hover .row-time, .row:focus-visible .row-time, .row:has(.row-more[aria-expanded="true"]) .row-time { display: none; }
 @media (hover: none) { .row-more { display: grid; } .row-time { display: none; } }
+/* Windows and Linux: the header is a solid title bar. The note starts below it instead of running
+   under it, so text never shows behind the window buttons, and Star and ⋯ need no island. */
+.own-titlebar #note-pane { margin-top: 0; padding-top: 0; }
+.own-titlebar header { background: var(--bg); }
+.own-titlebar.note-scrolled .note-tools { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.own-titlebar .note-tools { margin-right: 8px; }
+html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidden; }
