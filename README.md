@@ -114,10 +114,16 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
   sticky note, adds a topic, shows properties, picks the editing style and text size, shows the file,
   or moves it to the trash.
 - **⌘K** (Ctrl+K on Windows) searches every note as you type: all words must match, titles rank first,
-  and arrow keys plus Enter open a result.
+  and arrow keys plus Enter open a result. If no note has that exact title, a **Create** row at the end
+  of the results makes one.
 - **Write** with Markdown shortcuts: type `#`, `-`, `1.`, `[]` or `>` and a space at the start of a
-  line. ⌘B, ⌘I, ⌘E and ⌘K format the selection. Link notes with `[[double brackets]]`;
-  **Linked mentions** at the bottom of a note shows every note that links to it.
+  line. ⌘B, ⌘I, ⌘E and ⌘K format the selection. Link notes with `[[double brackets]]`: typing `[[`
+  opens a list of matching notes. **Linked mentions** at the bottom of a note shows every note that
+  links to it, and the bottom corner shows its backlinks, words and characters.
+- **Find in note** in the ⋯ menu (or Edit › Find in Note…) marks every match in the open note and can
+  replace one or all of them.
+- **All commands** (Edit › All Commands…, or the menu button on Windows and Linux) lists every action
+  in one searchable list.
 - **The title** is the file name. Renaming a note renames the file, unless other notes link to it or
   the file already sets a `title:` property; then TinyNotes writes the property instead.
 - **⋯** shows the note's properties (hidden by default), reveals it in its folder, or moves it to
@@ -210,7 +216,9 @@ existing install. `TINYNOTES_DATA_DIR` and `TINYNOTES_LIBRARY` override the sett
 folder for isolated checks, and `TINYNOTES_NO_LAUNCH=1` stops MCP from starting the app.
 
 `node scripts/panes-smoke.cjs` checks hiding and resizing the sidebar and list and the narrow layouts.
-`node scripts/cm-smoke.cjs` checks the editor and its editing styles. CodeMirror is
+`node scripts/cm-smoke.cjs` checks the editor and its editing styles. `node scripts/touches-smoke.cjs`
+checks the `[[` list, find and replace in a note, the word count, all commands, and creating a note
+from search. CodeMirror is
 bundled into `ui/vendor/codemirror.js`, committed so the app needs no build step; after changing
 `ui-src/codemirror-entry.js` or the versions in `package.json`, run `npm install` and
 `npm run build:codemirror`.

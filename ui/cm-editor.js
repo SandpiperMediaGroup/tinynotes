@@ -296,6 +296,18 @@
     return true;
   }
 
+  // ---- find in note: matches are marked, the current one stronger ----
+  const setFind = StateEffect.define();
+  const findMarks = StateField.define({
+    create: () => Decoration.none,
+    update(deco, tr) {
+      deco = deco.map(tr.changes);
+      for (const e of tr.effects) if (e.is(setFind)) deco = e.value;
+      return deco;
+    },
+    provide: f => EditorView.decorations.from(f),
+  });
+
   class CMEditor {
     constructor(root, opts = {}) {
       this.root = root;
@@ -316,13 +328,23 @@
         { key: 'Mod-u', run: () => true }, // Markdown has no underline
         { key: 'Mod-k', run: v => { if (v.state.selection.main.empty) return false; self.cmd('link'); return true; } },
       ];
+      // While the [[ list is open, arrows move in it and Enter or Tab picks.
+      const open = () => this.suggest && !this.suggest.hidden;
+      this.suggestKeys = [
+        { key: 'ArrowDown', run: () => open() && (this.moveSuggest(1), true) },
+        { key: 'ArrowUp', run: () => open() && (this.moveSuggest(-1), true) },
+        { key: 'Enter', run: () => open() && (this.pickSuggest(), true) },
+        { key: 'Tab', run: () => open() && (this.pickSuggest(), true) },
+        { key: 'Escape', run: () => open() && (this.closeSuggest(true), true) },
+      ];
       this.view = new EditorView({
         parent: root,
         state: this.makeState(''),
         dispatch: (tr, view) => {
           view.update([tr]);
           if (tr.docChanged && !this.loading) this.changed();
-          if (tr.selection || tr.docChanged) this.onSelection();
+          if (tr.docChanged) this.opts.onText?.();
+          if (tr.selection || tr.docChanged) { this.onSelection(); this.updateSuggest(tr.docChanged && !this.loading); }
         },
       });
       this.view.dom.addEventListener('mousedown', e => this.onMouseDown(e), true);
@@ -333,6 +355,9 @@
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') e.stopPropagation();
       });
       this.toolbar = this.buildToolbar();
+      this.suggest = this.buildSuggest();
+      this.view.contentDOM.addEventListener('blur', () => setTimeout(() => { if (!this.view.hasFocus) this.closeSuggest(); }, 120));
+      this.view.scrollDOM.addEventListener('scroll', () => this.closeSuggest());
     }
 
     makeState(doc) {
@@ -342,7 +367,9 @@
           history(),
           EditorView.lineWrapping,
           markdown({ base: markdownLanguage, extensions: [Strikethrough, Table, TaskList], addKeymap: false }),
+          Prec.highest(keymap.of(this.suggestKeys)),
           Prec.high(keymap.of(this.keys)),
+          findMarks,
           keymap.of([...markdownKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
           // "[] " at the start of a line becomes a checklist item, as the shortcuts guide says.
           EditorView.inputHandler.of((view, from, to, text) => {
@@ -378,6 +405,9 @@
       this.view.setState(this.makeState(body.slice(this.prefix.length)));
       this.loading = false;
       this.dirty = false;
+      this.closeSuggest();
+      this.find = null;
+      this.opts.onText?.();
     }
 
     /** Markdown mode shows syntax on the caret's lines; rich text never does. */
@@ -530,6 +560,153 @@
       }
       document.body.appendChild(bar);
       return bar;
+    }
+
+    // ---- [[ suggestions: notes to link while you type ----
+
+    buildSuggest() {
+      const box = document.createElement('div');
+      box.className = 'link-suggest';
+      box.setAttribute('role', 'listbox');
+      box.setAttribute('aria-label', 'Notes to link');
+      box.hidden = true;
+      box.addEventListener('mousedown', e => e.preventDefault());
+      box.addEventListener('click', e => {
+        const b = e.target.closest('[data-i]');
+        if (b) { this.suggestIndex = +b.dataset.i; this.pickSuggest(); }
+      });
+      document.body.appendChild(box);
+      return box;
+    }
+
+    /** The "[[query" the caret sits right after, or null. */
+    linkQuery() {
+      const r = this.view.state.selection.main;
+      if (!r.empty) return null;
+      const line = this.view.state.doc.lineAt(r.head);
+      const before = line.text.slice(0, r.head - line.from);
+      const m = /\[\[([^\[\]|#\n]{0,80})$/.exec(before);
+      if (!m || /^!/.test(before.slice(m.index - 1, m.index))) return null;
+      return { from: line.from + m.index, to: r.head, q: m[1] };
+    }
+
+    updateSuggest(typed) {
+      if (!this.opts.linkItems) return;
+      const lq = this.linkQuery();
+      if (!lq || (this.suggest.hidden && !typed) || lq.from === this.dismissedAt) { this.closeSuggest(); return; }
+      const q = lq.q.trim();
+      const items = this.opts.linkItems(q).slice(0, 8);
+      if (q && !items.some(it => it.title.toLowerCase() === q.toLowerCase())) items.push({ title: q, hint: 'New note', create: true });
+      if (!items.length) { this.closeSuggest(); return; }
+      this.suggestAt = lq;
+      this.suggestItems = items;
+      if (this.suggest.hidden || this.suggestQuery !== q) this.suggestIndex = 0;
+      this.suggestQuery = q;
+      this.drawSuggest();
+      const c = this.view.coordsAtPos(lq.from);
+      if (!c) return;
+      this.suggest.hidden = false;
+      const w = this.suggest.offsetWidth, h = this.suggest.offsetHeight;
+      this.suggest.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, c.left))}px`;
+      this.suggest.style.top = `${c.bottom + 6 + h > innerHeight - 8 ? c.top - h - 6 : c.bottom + 6}px`;
+    }
+
+    drawSuggest() {
+      const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+      const q = this.suggestQuery.toLowerCase();
+      const mark = t => {
+        const i = q ? t.toLowerCase().indexOf(q) : -1;
+        return i < 0 ? esc(t) : esc(t.slice(0, i)) + '<b>' + esc(t.slice(i, i + q.length)) + '</b>' + esc(t.slice(i + q.length));
+      };
+      this.suggest.innerHTML = this.suggestItems.map((it, i) =>
+        `<div class="opt" role="option" data-i="${i}" aria-selected="${i === this.suggestIndex}"><span>${it.create ? `Link to “${esc(it.title)}”` : mark(it.title)}</span>${it.hint ? `<small>${esc(it.hint)}</small>` : ''}</div>`).join('');
+      this.suggest.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+    }
+
+    moveSuggest(d) {
+      const n = this.suggestItems.length;
+      this.suggestIndex = (this.suggestIndex + d + n) % n;
+      this.drawSuggest();
+    }
+
+    pickSuggest() {
+      const it = this.suggestItems?.[this.suggestIndex];
+      const at = this.suggestAt;
+      this.closeSuggest();
+      if (!it || !at) return;
+      const doc = this.view.state.doc;
+      // Swallow a "]]" that's already right after the caret.
+      const to = doc.sliceString(at.to, at.to + 2) === ']]' ? at.to + 2 : at.to;
+      const insert = `[[${it.title}]]`;
+      this.view.dispatch({ changes: { from: at.from, to, insert }, selection: { anchor: at.from + insert.length }, userEvent: 'input.complete' });
+    }
+
+    closeSuggest(dismiss) {
+      if (dismiss && this.suggestAt) this.dismissedAt = this.suggestAt.from;
+      if (this.suggest) this.suggest.hidden = true;
+    }
+
+    // ---- find and replace in this note ----
+
+    /** Marks every match of q and selects the current one. Returns { count, index }. */
+    setFind(q, opts = {}) {
+      const doc = this.view.state.doc.toString();
+      const hay = opts.matchCase ? doc : doc.toLowerCase();
+      const needle = opts.matchCase ? q : q.toLowerCase();
+      const ranges = [];
+      if (needle) for (let i = hay.indexOf(needle); i >= 0 && ranges.length < 5000; i = hay.indexOf(needle, i + needle.length)) ranges.push([i, i + needle.length]);
+      const head = this.view.state.selection.main.from;
+      let index = this.find && this.find.q === q && this.find.matchCase === !!opts.matchCase ? this.find.index : ranges.findIndex(r => r[0] >= head);
+      if (index < 0) index = 0;
+      if (index >= ranges.length) index = ranges.length ? ranges.length - 1 : 0;
+      this.find = { q, matchCase: !!opts.matchCase, ranges, index };
+      this.drawFind(opts.reveal);
+      return { count: ranges.length, index };
+    }
+
+    drawFind(reveal) {
+      const f = this.find;
+      const deco = f && f.ranges.length ? Decoration.set(f.ranges.map(([a, b], i) => Decoration.mark({ class: i === f.index ? 'cm-find cm-find-current' : 'cm-find' }).range(a, b))) : Decoration.none;
+      const effects = [setFind.of(deco)];
+      const cur = f?.ranges[f.index];
+      if (cur && reveal) effects.push(EditorView.scrollIntoView(cur[0], { y: 'center' }));
+      this.view.dispatch({ effects, ...(cur && reveal ? { selection: { anchor: cur[0], head: cur[1] } } : {}) });
+    }
+
+    stepFind(d) {
+      const f = this.find;
+      if (!f || !f.ranges.length) return { count: 0, index: 0 };
+      f.index = (f.index + d + f.ranges.length) % f.ranges.length;
+      this.drawFind(true);
+      return { count: f.ranges.length, index: f.index };
+    }
+
+    replaceFind(text, all) {
+      const f = this.find;
+      if (!f || !f.ranges.length) return { count: 0, index: 0 };
+      const targets = all ? f.ranges : [f.ranges[f.index]];
+      this.view.dispatch({ changes: targets.map(([from, to]) => ({ from, to, insert: text })), userEvent: 'input.replace' });
+      const res = this.setFind(f.q, { matchCase: f.matchCase });
+      if (res.count) this.drawFind(true);
+      return res;
+    }
+
+    clearFind() {
+      this.find = null;
+      this.view.dispatch({ effects: setFind.of(Decoration.none) });
+    }
+
+    /** Plain words and characters, without Markdown symbols. */
+    counts() {
+      const text = this.view.state.doc.toString()
+        .replace(/!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)/g, ' ')
+        .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2')
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/^\s*([-*+]\s+\[[ xX]\]|[-*+]|\d+[.)]|#{1,6}|>)\s+/gm, '')
+        .replace(/[*_~`=|]+/g, '');
+      const words = (text.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) || []).length;
+      const chars = text.replace(/\s+/g, ' ').trim().length;
+      return { words, chars };
     }
 
     onSelection() {
