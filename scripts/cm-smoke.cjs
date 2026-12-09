@@ -105,9 +105,39 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     await page.screenshot({ path: path.join(out, '06-style-menu.png') });
     await page.keyboard.press('Escape');
 
-    // Clicking a table shows its source to edit.
-    await page.locator('#editor .cm-opaque table').click();
-    await page.waitForFunction(() => document.querySelector('#editor .cm-content').textContent.includes('| Who | What |'));
+    // Tables edit in place: clicking a cell keeps the grid, typing changes only that row's text.
+    const tableBefore = await raw(page);
+    await page.locator('#editor .cm-table td', { hasText: 'Redirects' }).click();
+    assert.ok(!(await page.locator('#editor .cm-content').textContent()).includes('| Who |'), 'no Markdown shown');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' and DNS');
+    await saved(page, /\| Jo \| Redirects and DNS \|/);
+    assert.equal(await raw(page), tableBefore.replace('| Jo | Redirects |', '| Jo | Redirects and DNS |'), 'only the edited row changes');
+    // Tab moves on; Tab in the last cell adds a row.
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Sam');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Rollback');
+    await saved(page, /\| Jo \| Redirects and DNS \|\n\| Sam \| Rollback \|/);
+    assert.equal(await page.locator('#editor .cm-table tr').count(), 3);
+    // Bold in a cell is written as Markdown.
+    await page.keyboard.press('Shift+Home');
+    await page.keyboard.press('Meta+b');
+    await saved(page, /\| Sam \| \*\*Rollback\*\* \|/);
+    // Right-click adds a column; delete it again.
+    await page.locator('#editor .cm-table th', { hasText: 'What' }).click({ button: 'right' });
+    await page.locator('.cm-table-menu button', { hasText: 'Add column right' }).click();
+    await saved(page, /\| Who \| What \|  \|\n\|---\|---\|---\|/);
+    await page.keyboard.type('When');
+    await saved(page, /\| Who \| What \| When \|/);
+    await page.screenshot({ path: path.join(out, '06b-table.png') });
+    await page.locator('#editor .cm-table th', { hasText: 'When' }).click({ button: 'right' });
+    await page.locator('.cm-table-menu button', { hasText: 'Delete column' }).click();
+    await saved(page, /\| Who \| What \|\n\|---\|---\|\n/);
+    // Down from the last row leaves the table for the text below.
+    await page.locator('#editor .cm-table td', { hasText: 'Rollback' }).click();
+    await page.keyboard.press('ArrowDown');
+    assert.ok(await page.evaluate(() => document.activeElement?.classList.contains('cm-content')), 'caret back in the text');
 
     // A wikilink opens its note when the caret is elsewhere.
     await lineOf(page, 'Merge the release branch').click();

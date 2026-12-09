@@ -665,3 +665,9 @@ body.own-titlebar.compact-list #win-controls { margin-left: auto; }
 .own-titlebar.note-scrolled .note-tools { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .own-titlebar .note-tools { margin-right: 8px; }
 html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidden; }
+
+/* ---- Tables edit in place: a grid of rich-text cells ---- */
+.cm-table { cursor: default; overflow-x: auto; }
+.cm-table th, .cm-table td { cursor: text; outline: none; }
+.cm-table th:focus, .cm-table td:focus { box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: 2px; }
+.cm-table-menu { min-width: 170px; z-index: 40; }

@@ -48,6 +48,235 @@
     ignoreEvent() { return false; }
   }
 
+  // ---- tables: edited in place as a grid ----
+  // A table stays drawn as a table. Each cell edits as rich text; on every change only the
+  // table's own text is rewritten, and rows you didn't touch keep their exact original line.
+
+  const cellsOf = line => {
+    const t = line.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1');
+    const out = []; let cur = '';
+    for (let i = 0; i < t.length; i++) {
+      if (t[i] === '\\' && t[i + 1] === '|') { cur += '\\|'; i++; continue; }
+      if (t[i] === '|') { out.push(cur.trim()); cur = ''; continue; }
+      cur += t[i];
+    }
+    out.push(cur.trim());
+    return out;
+  };
+  const isRule = cells => cells.length && cells.every(c => /^:?-+:?$/.test(c));
+  function parseTable(src) {
+    const lines = src.split('\n');
+    const rows = lines.map((l, i) => ({ line: l, cells: cellsOf(l), rule: i === 1 && isRule(cellsOf(l)) }));
+    const width = Math.max(...rows.map(r => r.cells.length));
+    return { rows, width };
+  }
+  const rowLine = (cells, like) => {
+    const lead = /^\s*\|/.test(like ?? '|') ? '| ' : '';
+    const tail = /\|\s*$/.test(like ?? '|') ? ' |' : '';
+    return lead + cells.join(' | ') + tail;
+  };
+  const cellMd = el => M.inlineMd(el).replace(/\n/g, ' ').replace(/(^|[^\\])\|/g, '$1\\|').trim();
+
+  class TableWidget extends WidgetType {
+    constructor(src) { super(); this.src = src; }
+    eq(o) { return o.src === this.src; }
+    ignoreEvent() { return true; }
+    ignoreMutation() { return true; }
+    // The grid's current text lives on its element, so edits typed into it don't redraw it.
+    toDOM(view) {
+      const d = document.createElement('div');
+      d.className = 'cm-opaque cm-table';
+      d.addEventListener('mousedown', e => e.stopPropagation());
+      d._src = this.src;
+      T.draw(d, view);
+      return d;
+    }
+    updateDOM(d, view) {
+      if (d._src !== this.src) { d._src = this.src; T.draw(d, view); } // changed elsewhere (undo, another app)
+      return true;
+    }
+  }
+
+  const T = {
+    draw(d, view, focus) {
+      const { rows, width } = parseTable(d._src);
+      const table = document.createElement('table');
+      rows.forEach((r, ri) => {
+        if (r.rule) return;
+        const tr = table.insertRow();
+        for (let c = 0; c < width; c++) {
+          const cell = document.createElement(ri === 0 ? 'th' : 'td');
+          cell.contentEditable = 'true';
+          cell.spellcheck = true;
+          cell.dataset.r = ri; cell.dataset.c = c;
+          cell.innerHTML = M.inline(r.cells[c] ?? '') || '';
+          tr.appendChild(cell);
+        }
+      });
+      d.replaceChildren(table);
+      table.addEventListener('input', e => T.commit(view, d, e.target.closest('th, td')));
+      table.addEventListener('keydown', e => T.key(view, d, e));
+      table.addEventListener('contextmenu', e => T.menu(view, d, e));
+      if (focus) {
+        const cell = d.querySelector(`[data-r="${focus[0]}"][data-c="${focus[1]}"]`) || d.querySelector('td, th');
+        placeCaret(cell, focus[2] ?? 'end');
+      }
+    },
+    range(view, d) {
+      const from = view.posAtDOM(d);
+      return { from, to: from + d._src.length };
+    },
+    write(view, d, src) {
+      const { from, to } = T.range(view, d);
+      d._src = src;
+      view.dispatch({ changes: { from, to, insert: src }, userEvent: 'input.table' });
+    },
+    commit(view, d, cell) {
+      if (!cell) return;
+      const { rows, width } = parseTable(d._src);
+      const r = rows[+cell.dataset.r];
+      const cells = Array.from({ length: width }, (_, i) => r.cells[i] ?? '');
+      cells[+cell.dataset.c] = cellMd(cell);
+      const lines = rows.map(x => x.line);
+      lines[+cell.dataset.r] = rowLine(cells, r.line);
+      T.write(view, d, lines.join('\n'));
+    },
+    /** Structural edits redraw the grid and put the caret back in a cell. */
+    reshape(view, d, fn, focus) {
+      const { rows, width } = parseTable(d._src);
+      const grid = rows.map(r => ({ line: r.line, rule: r.rule, cells: Array.from({ length: width }, (_, i) => r.cells[i] ?? ''), touched: false }));
+      fn(grid, width);
+      // A rule row keeps its own spacing style (|---|---| or | --- | --- |).
+      const line = r => !r.touched ? r.line : r.rule && /\|-|^-/.test(r.line.trim()) ? (/^\s*\|/.test(r.line) ? '|' : '') + r.cells.join('|') + (/\|\s*$/.test(r.line) ? '|' : '') : rowLine(r.cells, r.line);
+      T.write(view, d, grid.map(line).join('\n'));
+      T.draw(d, view, focus);
+    },
+    cellAt(d, r, c) { return d.querySelector(`[data-r="${r}"][data-c="${c}"]`); },
+    rowsIn(d) { return [...new Set([...d.querySelectorAll('[data-r]')].map(x => +x.dataset.r))]; },
+    key(view, d, e) {
+      const cell = e.target.closest('th, td');
+      if (!cell) return;
+      const r = +cell.dataset.r, c = +cell.dataset.c;
+      const rows = T.rowsIn(d), ri = rows.indexOf(r);
+      const width = d.querySelector('tr').children.length;
+      const go = (rr, cc, where) => { const t = T.cellAt(d, rr, cc); if (t) { e.preventDefault(); placeCaret(t, where); } return !!t; };
+      const sel = getSelection();
+      const atStart = () => sel.isCollapsed && caretOffset(cell) === 0;
+      const atEnd = () => sel.isCollapsed && caretOffset(cell) === cell.textContent.length;
+      const leave = after => {
+        e.preventDefault();
+        const { from, to } = T.range(view, d);
+        const doc = view.state.doc;
+        let pos = after ? Math.min(doc.length, to + 1) : Math.max(0, from - 1);
+        if (after && to >= doc.length) { view.dispatch({ changes: { from: doc.length, insert: '\n' } }); pos = view.state.doc.length; }
+        view.focus();
+        view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
+      };
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        if (e.shiftKey) { if (c > 0) go(r, c - 1, 'all'); else if (ri > 0) go(rows[ri - 1], width - 1, 'all'); return; }
+        if (c < width - 1) go(r, c + 1, 'all');
+        else if (ri < rows.length - 1) go(rows[ri + 1], 0, 'all');
+        else T.addRow(view, d, r, 1, 0);
+      } else if (e.key === 'Enter' && !(e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        if (ri < rows.length - 1) go(rows[ri + 1], c, 'end'); else T.addRow(view, d, r, 1, c);
+      } else if (e.key === 'Enter') { leave(true); }
+      else if (e.key === 'ArrowDown' && !e.shiftKey) { if (ri < rows.length - 1) go(rows[ri + 1], c, 'end'); else leave(true); }
+      else if (e.key === 'ArrowUp' && !e.shiftKey) { if (ri > 0) go(rows[ri - 1], c, 'end'); else leave(false); }
+      else if (e.key === 'ArrowRight' && !e.shiftKey && atEnd()) { if (c < width - 1) go(r, c + 1, 'start'); else if (ri < rows.length - 1) go(rows[ri + 1], 0, 'start'); else leave(true); }
+      else if (e.key === 'ArrowLeft' && !e.shiftKey && atStart()) { if (c > 0) go(r, c - 1, 'end'); else if (ri > 0) go(rows[ri - 1], width - 1, 'end'); else leave(false); }
+      else if (e.key === 'Escape') { leave(true); }
+      else if ((e.metaKey || e.ctrlKey) && ['b', 'i'].includes(e.key.toLowerCase())) {
+        e.preventDefault(); document.execCommand(e.key.toLowerCase() === 'b' ? 'bold' : 'italic'); T.commit(view, d, cell);
+      }
+    },
+    addRow(view, d, r, dir, focusCol) {
+      let at = 0;
+      T.reshape(view, d, (grid, width) => {
+        at = r + (dir > 0 ? 1 : 0);
+        if (at <= 1 && grid[1]?.rule) at = 2; // never above the header's rule
+        grid.splice(at, 0, { line: grid[r].line, cells: Array(width).fill(''), touched: true });
+      }, null);
+      const t = T.cellAt(d, at, focusCol); if (t) placeCaret(t, 'end');
+    },
+    addCol(view, d, c, dir) {
+      const at = c + (dir > 0 ? 1 : 0);
+      T.reshape(view, d, grid => { for (const row of grid) { row.cells.splice(at, 0, row.rule ? '---' : ''); row.touched = true; } }, [0, at]);
+    },
+    delRow(view, d, r) {
+      const body = T.rowsIn(d).filter(x => x > 0);
+      if (body.length <= 1) { // the last body row empties instead, so the table keeps its shape
+        T.reshape(view, d, grid => { grid[r].cells = grid[r].cells.map(() => ''); grid[r].touched = true; }, [r, 0]);
+        return;
+      }
+      const i = body.indexOf(r);
+      const focus = i < body.length - 1 ? r : body[i - 1]; // rows below move up one
+      T.reshape(view, d, grid => { grid.splice(r, 1); }, [focus, 0]);
+    },
+    delCol(view, d, c) {
+      const width = d.querySelector('tr').children.length;
+      if (width <= 1) return;
+      T.reshape(view, d, grid => { for (const row of grid) { row.cells.splice(c, 1); row.touched = true; } }, [0, Math.max(0, c - 1)]);
+    },
+    menu(view, d, e) {
+      const cell = e.target.closest('th, td');
+      if (!cell) return;
+      e.preventDefault(); e.stopPropagation();
+      document.querySelector('.cm-table-menu')?.remove();
+      const r = +cell.dataset.r, c = +cell.dataset.c;
+      const m = document.createElement('div');
+      m.className = 'menu floating cm-table-menu';
+      m.setAttribute('role', 'menu');
+      const items = [
+        ['Add row above', () => T.addRow(view, d, r, -1, c), r > 0],
+        ['Add row below', () => T.addRow(view, d, r, 1, c), true],
+        ['Add column left', () => T.addCol(view, d, c, -1), true],
+        ['Add column right', () => T.addCol(view, d, c, 1), true],
+        null,
+        ['Delete row', () => T.delRow(view, d, r), r > 0],
+        ['Delete column', () => T.delCol(view, d, c), d.querySelector('tr').children.length > 1],
+      ];
+      for (const it of items) {
+        if (!it) { m.appendChild(Object.assign(document.createElement('div'), { className: 'menu-sep' })); continue; }
+        if (!it[2]) continue;
+        const b = Object.assign(document.createElement('button'), { textContent: it[0] });
+        b.setAttribute('role', 'menuitem');
+        if (it[0].startsWith('Delete')) b.className = 'danger';
+        b.onmousedown = ev => ev.preventDefault();
+        b.onclick = () => { m.remove(); it[1](); };
+        m.appendChild(b);
+      }
+      document.body.appendChild(m);
+      const w = m.offsetWidth, h = m.offsetHeight;
+      m.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, e.clientX))}px`;
+      m.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, e.clientY))}px`;
+      const close = ev => { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('mousedown', close, true); } };
+      setTimeout(() => document.addEventListener('mousedown', close, true));
+      m.addEventListener('keydown', ev => { if (ev.key === 'Escape') { m.remove(); placeCaret(cell, 'end'); } });
+      m.querySelector('button')?.focus();
+    },
+  };
+
+  function caretOffset(el) {
+    const sel = getSelection();
+    if (!sel.rangeCount || !el.contains(sel.anchorNode)) return -1;
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    r.setEnd(sel.anchorNode, sel.anchorOffset);
+    return r.toString().length;
+  }
+  function placeCaret(el, where) {
+    if (!el) return;
+    el.focus();
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    if (where === 'start') r.collapse(true);
+    else if (where !== 'all') r.collapse(false);
+    const sel = getSelection();
+    sel.removeAllRanges(); sel.addRange(r);
+  }
+
   /** An inline image embed, shown in place of its Markdown. */
   class ImageWidget extends WidgetType {
     constructor(md, from) { super(); this.md = md; this.from = from; }
@@ -119,6 +348,12 @@
 
     const caretIn = (from, to) => { for (let l = doc.lineAt(from).number; l <= doc.lineAt(to).number; l++) if (caretLines.has(l)) return true; return false; };
     for (const b of blocksOf(text)) {
+      // Tables always stay a grid you type into; only the Code style shows their Markdown.
+      if (b.kind === 'table') {
+        add(b.from, b.to, Decoration.replace({ widget: new TableWidget(b.src), block: true }));
+        covered.push([b.from, b.to]);
+        continue;
+      }
       if (!OPAQUE.has(b.kind) || caretIn(b.from, b.to)) continue;
       add(b.from, b.to, Decoration.replace({ widget: new BlockWidget({ kind: b.kind, src: b.src }, b.from), block: true }));
       covered.push([b.from, b.to]);
@@ -416,6 +651,7 @@
     // ---- clicks: checkboxes, links, read-only blocks ----
 
     onMouseDown(e) {
+      if (e.target.closest('.cm-table')) return; // table cells take their own clicks
       const check = e.target.closest('.check[data-pos]');
       if (check) {
         e.preventDefault(); e.stopPropagation();
