@@ -35,6 +35,12 @@ fs.mkdirSync(out, { recursive: true });
     await page.waitForSelector('.row');
     assert.ok(await page.evaluate(() => document.body.classList.contains('own-titlebar')), 'own title bar on Windows');
     assert.ok(await page.locator('#app-menu').isVisible());
+    // The app icon shows until hovered, then the menu lines.
+    await page.mouse.move(600, 300);
+    assert.ok(await page.locator('#app-menu img').isVisible() && !(await page.locator('#app-menu svg').isVisible()));
+    await page.locator('#app-menu').hover();
+    assert.ok(!(await page.locator('#app-menu img').isVisible()) && await page.locator('#app-menu svg').isVisible());
+    await page.screenshot({ path: path.join(out, '00-menu-hover.png'), clip: { x: 0, y: 0, width: 300, height: 44 } });
     assert.ok(await page.locator('#win-controls').isVisible());
     // The header sits at the very top and is 44px, the same as on a Mac.
     const head = await page.locator('header').boundingBox();

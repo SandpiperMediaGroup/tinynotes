@@ -617,6 +617,9 @@ body.no-list #display-wrap { display: none; }
 .own-titlebar #app-menu { margin-right: -2px; }
 /* The app's own icon opens the menu, as in other frameless apps. */
 #app-menu img { width: 18px; height: 18px; display: block; pointer-events: none; }
+/* Hovering (or opening) the menu button turns the icon into the usual menu lines. */
+#app-menu svg, #app-menu:is(:hover, :focus-visible, [aria-expanded="true"]) img { display: none; }
+#app-menu:is(:hover, :focus-visible, [aria-expanded="true"]) svg { display: block; }
 #win-controls { display: flex; align-self: stretch; flex: none; margin-left: 4px; }
 #win-controls button { width: 46px; display: grid; place-items: center; color: var(--soft); }
 #win-controls svg { width: 10px; height: 10px; stroke-width: 1; fill: none; stroke: currentColor; stroke-linecap: butt; stroke-linejoin: miter; }
