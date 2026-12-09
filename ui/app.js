@@ -1287,6 +1287,7 @@ function runMenu(id) {
     case 'new-topic': if (ready) { if (document.body.classList.contains('no-sidebar')) { state.drawer = true; applyPanes(); } inlineTopicInput({}); } break;
     case 'sticky': $('sticky-open').click(); break;
     case 'find': if (ready) openSearch(); break;
+    case 'insert-table': if (state.note && !state.rawMode) editor.cmd('table'); break;
     case 'toggle-sidebar': toggleSidebar(); break;
     case 'toggle-props': $('props-toggle').click(); break;
     case 'change-folder': pickFolder(); break;

@@ -74,6 +74,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         &PredefinedMenuItem::undo(app, None)?, &PredefinedMenuItem::redo(app, None)?, &sep()?,
         &PredefinedMenuItem::cut(app, None)?, &PredefinedMenuItem::copy(app, None)?,
         &PredefinedMenuItem::paste(app, None)?, &PredefinedMenuItem::select_all(app, None)?, &sep()?,
+        &item(app, "insert-table", "Insert Table", None)?, &sep()?,
         &item(app, "find", "Search Notes…", None)?,
     ])?)?;
 

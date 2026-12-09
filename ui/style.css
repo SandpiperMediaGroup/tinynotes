@@ -669,7 +669,32 @@ body.own-titlebar.compact-list #win-controls { margin-left: auto; }
 html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidden; }
 
 /* ---- Tables edit in place: a grid of rich-text cells ---- */
-.cm-table { cursor: default; overflow-x: auto; }
-.cm-table th, .cm-table td { cursor: text; outline: none; }
+/* Room on the right and below for the + bars; grips sit on the table's top and left edges. */
+.cm-table { position: relative; cursor: default; padding: 6px 22px 22px 0; margin: -6px 0 -16px; }
+.cm-table table { max-width: 100%; }
+.cm-table th, .cm-table td { cursor: text; outline: none; transition: background-color .12s ease; }
 .cm-table th:focus, .cm-table td:focus { box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: 2px; }
-.cm-table-menu { min-width: 170px; z-index: 40; }
+.cm-table th:empty::before, .cm-table td:empty::before { content: "\200b"; }
+.cm-table .cm-picked, .cm-table .cm-drag-src { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.cm-table.dragging .cm-drag-src { opacity: .55; }
+.cm-grip, .cm-add { position: absolute; display: grid; place-items: center; color: var(--muted); opacity: 0; pointer-events: none; transition: opacity .12s ease, background-color .12s ease; z-index: 2; }
+.cm-table.hovering .cm-grip, .cm-table:hover .cm-add, .cm-table.hovering .cm-add { opacity: 1; pointer-events: auto; }
+.cm-table.dragging .cm-add { opacity: 0; pointer-events: none; }
+.cm-grip { background: var(--bg-menu, var(--bg)); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); cursor: grab; }
+.cm-grip-col { width: 22px; height: 12px; transform: translate(-50%, -50%); }
+.cm-grip-row { width: 12px; height: 22px; transform: translate(-50%, -50%); }
+.cm-grip svg { fill: currentColor; }
+.cm-grip-col svg { width: 16px; height: 8px; } .cm-grip-row svg { width: 8px; height: 16px; }
+.cm-grip:hover, .cm-table.dragging .cm-grip { color: #fff; background: var(--accent); border-color: var(--accent); }
+.cm-table.dragging { cursor: grabbing; }
+.cm-add { border-radius: 5px; background: color-mix(in srgb, var(--ink) 4%, transparent); cursor: pointer; }
+.cm-add-col { width: 16px; } .cm-add-row { height: 16px; }
+.cm-add svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.cm-add:hover { background: var(--bg-hover); color: var(--ink); }
+.cm-drop { position: absolute; background: var(--accent); border-radius: 2px; pointer-events: none; z-index: 3; }
+.cm-drop-col { width: 2px; } .cm-drop-row { height: 2px; }
+.cm-table-menu { min-width: 180px; z-index: 40; }
+.cm-table-menu.no-checks button::after { display: none; }
+/* In a table cell, the toolbar offers only what a cell can hold. */
+.format-bar.in-table [data-cmd="heading"], .format-bar.in-table [data-cmd="bullets"], .format-bar.in-table [data-cmd="checklist"],
+.format-bar.in-table [data-cmd="quote"], .format-bar.in-table .sep:nth-of-type(1) { display: none; }

@@ -134,10 +134,95 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     await page.locator('#editor .cm-table th', { hasText: 'When' }).click({ button: 'right' });
     await page.locator('.cm-table-menu button', { hasText: 'Delete column' }).click();
     await saved(page, /\| Who \| What \|\n\|---\|---\|\n/);
+    // Column grip: align center writes :---: in the delimiter row only.
+    await page.locator('#editor .cm-table th', { hasText: 'What' }).hover();
+    await page.locator('#editor .cm-grip-col').click();
+    await page.locator('.cm-table-menu button', { hasText: 'Align center' }).click();
+    await saved(page, /\| Who \| What \|\n\|---\|:---:\|\n/);
+    assert.equal(await page.locator('#editor .cm-table td[align="center"]').count(), 2);
+    // Sort a column, Z to A: rows move whole, each keeping its own line.
+    await page.locator('#editor .cm-table th', { hasText: 'Who' }).hover();
+    await page.locator('#editor .cm-grip-col').click();
+    await page.locator('.cm-table-menu button', { hasText: 'Sort Z to A' }).click();
+    await saved(page, /\|:---:\|\n\| Sam \| \*\*Rollback\*\* \|\n\| Jo \| Redirects and DNS \|/);
+    // Drag a row by its grip to put it back on top.
+    await page.locator('#editor .cm-table td', { hasText: 'Jo' }).hover();
+    const grip = await page.locator('#editor .cm-grip-row').boundingBox();
+    const samRow = await page.locator('#editor .cm-table tr').nth(1).boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + 6, samRow.y + 10, { steps: 6 });
+    await page.mouse.move(grip.x + 6, samRow.y + 2, { steps: 2 });
+    assert.equal(await page.locator('#editor .cm-drop-row').count(), 1, 'drop line shows');
+    await page.mouse.up();
+    await saved(page, /\|:---:\|\n\| Jo \| Redirects and DNS \|\n\| Sam \| \*\*Rollback\*\* \|/);
+    // Undo inside a cell undoes the note's last change (the move).
+    await page.locator('#editor .cm-table td', { hasText: 'Jo' }).click();
+    await page.keyboard.press('Meta+z');
+    await saved(page, /\|:---:\|\n\| Sam \| \*\*Rollback\*\* \|\n\| Jo \| Redirects and DNS \|/);
+    await page.keyboard.press('Meta+Shift+z');
+    await saved(page, /\|:---:\|\n\| Jo \| Redirects and DNS \|\n\| Sam \| \*\*Rollback\*\* \|/);
+    // Shift+Enter is a line break inside a cell, stored as <br>.
+    await page.locator('#editor .cm-table td', { hasText: 'Redirects' }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('then cache');
+    await saved(page, /\| Jo \| Redirects and DNS<br>then cache \|/);
+    // Pasting spreadsheet cells fills the grid from the cell you're in, adding the rows it needs.
+    await page.locator('#editor .cm-table td', { hasText: 'Sam' }).click();
+    await page.evaluate(() => {
+      const dt = new DataTransfer(); dt.setData('text/plain', 'Ana\tComms\nLi\tStatus page\n');
+      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    await saved(page, /\| Ana \| Comms \|\n\| Li \| Status page \|/);
+    assert.equal(await page.locator('#editor .cm-table tr').count(), 4);
+    await page.screenshot({ path: path.join(out, '06c-table-grips.png') });
+    // The format toolbar works on text selected in a cell.
+    await page.locator('#editor .cm-table td', { hasText: 'Comms' }).click();
+    await page.keyboard.press('End'); await page.keyboard.press('Shift+Home');
+    await page.waitForSelector('.format-bar.in-table:not([hidden])');
+    await page.locator('.format-bar [data-cmd="italic"]').click();
+    await saved(page, /\| Ana \| \*Comms\* \|/);
+    await page.locator('#editor .cm-table td', { hasText: 'Status page' }).hover();
+    await page.locator('#editor .cm-grip-row').click();
+    assert.ok(await page.locator('.format-bar').isHidden(), 'toolbar hides when a menu opens');
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(out, '06d-row-menu.png') });
+    await page.locator('.cm-table-menu button', { hasText: 'Delete row' }).click();
+    await page.locator('#editor .cm-table td', { hasText: 'Ana' }).click({ button: 'right' });
+    await page.locator('.cm-table-menu button', { hasText: 'Delete row' }).click();
+    await saved(page, /\|:---:\|\n\| Jo \| Redirects and DNS<br>then cache \|\n\n/);
     // Down from the last row leaves the table for the text below.
-    await page.locator('#editor .cm-table td', { hasText: 'Rollback' }).click();
+    await page.locator('#editor .cm-table td', { hasText: 'Redirects' }).click();
     await page.keyboard.press('ArrowDown');
     assert.ok(await page.evaluate(() => document.activeElement?.classList.contains('cm-content')), 'caret back in the text');
+    // Typing a header row and Enter starts a table; the caret lands in its first cell.
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
+    await page.keyboard.type('| Step | Owner |');
+    await page.keyboard.press('Enter');
+    await saved(page, /\| Step \| Owner \|\n\| --- \| --- \|\n\|  \|  \|/);
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-table td'));
+    await page.keyboard.type('Freeze');
+    await saved(page, /\| Freeze \|  \|/);
+    // Delete table removes it and its Markdown.
+    await page.locator('#editor .cm-table td', { hasText: 'Freeze' }).click({ button: 'right' });
+    await page.locator('.cm-table-menu button', { hasText: 'Delete table' }).click();
+    await page.waitForFunction(() => !(document.querySelector('#editor').textContent.includes('StepOwner')));
+    // Insert Table from the menu, and spreadsheet rows pasted into text become a table.
+    await page.evaluate(() => testState.menu('insert-table'));
+    await saved(page, /\n\|  \|  \|  \|\n\| --- \| --- \| --- \|\n\|  \|  \|  \|\n\|  \|  \|  \|\n/);
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-table th'));
+    await page.keyboard.type('Name');
+    await saved(page, /\| Name \|  \|  \|\n\| --- \| --- \| --- \|/);
+    await page.locator('#editor .cm-table th', { hasText: 'Name' }).click({ button: 'right' });
+    await page.locator('.cm-table-menu button', { hasText: 'Delete table' }).click();
+    await page.waitForFunction(() => !document.querySelector('#editor .cm-table th[data-c="2"]'));
+    await page.evaluate(() => {
+      const dt = new DataTransfer(); dt.setData('text/plain', 'City\tVisits\nLisbon\t12\n');
+      document.querySelector('#editor .cm-content').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    await saved(page, /\| City \| Visits \|\n\| --- \| --- \|\n\| Lisbon \| 12 \|/);
 
     // A wikilink opens its note when the caret is elsewhere.
     await lineOf(page, 'Merge the release branch').click();
