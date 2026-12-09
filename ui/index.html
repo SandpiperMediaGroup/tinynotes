@@ -36,6 +36,18 @@
             <div id="layout-options" class="menu floating" role="menu" hidden></div>
           </div>
         </div>
+        <div class="menu-wrap" id="display-wrap">
+          <button id="display" class="icon" title="Display properties" aria-label="Display properties" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 7h4M12 7h8M4 17h8M16 17h4M8 4v6M16 14v6"/></svg></button>
+          <div id="display-menu" data-tauri-drag-region="false" class="menu" role="dialog" aria-label="Display properties" hidden>
+            <div class="menu-label">Display properties</div>
+            <div class="property-options">
+              <button data-property="preview" aria-pressed="true">Preview</button>
+              <button data-property="topics" aria-pressed="true">Topics</button>
+              <button data-property="agent" aria-pressed="true">Agent</button>
+              <button data-property="updated" aria-pressed="true">Updated</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
     <div class="head-right" data-tauri-drag-region="deep">

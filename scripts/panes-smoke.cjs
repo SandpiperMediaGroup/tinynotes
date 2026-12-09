@@ -79,6 +79,17 @@ const { installMock } = require('./ui-mock.cjs');
     await page.mouse.click(700, 300);
     await page.waitForSelector('#sidebar', { state: 'hidden' });
 
+    // A narrow list moves the time under the title, as in TinyTasks.
+    await page.setViewportSize({ width: 1000, height: 600 });
+    await page.evaluate(() => { localStorage.setItem('listWidth', JSON.stringify(260)); });
+    await page.reload(); await page.waitForSelector('.row');
+    if (await page.evaluate(() => document.querySelector('#list-pane').getBoundingClientRect().width) <= 300) {
+      assert.equal(await page.locator('.row-time').first().isVisible(), false);
+      assert.equal(await page.locator('.row .time-sub').first().isVisible(), true);
+    }
+    await page.evaluate(() => localStorage.removeItem('listWidth'));
+    await page.reload(); await page.waitForSelector('.row');
+
     // Narrow: the list or the note, one at a time.
     await page.setViewportSize({ width: 480, height: 600 });
     await page.waitForFunction(() => document.body.classList.contains('compact'));

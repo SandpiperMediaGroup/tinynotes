@@ -121,8 +121,28 @@ fs.mkdirSync(out, { recursive: true });
     await page.locator('#layout-options button', { hasText: 'Topic' }).click();
     await page.keyboard.press('Escape');
     await page.locator('.nav-row[data-view="recent"]').click();
-    const heads = await page.locator('.group-head span:first-child').allTextContents();
-    assert.deepEqual(heads, ['Launches', 'Projects/Website refresh', 'Reading', 'No topic']);
+    // Each note sits in one group (its first topic), and No topic stays last either way.
+    const heads = () => page.locator('.group-head .group-label').allTextContents();
+    assert.deepEqual(await heads(), ['Projects › Website refresh', 'Reading', 'No topic']);
+    assert.equal(await page.locator('.row').count(), 4, 'no note shows twice');
+    await page.click('#group'); await page.click('#group-direction'); await page.keyboard.press('Escape');
+    assert.deepEqual(await heads(), ['Reading', 'Projects › Website refresh', 'No topic']);
+    await page.click('#group'); await page.click('#group-direction'); await page.keyboard.press('Escape');
+    // Groups fold, and stay folded.
+    await page.locator('.group-head', { hasText: 'Reading' }).click();
+    assert.equal(await page.locator('.row').count(), 3);
+    assert.equal(await page.locator('.group-head', { hasText: 'Reading' }).getAttribute('aria-expanded'), 'false');
+    await page.locator('.group-head', { hasText: 'Reading' }).click();
+    assert.equal(await page.locator('.row').count(), 4);
+
+    // Display properties hide parts of each row.
+    await page.click('#display');
+    await page.click('#display-menu [data-property="preview"]');
+    assert.equal(await page.locator('.row-preview').count(), 0);
+    await page.click('#display-menu [data-property="preview"]');
+    await page.screenshot({ path: path.join(out, '04b-display.png') });
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.row-preview').count(), 4);
 
     // New note in a topic, Markdown shortcuts, title rename.
     await page.locator('.topic-row[data-topic="Ideas"]').click();

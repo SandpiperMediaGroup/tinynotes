@@ -40,6 +40,8 @@ const state = {
   mode: 'rich',
   rawMode: false,
   showProps: store.get('showProps', false),
+  properties: { preview: true, topics: true, agent: true, updated: true, ...store.get('properties', {}) },
+  collapsedGroups: new Set(store.get('collapsedGroups', [])),
   layout: { group: 'updated', groupDesc: true, order: 'updated', orderDesc: true, ...store.get('layout', {}) },
   openTopics: new Set(store.get('openTopics', [])),
   saving: Promise.resolve(),
@@ -202,6 +204,8 @@ function setView(view) {
 
 // ---- rendering: list ----
 
+// Grouping and ordering work as in TinyTasks: each note sits in one group, groups fold, and
+// the group without a value (No topic, You) stays last whichever way the groups run.
 function groupsFor(notes) {
   const L = state.layout;
   const titleCmp = (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
@@ -209,34 +213,37 @@ function groupsFor(notes) {
     const r = L.order === 'title' ? titleCmp(a, b) : a.modified - b.modified;
     return L.orderDesc ? -r : r;
   });
-  if (L.group === 'none') return [{ label: '', rows: sorted }];
+  // Inside a topic, grouping by topic would repeat the topic you picked, so it shows one list.
+  if (L.group === 'none' || (L.group === 'topic' && state.view.kind === 'topic')) return [{ key: '', label: '', rows: sorted }];
   const groups = new Map();
-  const add = (key, label, n) => { if (!groups.has(key)) groups.set(key, { key, label, rows: [] }); groups.get(key).rows.push(n); };
+  const add = (key, label, n, extra) => { if (!groups.has(key)) groups.set(key, { key, label, rows: [], ...extra }); groups.get(key).rows.push(n); };
   for (const n of sorted) {
-    if (L.group === 'updated') { const [k, label] = bucket(n.modified); add(k, label, n); }
-    else if (L.group === 'agent') add(n.agent ? `a${agentName(n.agent)}` : '0', n.agent ? agentName(n.agent) : 'You', n);
+    if (L.group === 'updated') { const [k, label] = bucket(n.modified); add(-k, label, n); } // newest first when descending
+    else if (L.group === 'agent') n.agent ? add('a' + agentName(n.agent).toLowerCase(), agentName(n.agent), n) : add('', 'You', n);
     else if (L.group === 'topic') {
-      const ts = state.view.kind === 'topic' ? n.topics.filter(t => under(t, state.view.topic)) : n.topics;
-      if (!ts.length) add('￿', 'No topic', n);
-      for (const t of new Set(ts.map(t => t.toLowerCase()))) add(t, n.topics.find(x => x.toLowerCase() === t), n);
+      const t = n.topics[0];
+      if (!t) add('', 'No topic', n);
+      else { const top = t.split('/')[0]; add(t.toLowerCase(), t.split('/').join(' › '), n, { topic: state.topics.find(x => x.name.toLowerCase() === top.toLowerCase()) }); }
     }
   }
-  let list = [...groups.values()];
-  list.sort((a, b) => (typeof a.key === 'number' ? a.key - b.key : String(a.key).localeCompare(String(b.key))));
-  if (L.group === 'updated' ? !L.groupDesc : L.groupDesc) list.reverse();
-  // Notes without a topic, or from you, stay at the end.
-  const rest = list.filter(g => g.key === '\uffff');
-  list = list.filter(g => g.key !== '\uffff').concat(rest);
+  const list = [...groups.values()];
+  const missing = g => g.key === '';
+  list.sort((a, b) => Number(missing(a)) - Number(missing(b)) ||
+    (typeof a.key === 'number' ? a.key - b.key : a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true })) * (L.groupDesc ? -1 : 1));
   return list;
 }
 
 function rowHtml(n, hit) {
+  const P = state.properties;
   const pre = hit ? `${esc(hit.snippet.pre)}<mark>${esc(hit.snippet.hit)}</mark>${esc(hit.snippet.post)}` : esc(n.preview);
-  const where = n.topics.length ? n.topics.map(t => t.split('/').join(' › ')).join(' · ') : '';
+  const where = P.topics && n.topics.length ? n.topics.map(t => t.split('/').join(' › ')).join(' · ') : '';
+  const agent = P.agent && n.agent ? `<span class="agent-badge">${ICON.spark}${esc(agentName(n.agent))}</span>` : '';
+  const time = P.updated ? esc(when(n.modified)) : '';
+  const meta = (where ? `<span class="where">${esc(where)}</span>` : '') + agent + (time ? `<span class="time-sub">${time}</span>` : '');
   return `<div class="row" role="listitem" tabindex="0" data-path="${esc(n.path)}" aria-selected="${n.path === state.selected}">
-    <div class="row-top"><span class="row-title">${esc(n.title)}</span>${n.starred ? `<span class="row-star" role="img" aria-label="Starred">${ICON.starred}</span>` : ''}<span class="row-time">${esc(when(n.modified))}</span></div>
-    <div class="row-preview">${pre || '&nbsp;'}</div>
-    ${where || n.agent ? `<div class="row-meta"><span class="where">${esc(where)}</span>${n.agent ? `<span class="agent-badge">${ICON.spark}${esc(agentName(n.agent))}</span>` : ''}</div>` : ''}
+    <div class="row-top"><span class="row-title">${esc(n.title)}</span>${n.starred ? `<span class="row-star" role="img" aria-label="Starred">${ICON.starred}</span>` : ''}${time ? `<span class="row-time">${time}</span>` : ''}</div>
+    ${P.preview || hit ? `<div class="row-preview">${pre || '&nbsp;'}</div>` : ''}
+    ${meta ? `<div class="row-meta">${meta}</div>` : ''}
   </div>`;
 }
 
@@ -255,8 +262,14 @@ function renderList() {
     const notes = viewNotes();
     count = notes.length;
     for (const g of groupsFor(notes)) {
-      if (g.label) html += `<div class="group-head" role="presentation"><span>${esc(g.label)}</span><span class="n">${g.rows.length}</span></div>`;
-      html += g.rows.map(n => rowHtml(n)).join('');
+      const fold = JSON.stringify([state.view.kind, state.layout.group, g.key]);
+      const shut = !!g.label && state.collapsedGroups.has(fold);
+      if (g.label) {
+        const icon = g.topic ? `<span class="topic-dot" style="--topic:${esc(g.topic.color)}" aria-hidden="true"><i>${esc(g.topic.label[0]?.toUpperCase() || '')}</i></span>`
+          : state.layout.group === 'agent' && g.key ? `<span class="agent-badge">${ICON.spark}</span>` : '';
+        html += `<button class="group-head" data-fold="${esc(fold)}" aria-expanded="${!shut}" aria-label="${esc(g.label)}, ${g.rows.length} notes">${icon}<span class="group-label">${esc(g.label)}</span><span class="n">${g.rows.length}</span><span class="group-chevron" aria-hidden="true">›</span></button>`;
+      }
+      if (!shut) html += g.rows.map(n => rowHtml(n)).join('');
     }
     $('empty').textContent = state.view.kind === 'starred' ? 'Star notes to keep them here.'
       : state.view.kind === 'agents' ? 'Notes your agents write will show up here.'
@@ -266,6 +279,13 @@ function renderList() {
   list.innerHTML = html;
   $('empty').hidden = !!html;
   state.listCount = count;
+  for (const head of list.querySelectorAll('.group-head')) head.onclick = () => {
+    const k = head.dataset.fold;
+    state.collapsedGroups.has(k) ? state.collapsedGroups.delete(k) : state.collapsedGroups.add(k);
+    store.set('collapsedGroups', [...state.collapsedGroups]);
+    renderList();
+    list.querySelector(`.group-head[data-fold="${CSS.escape(k)}"]`)?.focus();
+  };
   for (const row of list.querySelectorAll('.row')) {
     row.onclick = () => selectNote(row.dataset.path);
     row.onkeydown = e => { if (e.key === 'Enter') selectNote(row.dataset.path); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') moveSelection(e.key === 'ArrowDown' ? 1 : -1, true); };
@@ -620,10 +640,10 @@ $('search-kbd').textContent = mac ? '⌘K' : 'Ctrl K';
 // ---- menus ----
 
 function closeMenus(except) {
-  for (const id of ['group-menu', 'note-menu', 'topic-menu', 'row-menu', 'layout-options', 'picker']) {
+  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'row-menu', 'layout-options', 'picker']) {
     if (id !== except && !$(id).hidden) $(id).hidden = true;
   }
-  for (const [button, menu] of [['group', 'group-menu'], ['note-actions', 'note-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
+  for (const [button, menu] of [['group', 'group-menu'], ['display', 'display-menu'], ['note-actions', 'note-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
 }
 function toggleMenu(button, menu) {
   const open = $(menu).hidden;
@@ -634,6 +654,19 @@ function toggleMenu(button, menu) {
 }
 $('group').onclick = e => { e.stopPropagation(); renderLayout(); toggleMenu('group', 'group-menu'); };
 $('note-actions').onclick = e => { e.stopPropagation(); toggleMenu('note-actions', 'note-menu'); };
+// Display properties, as in TinyTasks: pills that show or hide parts of each row.
+function renderProperties() {
+  for (const b of $('display-menu').querySelectorAll('[data-property]')) b.setAttribute('aria-pressed', String(!!state.properties[b.dataset.property]));
+}
+$('display').onclick = e => { e.stopPropagation(); renderProperties(); toggleMenu('display', 'display-menu'); };
+$('display-menu').onclick = e => {
+  const b = e.target.closest('[data-property]');
+  if (!b) return;
+  state.properties[b.dataset.property] = !state.properties[b.dataset.property];
+  store.set('properties', state.properties);
+  renderProperties();
+  renderList();
+};
 document.addEventListener('mousedown', e => {
   if (!e.target.closest('.menu, .icon, .view-btn, .more, .add-chip, .format-bar')) closeMenus();
 });

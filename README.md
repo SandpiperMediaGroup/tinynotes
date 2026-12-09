@@ -98,6 +98,10 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
   to swap its icon for a chevron that expands its subtopics. Right-click a topic to add a subtopic,
   rename it, or remove it; removing a topic never deletes notes. Add a note to more topics with the
   chips under its title.
+- **Grouping and ordering** work as in TinyTasks: group by Updated, Topic (a note's first topic) or
+  Agent, click a group's heading to fold it, and the reverse buttons flip groups or notes.
+- **Display properties** (the sliders button) show or hide each row's preview, topics, agent and
+  time. In a narrow list the time moves under the title, as in TinyTasks.
 - **All Notes, Starred, and From Agents** are the fixed views above Topics (⌘1, ⌘2, ⌘3). Starred
   and From Agents appear once they have notes.
 - **The menu bar** holds everything else. **File** has New Note, New Topic, Open as Sticky Note, your
