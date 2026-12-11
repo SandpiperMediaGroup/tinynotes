@@ -370,6 +370,21 @@ fs.mkdirSync(out, { recursive: true });
     await sticky.click('#title');
     await sticky.keyboard.press((process.platform === 'darwin' ? 'Meta' : 'Control') + '+n');
     await sticky.waitForFunction(() => testState.calls.filter(c => c.cmd === 'new_sticky').length === 2);
+    // Open as Stickies: only shows while a note is open as a sticky note, and lists those notes.
+    assert.equal(await page.locator('.nav-row[data-view="stickies"]').count(), 0, 'hidden with no sticky notes open');
+    const [stuckPath, stuckTitle] = await page.evaluate(() => { const r = document.querySelector('.row'); return [r.dataset.path, r.querySelector('.row-title').textContent]; });
+    await page.evaluate(p => { testState.openStickies = [p]; testState.fire('stickies-changed'); }, stuckPath);
+    await page.waitForSelector('.nav-row[data-view="stickies"]');
+    assert.deepEqual(await page.locator('#primary-nav .label').allTextContents().then(l => l.slice(0, 2)), ['All Notes', 'Open as Stickies']);
+    assert.equal(await page.locator('.nav-row[data-view="stickies"] .n').textContent(), '1');
+    await page.locator('.nav-row[data-view="stickies"]').click();
+    assert.deepEqual(await page.locator('.row .row-title').allTextContents(), [stuckTitle]);
+    await page.screenshot({ path: path.join(out, '09-open-as-stickies.png') });
+    await page.evaluate(() => { testState.openStickies = []; testState.fire('stickies-changed'); });
+    await page.waitForFunction(() => !document.querySelector('.row'));
+    await page.locator('.nav-row[data-view="recent"]').click();
+    assert.equal(await page.locator('.nav-row[data-view="stickies"]').count(), 0, 'gone once the last sticky note closes');
+
     const fresh = await context.newPage();
     await fresh.addInitScript(installMock);
     await fresh.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + '?note=' + encodeURIComponent('Projects/Website refresh/Launch day notes.md') + '&fresh=1');

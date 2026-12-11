@@ -63,6 +63,7 @@ function installMock(sample) {
         case 'save_image': { testState.images = (testState.images || []).concat(a.name); return 'attachments/' + encodeURIComponent(a.name).replace(/%2F/g, '/'); }
         case 'copy_rich': testState.rich = { html: a.html, text: a.text }; return null;
         case 'image_data': return /missing/.test(a.target) ? null : 'data:image/png;base64,iVBORw0KGgo=';
+        case 'open_sticky_notes': return testState.openStickies || [];
         case 'sticky_paths': return testState.stickies || [];
         case 'stack_state': return testState.stack || null;
         case 'stack_front': { const s = testState.stack; s.behind = s.behind.filter(p => p !== a.path).concat(s.front); s.front = a.path; return null; }

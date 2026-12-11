@@ -121,3 +121,9 @@ the main window forward. Sticky notes stay where they were among other apps' win
 sticky note brings only that note forward. On macOS this needs `src/layers.rs`, because activating
 an app raises all of its windows; Windows and Linux already raise only the clicked window.
 Sticky notes have square corners everywhere, stacks and their strips included.
+
+### Open as Stickies view (added Dec 11)
+
+A view under All Notes lists every note open as a sticky note, in front or stacked behind, hidden
+or not. It shows only while at least one sticky note is open (or while it is the open view) and
+updates as sticky notes open, close, stack and unstack. No keyboard shortcut.
