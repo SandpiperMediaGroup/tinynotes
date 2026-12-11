@@ -41,6 +41,7 @@ const state = {
   mode: 'rich',
   rawMode: false,
   showProps: store.get('showProps', false),
+  wide: store.get('wideNotes', false) === true,
   properties: { preview: true, topics: true, agent: true, updated: true, ...store.get('properties', {}) },
   collapsedGroups: new Set(store.get('collapsedGroups', [])),
   layout: { group: 'updated', groupDesc: true, order: 'updated', orderDesc: true, ...store.get('layout', {}) },
@@ -246,22 +247,41 @@ function groupsFor(notes) {
     const r = L.order === 'title' ? titleCmp(a, b) : a.modified - b.modified;
     return L.orderDesc ? -r : r;
   });
-  // Inside a topic, grouping by topic would repeat the topic you picked, so it shows one list.
-  if (L.group === 'none' || (L.group === 'topic' && state.view.kind === 'topic')) return [{ key: '', label: '', rows: sorted }];
+  if (L.group === 'none') return [{ key: '', label: '', rows: sorted }];
+  // Inside a topic, grouping by topic groups by the notes' other topics. A note filed in a
+  // subtopic sits under that subtopic (Notes/Spec/Draft goes under Spec); otherwise it sits under
+  // each topic it has outside this one. A note with several sits in each of their groups, as in
+  // Notion and Linear. Subtopics come first, then other topics, and notes with nothing else last
+  // under the topic's own name.
+  const inside = state.view.kind === 'topic' ? state.view.topic : null;
+  const canon = path => topicByName(path)?.name || path;
+  const groupTopicsOf = n => {
+    const base = inside.split('/').length;
+    const subs = [...new Set(n.topics.filter(t => under(t, inside) && t.split('/').length > base)
+      .map(t => canon(t.split('/').slice(0, base + 1).join('/'))))];
+    if (subs.length) return { rank: 0, topics: subs };
+    const others = n.topics.filter(t => !under(t, inside) && !under(inside, t));
+    return { rank: 1, topics: [...new Set(rowTopics(others).map(canon))] };
+  };
   const groups = new Map();
   const add = (key, label, n, extra) => { if (!groups.has(key)) groups.set(key, { key, label, rows: [], ...extra }); groups.get(key).rows.push(n); };
   for (const n of sorted) {
     if (L.group === 'updated') { const [k, label] = bucket(n.modified); add(-k, label, n); } // newest first when descending
     else if (L.group === 'agent') n.agent ? add('a' + agentName(n.agent).toLowerCase(), agentName(n.agent), n) : add('', 'You', n);
+    else if (L.group === 'topic' && inside) {
+      const { rank, topics } = groupTopicsOf(n);
+      if (!topics.length) add('', topicByName(inside)?.name.split('/').pop() || topicLabel(inside), n, { topic: topicByName(inside), says: [inside] });
+      for (const t of topics) add(t.toLowerCase(), topicLabel(t), n, { topic: topicByName(t), says: [t, inside], rank });
+    }
     else if (L.group === 'topic') {
       const t = n.topics[0];
       if (!t) add('', 'No topic', n);
-      else add(t.toLowerCase(), t.split('/').join(' › '), n, { topic: topicByName(t) });
+      else add(t.toLowerCase(), t.split('/').join(' › '), n, { topic: topicByName(t), says: [t] });
     }
   }
   const list = [...groups.values()];
   const missing = g => g.key === '';
-  list.sort((a, b) => Number(missing(a)) - Number(missing(b)) ||
+  list.sort((a, b) => Number(missing(a)) - Number(missing(b)) || (a.rank || 0) - (b.rank || 0) ||
     (typeof a.key === 'number' ? a.key - b.key : a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true })) * (L.groupDesc ? -1 : 1));
   return list;
 }
@@ -270,12 +290,15 @@ function groupsFor(notes) {
 // also on the note ("Library" beside "Library/Payments"). The full path is in the hover and on the note.
 const rowTopics = topics => topics.filter(t => !topics.some(o => o.toLowerCase() !== t.toLowerCase() && under(o, t)));
 
-function rowHtml(n, hit) {
+// A row also leaves out whatever its group header already says, as in TinyTasks: the group's topic
+// (and the topics above it), or the agent. A note's other topics still show.
+function rowHtml(n, hit, group) {
   const P = state.properties;
+  const shown = rowTopics(n.topics).filter(t => !group?.says?.some(said => under(said, t)));
   const pre = hit ? `${esc(hit.snippet.pre)}<mark>${esc(hit.snippet.hit)}</mark>${esc(hit.snippet.post)}` : esc(n.preview);
-  const where = P.topics && n.topics.length
-    ? rowTopics(n.topics).map(t => `<span class="row-topic" title="${esc(t.split('/').join(' › '))}">${topicIcon(topicByName(t))}<span>${esc(t.split('/').pop())}</span></span>`).join('') : '';
-  const agent = P.agent && n.agent ? agentBadge(n.agent) : '';
+  const where = P.topics && shown.length
+    ? shown.map(t => `<span class="row-topic" title="${esc(t.split('/').join(' › '))}">${topicIcon(topicByName(t))}<span>${esc(t.split('/').pop())}</span></span>`).join('') : '';
+  const agent = P.agent && n.agent && !(group && state.layout.group === 'agent') ? agentBadge(n.agent) : '';
   const time = P.updated ? esc(when(n.modified)) : '';
   const meta = (where ? `<span class="where">${where}</span>` : '') + agent + (time ? `<span class="time-sub">${time}</span>` : '');
   return `<div class="row" role="listitem" tabindex="0" data-path="${esc(n.path)}" aria-selected="${n.path === state.selected}">
@@ -300,14 +323,14 @@ function renderList() {
     const notes = viewNotes();
     count = notes.length;
     for (const g of groupsFor(notes)) {
-      const fold = JSON.stringify([state.view.kind, state.layout.group, g.key]);
+      const fold = JSON.stringify([state.view.kind === 'topic' ? 'topic:' + state.view.topic.toLowerCase() : state.view.kind, state.layout.group, g.key]);
       const shut = !!g.label && state.collapsedGroups.has(fold);
       if (g.label) {
         const icon = g.topic ? topicIcon(g.topic)
           : state.layout.group === 'agent' && g.key ? agentBadge(g.rows[0].agent) : '';
         html += `<button class="group-head" data-fold="${esc(fold)}" aria-expanded="${!shut}" aria-label="${esc(g.label)}, ${g.rows.length} notes">${icon}<span class="group-label">${esc(g.label)}</span><span class="n">${g.rows.length}</span><span class="group-chevron" aria-hidden="true">${ICON.chevron}</span></button>`;
       }
-      if (!shut) html += g.rows.map(n => rowHtml(n)).join('');
+      if (!shut) html += g.rows.map(n => rowHtml(n, null, g.label ? g : null)).join('');
     }
     $('empty').textContent = state.view.kind === 'starred' ? 'Star notes to keep them here.'
       : state.view.kind === 'agents' ? 'Notes your agents write will show up here.'
@@ -339,8 +362,15 @@ function renderList() {
 function moveSelection(step, focus) {
   const rows = [...$('list').querySelectorAll('.row')];
   if (!rows.length) return;
-  let i = rows.findIndex(r => r.dataset.path === state.selected);
-  i = i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + step));
+  // A note can sit in more than one group, so start from the focused row and skip its copies.
+  let i = rows.indexOf(document.activeElement?.closest?.('.row'));
+  if (i < 0 || rows[i].dataset.path !== state.selected) i = rows.findIndex(r => r.dataset.path === state.selected);
+  if (i < 0) i = 0;
+  else {
+    let j = i + step;
+    while (j >= 0 && j < rows.length && rows[j].dataset.path === state.selected) j += step;
+    i = j < 0 || j >= rows.length ? i : j;
+  }
   selectNote(rows[i].dataset.path);
   rows[i].scrollIntoView({ block: 'nearest' });
   if (focus) rows[i].focus();
@@ -360,6 +390,7 @@ function renderHeader() {
     b.hidden = !MODES.includes(b.dataset.mode);
   }
   $('props-toggle').setAttribute('aria-checked', String(state.showProps));
+  $('wide-toggle').setAttribute('aria-checked', String(state.wide));
   $('search-toggle').setAttribute('aria-pressed', String(!$('search-box').hidden));
   syncMenu();
 }
@@ -607,6 +638,15 @@ async function toggleStar(path, on) {
 $('sticky-open').onclick = () => { closeMenus(); state.note && call('open_sticky', { path: state.note.path }).catch(() => {}); };
 $('add-topic-menu').onclick = () => { closeMenus(); $('add-chip')?.click(); };
 $('props-toggle').onclick = () => { state.showProps = !state.showProps; store.set('showProps', state.showProps); closeMenus(); if (state.note) renderProps(); renderHeader(); };
+// Wide width is one switch for the whole app: every note fills the pane, or every note keeps the reading width.
+function setWide(on) {
+  state.wide = !!on; store.set('wideNotes', state.wide);
+  document.body.classList.toggle('wide-notes', state.wide && !stickyPath);
+  editor.view?.requestMeasure?.();
+  renderHeader();
+}
+document.body.classList.toggle('wide-notes', state.wide && !stickyPath);
+$('wide-toggle').onclick = () => { closeMenus(); setWide(!state.wide); };
 $('reveal-note').onclick = () => { closeMenus(); state.note && call('reveal_note', { path: state.note.path }).catch(() => {}); };
 $('trash-note').onclick = () => { closeMenus(); state.note && trash(state.note.path); };
 async function trash(path) {
@@ -1270,7 +1310,7 @@ function syncMenu() {
     invoke('sync_menu', {
       view: state.view.kind === 'topic' ? '' : state.view.kind,
       sidebar: !document.body.classList.contains('no-sidebar') || !!state.drawer,
-      props: !!state.showProps, mode: state.mode, group: state.layout.group, order: state.layout.order, size: state.textSize || 'default',
+      props: !!state.showProps, wide: !!state.wide, mode: state.mode, group: state.layout.group, order: state.layout.order, size: state.textSize || 'default',
     }).catch(() => {});
   }, 50);
 }
@@ -1306,6 +1346,7 @@ function runMenu(id) {
     case 'insert-table': if (state.note && !state.rawMode) editor.cmd('table'); break;
     case 'toggle-sidebar': toggleSidebar(); break;
     case 'toggle-props': $('props-toggle').click(); break;
+    case 'toggle-wide': setWide(!state.wide); break;
     case 'change-folder': pickFolder(); break;
     case 'reveal-folder': call('reveal_library').catch(() => {}); break;
     case 'organize': if (ready) showOnboarding(true); break;

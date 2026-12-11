@@ -170,6 +170,8 @@ body.no-sidebar #sidebar { display: none; }
 
 #note-pane { flex: 1; min-width: 0; overflow-y: auto; }
 #note { padding: 24px 40px 48px; max-width: 760px; margin: 0 auto; }
+/* Wide width (View > Wide Width) lets every note use the whole pane. */
+body.wide-notes #note { max-width: none; }
 #title { margin: 0 0 8px; font-size: calc(22px * var(--ts, 1)); font-weight: 650; letter-spacing: -.015em; outline: 0; user-select: text; -webkit-user-select: text; }
 #title:empty:not(:focus)::before { content: "Untitled"; color: var(--muted); }
 #chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

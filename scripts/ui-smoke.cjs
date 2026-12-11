@@ -190,6 +190,9 @@ fs.mkdirSync(out, { recursive: true });
     const heads = () => page.locator('.group-head .group-label').allTextContents();
     assert.deepEqual(await heads(), ['Projects › Website refresh', 'Reading', 'No topic']);
     assert.equal(await page.locator('.row').count(), 4, 'no note shows twice');
+    // A row leaves out the topic its group already names, but keeps its other topics.
+    assert.deepEqual(await page.locator('.row', { hasText: 'Launch day notes' }).locator('.row-topic').allTextContents(), ['Launches']);
+    assert.equal(await page.locator('.row', { has: page.locator('.row-title', { hasText: 'Redirect map' }) }).locator('.row-topic').count(), 0);
     await page.click('#group'); await page.click('#group-direction'); await page.keyboard.press('Escape');
     assert.deepEqual(await heads(), ['Reading', 'Projects › Website refresh', 'No topic']);
     await page.click('#group'); await page.click('#group-direction'); await page.keyboard.press('Escape');
@@ -199,6 +202,16 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(await page.locator('.group-head', { hasText: 'Reading' }).getAttribute('aria-expanded'), 'false');
     await page.locator('.group-head', { hasText: 'Reading' }).click();
     assert.equal(await page.locator('.row').count(), 4);
+    // Inside a topic, grouping by topic groups by its subtopics, not one flat list.
+    await page.locator('.topic-row[data-topic="Projects"]').click();
+    assert.deepEqual(await heads(), ['Website refresh']);
+    assert.equal(await page.locator('.row').count(), 2);
+    // A topic with no subtopics groups its notes by their other topics, and the row leaves out
+    // both the topic you're in and the group's topic.
+    await page.locator('.topic-row[data-topic="Launches"]').click();
+    assert.deepEqual(await heads(), ['Website refresh']);
+    assert.equal(await page.locator('.row .row-topic').count(), 0);
+    await page.locator('.nav-row[data-view="recent"]').click();
 
     // Display properties hide parts of each row.
     await page.click('#display');
@@ -301,6 +314,26 @@ fs.mkdirSync(out, { recursive: true });
 
     // Notices are a small toast at the bottom: nothing in the window moves.
     await page.evaluate(() => testState.menu('view:recent'));
+    await page.locator('.row').first().click();
+
+    // Wide width is one switch for every note, from the ⋯ menu or View > Wide Width.
+    await page.setViewportSize({ width: 1700, height: 760 });
+    const regular = (await page.locator('#note').boundingBox()).width;
+    assert.ok(regular <= 760, 'notes keep the reading width by default');
+    await page.click('#note-actions');
+    await page.click('#wide-toggle');
+    const wide = (await page.locator('#note').boundingBox()).width;
+    assert.ok(wide > 900, 'wide width fills the pane');
+    await page.screenshot({ path: path.join(out, '06d-wide.png') });
+    await page.locator('.row').nth(1).click();
+    assert.equal((await page.locator('#note').boundingBox()).width, wide, 'every note opens wide');
+    await page.waitForFunction(() => testState.calls.some(c => c.cmd === 'sync_menu' && c.a.wide === true));
+    await page.click('#note-actions');
+    assert.equal(await page.getAttribute('#wide-toggle', 'aria-checked'), 'true');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => testState.menu('toggle-wide'));
+    assert.equal((await page.locator('#note').boundingBox()).width, regular, 'off again: regular width');
+    await page.setViewportSize({ width: 1200, height: 760 });
     await page.locator('.row').first().click();
     const listTop = (await page.locator('#list-pane').boundingBox()).y;
     await page.click('#note-actions');
