@@ -83,6 +83,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         &item(app, "copy-note", "Copy Note", Some("CmdOrCtrl+Shift+C"))?, &sep()?,
         &item(app, "insert-table", "Insert Table", None)?, &sep()?,
         &item(app, "find", "Search Notes…", None)?,
+        &item(app, "find-note", "Find in Note…", None)?,
+        &item(app, "commands", "All Commands…", None)?,
     ])?)?;
 
     let views: Vec<(String, CheckMenuItem<Wry>)> = [("recent", "All Notes", "CmdOrCtrl+1"), ("starred", "Starred", "CmdOrCtrl+2"), ("agents", "From Agents", "CmdOrCtrl+3")]

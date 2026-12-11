@@ -322,6 +322,9 @@ function renderList() {
     count = hits.length;
     $('result-label').textContent = state.hits == null ? 'Searching…' : `${count.toLocaleString()} ${count === 1 ? 'note' : 'notes'} · title matches first`;
     html = hits.map(h => rowHtml(byPath.get(h.path), h)).join('');
+    // Nothing called exactly this yet? Offer to write it.
+    if (state.hits != null && !stickyPath && !state.notes.some(n => n.title.toLowerCase() === state.query.toLowerCase()))
+      html += `<button class="create-row" data-title="${esc(state.query)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Create “${esc(state.query)}”</span></button>`;
     $('empty').textContent = 'Nothing matches.';
   } else {
     const notes = viewNotes();
@@ -352,6 +355,7 @@ function renderList() {
     renderList();
     list.querySelector(`.group-head[data-fold="${CSS.escape(k)}"]`)?.focus();
   };
+  for (const b of list.querySelectorAll('.create-row')) b.onclick = () => newNoteTitled(b.dataset.title);
   for (const row of list.querySelectorAll('.row')) {
     row.onclick = e => {
       const more = e.target.closest('.row-more');
@@ -415,6 +419,8 @@ const editor = new Engine($('editor'), {
   onLink: url => call('open_link', { url }).catch(() => {}),
   askLink: () => askLink(),
   pickNote: (done, anchor) => openPicker({ anchor, placeholder: 'Link to note…', items: q => noteItems(q), onPick: item => done(item.title) }),
+  linkItems: q => noteItems(q),
+  onText: () => { scheduleStatus(); refreshFind(); },
 });
 
 window.tinyEditor = editor; // for tests
@@ -486,6 +492,8 @@ function clearNote() {
   state.selected = null;
   $('note').hidden = true;
   $('no-note').hidden = !!stickyPath || !state.lib?.chosen;
+  closeFind();
+  scheduleStatus();
   renderHeader();
 }
 
@@ -560,6 +568,7 @@ function renderBacklinks() {
   $('backlinks').innerHTML = b.length ? `<h2>Linked mentions <span class="n">${b.length}</span></h2>` +
     b.map(x => `<button data-path="${esc(x.path)}"><b>${esc(x.title)}</b> <span class="where">${esc(x.topics.map(t => t.split('/').join(' › ')).join(' · '))}</span></button>`).join('') : '';
   for (const btn of $('backlinks').querySelectorAll('button')) btn.onclick = () => selectNote(btn.dataset.path);
+  scheduleStatus();
 }
 
 async function openLink(target) {
@@ -630,7 +639,9 @@ async function setMode(mode) {
   editor.setReveal?.(mode === 'markdown');
   const wasRaw = state.rawMode;
   state.rawMode = mode === 'code';
+  if (state.rawMode) closeFind();
   if (state.note && wasRaw !== state.rawMode) await rereadCurrent();
+  scheduleStatus();
   renderHeader();
   if (state.note) { if (state.rawMode) $('raw').focus(); else editor.focus(); }
 }
@@ -1627,6 +1638,8 @@ function runMenu(id) {
     case 'stickies-copy': if (!stickyPath) copyAllStickies(); break;
     case 'find': if (ready) openSearch(); break;
     case 'insert-table': if (state.note && !state.rawMode) editor.cmd('table'); break;
+    case 'find-note': openFind(); break;
+    case 'commands': if (!stickyPath) openCommands(); break;
     case 'toggle-sidebar': toggleSidebar(); break;
     case 'toggle-props': $('props-toggle').click(); break;
     case 'toggle-wide': setWide(!state.wide); break;
@@ -1712,3 +1725,163 @@ $('note-pane').addEventListener('mousedown', e => {
 // Once the note scrolls under the header strip, Star and ⋯ get a small island behind them.
 const markScrolled = () => document.body.classList.toggle('note-scrolled', $('note-pane').scrollTop > 2);
 $('note-pane').addEventListener('scroll', markScrolled, { passive: true });
+
+// ---- touches borrowed from Obsidian: create from search, find in note, counts, all commands ----
+
+async function newNoteTitled(title) {
+  title = title.trim();
+  if (!title || !state.lib?.chosen || state.lib.missing) return;
+  editor.flush();
+  await state.saving;
+  const topics = state.view.kind === 'topic' ? [state.view.topic] : [];
+  try {
+    const data = await call('create_note', { title, topics });
+    closeSearch();
+    state.selected = data.path;
+    await refresh();
+    state.compactList = false;
+    showNote(data, { force: true });
+    editor.focus(true);
+  } catch {}
+}
+
+// Backlinks, words and characters, quiet in the bottom corner.
+var statusFrame = 0;
+function scheduleStatus() {
+  cancelAnimationFrame(statusFrame);
+  statusFrame = requestAnimationFrame(renderStatus);
+}
+function renderStatus() {
+  const el = $('note-status');
+  if (!state.note || stickyPath || state.rawMode) { el.hidden = true; return; }
+  const { words, chars } = editor.counts();
+  const links = state.note.backlinks?.length || 0;
+  const n = (k, one, many) => `<span>${k.toLocaleString()} ${k === 1 ? one : many}</span>`;
+  el.innerHTML = (links ? n(links, 'backlink', 'backlinks') : '') + n(words, 'word', 'words') + n(chars, 'character', 'characters');
+  el.hidden = false;
+}
+
+// Find and replace inside the open note, from the ⋯ menu.
+var findOpts = { matchCase: false };
+function showFindCount(res) {
+  const q = $('find-input').value;
+  $('find-count').textContent = !q ? '' : res.count ? `${res.index + 1} of ${res.count.toLocaleString()}` : 'No matches';
+  $('find-bar').classList.toggle('none', !!q && !res.count);
+}
+function openFind() {
+  if (!state.note || state.rawMode) return;
+  closeMenus();
+  const bar = $('find-bar');
+  bar.hidden = false;
+  const r = editor.view.state.selection.main;
+  const sel = r.empty ? '' : editor.view.state.doc.sliceString(r.from, r.to);
+  if (sel && !sel.includes('\n')) $('find-input').value = sel;
+  $('find-input').focus();
+  $('find-input').select();
+  runFind(true);
+}
+function runFind(reveal) {
+  if ($('find-bar').hidden) return;
+  showFindCount(editor.setFind($('find-input').value, { ...findOpts, reveal }));
+}
+var findTimer = null;
+function refreshFind() {
+  if ($('find-bar').hidden) return;
+  clearTimeout(findTimer);
+  findTimer = setTimeout(() => runFind(false), 120);
+}
+function closeFind(refocus) {
+  if ($('find-bar').hidden) return;
+  $('find-bar').hidden = true;
+  editor.clearFind();
+  if (refocus) editor.focus();
+}
+$('find-note').onclick = () => openFind();
+$('find-bar').onsubmit = e => e.preventDefault();
+$('find-input').addEventListener('input', () => runFind(true));
+$('find-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); showFindCount(editor.stepFind(e.shiftKey ? -1 : 1)); }
+  if (e.key === 'Escape') { e.preventDefault(); closeFind(true); }
+});
+$('replace-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); showFindCount(editor.replaceFind($('replace-input').value, false)); }
+  if (e.key === 'Escape') { e.preventDefault(); closeFind(true); }
+});
+$('find-next').onclick = () => showFindCount(editor.stepFind(1));
+$('find-prev').onclick = () => showFindCount(editor.stepFind(-1));
+$('find-case').onclick = () => {
+  findOpts.matchCase = !findOpts.matchCase;
+  $('find-case').setAttribute('aria-pressed', String(findOpts.matchCase));
+  runFind(true);
+};
+$('replace-one').onclick = () => showFindCount(editor.replaceFind($('replace-input').value, false));
+$('replace-all').onclick = () => showFindCount(editor.replaceFind($('replace-input').value, true));
+$('find-close').onclick = () => closeFind(true);
+
+// Every command in one searchable list, opened from the menu.
+function commandList() {
+  const ready = !!state.lib?.chosen && !state.lib.missing;
+  const note = !!state.note;
+  const all = [
+    ['new-note', 'New note', ready],
+    ['new-topic', 'New topic', ready],
+    ['find', 'Search notes', ready],
+    ['find-note', 'Find in note', note && !state.rawMode],
+    ['sticky', 'Open as sticky note', note],
+    ['toggle-props', state.showProps ? 'Hide properties' : 'Show properties', note],
+    ['mode:rich', 'Editing style: Rich text', note],
+    ['mode:markdown', 'Editing style: Markdown', note],
+    ['mode:code', 'Editing style: Code', note],
+    ['view:recent', 'Go to All Notes', ready],
+    ['view:starred', 'Go to Starred', ready],
+    ['view:agents', 'Go to From Agents', ready],
+    ['toggle-sidebar', document.body.classList.contains('no-sidebar') ? 'Show sidebar' : 'Hide sidebar', true],
+    ['group:updated', 'Group by: Updated', ready], ['group:topic', 'Group by: Topic', ready], ['group:agent', 'Group by: Agent', ready], ['group:none', 'Group by: None', ready],
+    ['order:updated', 'Order by: Updated', ready], ['order:title', 'Order by: Title', ready],
+    ['size-up', 'Text size: Bigger', true], ['size-down', 'Text size: Smaller', true], ['size-reset', 'Text size: Default', true],
+    ['change-folder', 'Change notes folder', true],
+    ['reveal-folder', 'Show notes folder', ready],
+    ['organize', 'Organize topics', ready],
+    ['settings', 'Settings', true],
+    ['agents', 'Connect your agents', true],
+    ['basics', 'TinyNotes basics', true],
+    ['updates', 'Check for updates', true],
+  ];
+  return all.filter(c => c[2]).map(([id, label]) => ({ id, label }));
+}
+var commandIndex = 0, commandItems = [];
+function drawCommands() {
+  const q = $('commands-input').value.trim().toLowerCase();
+  const words = q.split(/\s+/).filter(Boolean);
+  commandItems = commandList().filter(c => words.every(w => c.label.toLowerCase().includes(w)));
+  commandIndex = Math.min(commandIndex, Math.max(0, commandItems.length - 1));
+  $('commands-list').innerHTML = commandItems.length
+    ? commandItems.map((c, i) => `<button role="option" data-i="${i}" aria-selected="${i === commandIndex}">${esc(c.label)}</button>`).join('')
+    : '<div class="hint">No matching commands</div>';
+  for (const b of $('commands-list').querySelectorAll('button')) {
+    b.onmousedown = e => e.preventDefault();
+    b.onclick = () => runCommand(commandItems[+b.dataset.i]);
+  }
+  $('commands-list').querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+}
+function openCommands() {
+  closeMenus();
+  $('commands').hidden = false;
+  $('commands-input').value = '';
+  commandIndex = 0;
+  drawCommands();
+  $('commands-input').focus();
+}
+function closeCommands() { $('commands').hidden = true; }
+function runCommand(c) {
+  if (!c) return;
+  closeCommands();
+  runMenu(c.id);
+}
+$('commands-input').addEventListener('input', () => { commandIndex = 0; drawCommands(); });
+$('commands-input').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); commandIndex = Math.max(0, Math.min(commandItems.length - 1, commandIndex + (e.key === 'ArrowDown' ? 1 : -1))); drawCommands(); }
+  if (e.key === 'Enter') { e.preventDefault(); runCommand(commandItems[commandIndex]); }
+  if (e.key === 'Escape') { e.preventDefault(); closeCommands(); }
+});
+$('commands').addEventListener('mousedown', e => { if (e.target === $('commands')) closeCommands(); });
