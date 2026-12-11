@@ -1,0 +1,150 @@
+// Copying notes as rich text, so they paste into OneNote, Word, Outlook, Teams and mail with
+// their formatting instead of as Markdown symbols.
+//
+// The clipboard gets two versions: HTML for apps that take formatting, and the Markdown itself
+// for plain-text places (and for pasting back into TinyNotes or Obsidian). The HTML is plain and
+// semantic (headings, lists, tables, links) with a few inline styles, because OneNote and Word
+// ignore classes and style sheets.
+(() => {
+  const M = window.TinyMarkdown;
+  const esc = s => M.esc(s);
+
+  // Styles OneNote and Word keep when pasting. Fonts are left alone so the text takes the
+  // destination's own font.
+  const CODE = 'font-family:Consolas,Menlo,monospace';
+  const CELL = 'border:1px solid #a6a6a6;padding:4px 8px;vertical-align:top';
+
+  /**
+   * Clean, portable HTML for some Markdown.
+   * `image(ref)` may return a src (a data: URI) for an embedded image, or null to show its name.
+   */
+  async function html(md, { image } = {}) {
+    const box = build(md);
+    await images(box, image);
+    return box.innerHTML;
+  }
+
+  /** The same without waiting: images stored beside notes appear as their file names. */
+  function htmlNow(md) {
+    const box = build(md);
+    for (const img of [...box.querySelectorAll('img')]) {
+      if (/^https?:\/\//i.test(img.dataset.ref || '')) img.setAttribute('src', img.dataset.ref);
+      else img.replaceWith(document.createTextNode(img.dataset.ref || img.alt || ''));
+    }
+    return strip(box).innerHTML;
+  }
+
+  /** True when some Markdown embeds an image file from the notes folder. */
+  function hasLocalImages(md) {
+    const box = build(md);
+    return [...box.querySelectorAll('img')].some(img => !/^https?:\/\//i.test(img.dataset.ref || ''));
+  }
+
+  function build(md) {
+    const box = document.createElement('div');
+    box.innerHTML = M.split(md).blocks.map(b => M.render(b)).join('');
+    return clean(box);
+  }
+
+  async function images(root, image) {
+    for (const img of [...root.querySelectorAll('img')]) {
+      const ref = img.dataset.ref;
+      let src = null;
+      if (/^https?:\/\//i.test(ref || '')) src = ref;
+      else if (image && ref) { try { src = await image(ref); } catch { src = null; } }
+      if (!src) { img.replaceWith(document.createTextNode(ref || img.alt || '')); continue; }
+      img.setAttribute('src', src);
+    }
+    return strip(root);
+  }
+
+  function clean(root) {
+    // Read-only wrappers the editor draws around tables, callouts and embeds.
+    for (const el of [...root.querySelectorAll('.opaque')]) el.replaceWith(...el.childNodes);
+
+    for (const el of [...root.querySelectorAll('.raw-inline, .tag')]) {
+      el.replaceWith(document.createTextNode(el.dataset.text ?? el.textContent));
+    }
+    for (const el of [...root.querySelectorAll('.embed:not(.embed-img)')]) el.replaceWith(document.createTextNode(el.textContent));
+    for (const el of [...root.querySelectorAll('.embed-img')]) el.replaceWith(...el.childNodes);
+
+    // Links: real links keep their address; wikilinks become plain text (they mean nothing elsewhere).
+    for (const a of [...root.querySelectorAll('a')]) {
+      if (a.classList.contains('wikilink')) { a.replaceWith(...a.childNodes); continue; }
+      const href = a.dataset.href || '';
+      if (/^(https?:|mailto:)/i.test(href)) a.setAttribute('href', href);
+      else { a.replaceWith(...a.childNodes); }
+    }
+
+    // Checklists: a box character in front of the item, since a pasted checkbox isn't kept.
+    for (const li of [...root.querySelectorAll('li.task')]) {
+      li.querySelector(':scope > .check')?.remove();
+      li.insertBefore(document.createTextNode(li.dataset.checked === 'true' ? '☑ ' : '☐ '), li.firstChild);
+      if (li.dataset.checked === 'true') {
+        // Keep nested lists outside the strike-through.
+        const s = document.createElement('s');
+        for (const n of [...li.childNodes]) if (!(n.nodeType === 1 && /^(UL|OL)$/.test(n.tagName))) s.appendChild(n);
+        li.insertBefore(s, li.firstChild);
+      }
+    }
+
+    // Callouts read as a quote with a bold title.
+    for (const c of [...root.querySelectorAll('.callout')]) {
+      const q = document.createElement('blockquote');
+      const title = c.querySelector('.callout-title');
+      const b = document.createElement('b');
+      b.textContent = title?.textContent || '';
+      q.appendChild(b);
+      const rest = title?.nextElementSibling;
+      if (rest && rest.textContent.trim()) { q.appendChild(document.createElement('br')); q.append(...rest.childNodes); }
+      c.replaceWith(q);
+    }
+
+    for (const t of root.querySelectorAll('table')) {
+      t.setAttribute('border', '1');
+      t.setAttribute('cellpadding', '4');
+      t.setAttribute('style', 'border-collapse:collapse;margin:0 0 12px');
+      for (const c of t.querySelectorAll('th, td')) c.setAttribute('style', CELL + (c.tagName === 'TH' ? ';font-weight:bold' : ''));
+    }
+    for (const pre of root.querySelectorAll('pre')) pre.setAttribute('style', CODE);
+    for (const code of root.querySelectorAll('code')) if (!code.closest('pre')) code.setAttribute('style', CODE);
+    for (const m of [...root.querySelectorAll('mark')]) {
+      const span = document.createElement('span');
+      span.setAttribute('style', 'background-color:#ffff00');
+      span.append(...m.childNodes);
+      m.replaceWith(span);
+    }
+    for (const q of root.querySelectorAll('blockquote')) q.setAttribute('style', 'margin:0 0 0 12px;padding-left:10px;border-left:3px solid #c8c8c8');
+
+    return root;
+  }
+
+  // Nothing app-only goes along.
+  function strip(root) {
+    for (const el of root.querySelectorAll('*')) {
+      for (const a of [...el.attributes]) {
+        if (a.name === 'class' || a.name === 'contenteditable' || a.name === 'draggable' || a.name.startsWith('data-')) el.removeAttribute(a.name);
+      }
+    }
+    return root;
+  }
+
+  /** A whole note: its title as a heading, then the body. */
+  async function noteHtml(title, body, opts) {
+    const inner = await html(stripTitle(body, title), opts);
+    return `<h1>${esc(title)}</h1>${inner}`;
+  }
+
+  /** Drops a first "# Title" line that only repeats the note's title. */
+  function stripTitle(body, title) {
+    const m = body.match(/^\s*#\s+(.+?)\s*#*\s*(\n|$)/);
+    return m && m[1].trim().toLowerCase() === String(title || '').trim().toLowerCase() ? body.slice(m[0].length).replace(/^\n+/, '') : body;
+  }
+
+  /** The Markdown that goes with a whole note on the clipboard. */
+  function noteText(title, body) {
+    return `# ${title}\n\n${stripTitle(body, title).trim()}\n`;
+  }
+
+  window.TinyClipboard = { html, htmlNow, hasLocalImages, noteHtml, noteText, stripTitle };
+})();

@@ -58,9 +58,15 @@ function installMock(sample) {
         case 'library_state': return location.search.includes('noFolder') && !testState.picked ? { chosen: false, missing: false, root: '', short: '', noteCount: 0, organize: null, isVault: false } : { chosen: true, missing: false, root: '/Users/you/Notes', short: 'you › Notes', noteCount: Object.keys(files).length, organize: saved.organize, isVault: true };
         case 'list_notes': return all();
         case 'note_file_path': return '/Users/you/Notes/' + a.path;
-        case 'reveal_note': case 'open_note_file': return null;
+        case 'reveal_note': case 'open_note_file': case 'new_sticky': case 'close_note': case 'drag_note': return null;
         case 'resolve_image': return /missing/.test(a.target) ? null : 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120" fill="#7aa6c2"/><text x="20" y="66" font-size="20" fill="white">' + a.target.replace(/[<&>]/g, '') + '</text></svg>');
         case 'save_image': { testState.images = (testState.images || []).concat(a.name); return 'attachments/' + encodeURIComponent(a.name).replace(/%2F/g, '/'); }
+        case 'copy_rich': testState.rich = { html: a.html, text: a.text }; return null;
+        case 'image_data': return /missing/.test(a.target) ? null : 'data:image/png;base64,iVBORw0KGgo=';
+        case 'sticky_paths': return testState.stickies || [];
+        case 'stack_state': return testState.stack || null;
+        case 'stack_front': { const s = testState.stack; s.behind = s.behind.filter(p => p !== a.path).concat(s.front); s.front = a.path; return null; }
+        case 'unstack': { const s = testState.stack; s.behind = s.behind.filter(p => p !== a.path); return null; }
         case 'list_topics': return topicList();
         case 'agent_prompt': return 'Organize my notes in /Users/you/Notes for TinyNotes. … Don\'t move or rename files.';
         case 'set_organize': saved.organize = a.mode; return { chosen: true, missing: false, root: '/Users/you/Notes', short: 'you › Notes', noteCount: 4, organize: a.mode, isVault: true };

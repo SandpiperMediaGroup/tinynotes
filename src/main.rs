@@ -2,15 +2,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod arrange;
+mod clipboard;
 mod frontmatter;
 mod images;
 mod launch;
+mod layers;
 mod library;
 mod links;
 mod mcp;
 mod menu;
 mod notify;
 mod search;
+mod stacks;
+mod stickies;
 mod updates;
 
 fn main() {

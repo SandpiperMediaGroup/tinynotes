@@ -195,15 +195,27 @@ function renderSidebar() {
       if (e.target.closest('.chevron')) { toggleTopic(name); return; }
       if (e.target.closest('.more')) { openTopicMenu(name, e.target.closest('.more')); return; }
       if (e.target.closest('.topic-icon')) { openTopicIconMenu(name, e.target.closest('.topic-icon')); return; }
-      setView({ kind: 'topic', topic: name });
+      openTopic(row);
     };
     row.onkeydown = e => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setView({ kind: 'topic', topic: name }); }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTopic(row); }
       if (e.key === 'ArrowRight' && row.classList.contains('has-children') && row.dataset.open !== 'true') toggleTopic(name);
       if (e.key === 'ArrowLeft' && row.dataset.open === 'true') toggleTopic(name);
     };
     row.oncontextmenu = e => { e.preventDefault(); openTopicMenu(name, row); };
   }
+}
+
+// Clicking a topic with subtopics opens it and shows its subtopics; clicking it again while it's
+// open folds them away (the topic stays open).
+function openTopic(row) {
+  const name = row.dataset.topic, key = name.toLowerCase();
+  const current = state.view.kind === 'topic' && state.view.topic.toLowerCase() === key;
+  if (row.classList.contains('has-children')) {
+    if (current) { toggleTopic(name); return; }
+    if (!state.openTopics.has(key)) { state.openTopics.add(key); store.set('openTopics', [...state.openTopics]); state.toggled = key; }
+  }
+  setView({ kind: 'topic', topic: name });
 }
 
 function toggleTopic(name) {
@@ -235,32 +247,58 @@ function groupsFor(notes) {
     const r = L.order === 'title' ? titleCmp(a, b) : a.modified - b.modified;
     return L.orderDesc ? -r : r;
   });
-  // Inside a topic, grouping by topic would repeat the topic you picked, so it shows one list.
-  if (L.group === 'none' || (L.group === 'topic' && state.view.kind === 'topic')) return [{ key: '', label: '', rows: sorted }];
+  if (L.group === 'none') return [{ key: '', label: '', rows: sorted }];
+  // Inside a topic, grouping by topic groups by the notes' other topics. A note filed in a
+  // subtopic sits under that subtopic (Notes/Spec/Draft goes under Spec); otherwise it sits under
+  // each topic it has outside this one. A note with several sits in each of their groups, as in
+  // Notion and Linear. Subtopics come first, then other topics, and notes with nothing else last
+  // under the topic's own name.
+  const inside = state.view.kind === 'topic' ? state.view.topic : null;
+  const canon = path => topicByName(path)?.name || path;
+  const groupTopicsOf = n => {
+    const base = inside.split('/').length;
+    const subs = [...new Set(n.topics.filter(t => under(t, inside) && t.split('/').length > base)
+      .map(t => canon(t.split('/').slice(0, base + 1).join('/'))))];
+    if (subs.length) return { rank: 0, topics: subs };
+    const others = n.topics.filter(t => !under(t, inside) && !under(inside, t));
+    return { rank: 1, topics: [...new Set(rowTopics(others).map(canon))] };
+  };
   const groups = new Map();
   const add = (key, label, n, extra) => { if (!groups.has(key)) groups.set(key, { key, label, rows: [], ...extra }); groups.get(key).rows.push(n); };
   for (const n of sorted) {
     if (L.group === 'updated') { const [k, label] = bucket(n.modified); add(-k, label, n); } // newest first when descending
     else if (L.group === 'agent') n.agent ? add('a' + agentName(n.agent).toLowerCase(), agentName(n.agent), n) : add('', 'You', n);
+    else if (L.group === 'topic' && inside) {
+      const { rank, topics } = groupTopicsOf(n);
+      if (!topics.length) add('', topicByName(inside)?.name.split('/').pop() || topicLabel(inside), n, { topic: topicByName(inside), says: [inside] });
+      for (const t of topics) add(t.toLowerCase(), topicLabel(t), n, { topic: topicByName(t), says: [t, inside], rank });
+    }
     else if (L.group === 'topic') {
       const t = n.topics[0];
       if (!t) add('', 'No topic', n);
-      else add(t.toLowerCase(), t.split('/').join(' › '), n, { topic: topicByName(t) });
+      else add(t.toLowerCase(), t.split('/').join(' › '), n, { topic: topicByName(t), says: [t] });
     }
   }
   const list = [...groups.values()];
   const missing = g => g.key === '';
-  list.sort((a, b) => Number(missing(a)) - Number(missing(b)) ||
+  list.sort((a, b) => Number(missing(a)) - Number(missing(b)) || (a.rank || 0) - (b.rank || 0) ||
     (typeof a.key === 'number' ? a.key - b.key : a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true })) * (L.groupDesc ? -1 : 1));
   return list;
 }
 
-function rowHtml(n, hit) {
+// Rows show each topic by its own name and leave out a parent topic when one of its subtopics is
+// also on the note ("Library" beside "Library/Payments"). The full path is in the hover and on the note.
+const rowTopics = topics => topics.filter(t => !topics.some(o => o.toLowerCase() !== t.toLowerCase() && under(o, t)));
+
+// A row also leaves out whatever its group header already says, as in TinyTasks: the group's topic
+// (and the topics above it), or the agent. A note's other topics still show.
+function rowHtml(n, hit, group) {
   const P = state.properties;
+  const shown = rowTopics(n.topics).filter(t => !group?.says?.some(said => under(said, t)));
   const pre = hit ? `${esc(hit.snippet.pre)}<mark>${esc(hit.snippet.hit)}</mark>${esc(hit.snippet.post)}` : esc(n.preview);
-  const where = P.topics && n.topics.length
-    ? n.topics.map(t => `<span class="row-topic">${topicIcon(topicByName(t))}<span>${esc(t.split('/').join(' › '))}</span></span>`).join('') : '';
-  const agent = P.agent && n.agent ? agentBadge(n.agent) : '';
+  const where = P.topics && shown.length
+    ? shown.map(t => `<span class="row-topic" title="${esc(t.split('/').join(' › '))}">${topicIcon(topicByName(t))}<span>${esc(t.split('/').pop())}</span></span>`).join('') : '';
+  const agent = P.agent && n.agent && !(group && state.layout.group === 'agent') ? agentBadge(n.agent) : '';
   const time = P.updated ? esc(when(n.modified)) : '';
   const meta = (where ? `<span class="where">${where}</span>` : '') + agent + (time ? `<span class="time-sub">${time}</span>` : '');
   return `<div class="row" role="listitem" tabindex="0" data-path="${esc(n.path)}" aria-selected="${n.path === state.selected}">
@@ -285,14 +323,14 @@ function renderList() {
     const notes = viewNotes();
     count = notes.length;
     for (const g of groupsFor(notes)) {
-      const fold = JSON.stringify([state.view.kind, state.layout.group, g.key]);
+      const fold = JSON.stringify([state.view.kind === 'topic' ? 'topic:' + state.view.topic.toLowerCase() : state.view.kind, state.layout.group, g.key]);
       const shut = !!g.label && state.collapsedGroups.has(fold);
       if (g.label) {
         const icon = g.topic ? topicIcon(g.topic)
           : state.layout.group === 'agent' && g.key ? agentBadge(g.rows[0].agent) : '';
-        html += `<button class="group-head" data-fold="${esc(fold)}" aria-expanded="${!shut}" aria-label="${esc(g.label)}, ${g.rows.length} notes">${icon}<span class="group-label">${esc(g.label)}</span><span class="n">${g.rows.length}</span><span class="group-chevron" aria-hidden="true">›</span></button>`;
+        html += `<button class="group-head" data-fold="${esc(fold)}" aria-expanded="${!shut}" aria-label="${esc(g.label)}, ${g.rows.length} notes">${icon}<span class="group-label">${esc(g.label)}</span><span class="n">${g.rows.length}</span><span class="group-chevron" aria-hidden="true">${ICON.chevron}</span></button>`;
       }
-      if (!shut) html += g.rows.map(n => rowHtml(n)).join('');
+      if (!shut) html += g.rows.map(n => rowHtml(n, null, g.label ? g : null)).join('');
     }
     $('empty').textContent = state.view.kind === 'starred' ? 'Star notes to keep them here.'
       : state.view.kind === 'agents' ? 'Notes your agents write will show up here.'
@@ -324,8 +362,15 @@ function renderList() {
 function moveSelection(step, focus) {
   const rows = [...$('list').querySelectorAll('.row')];
   if (!rows.length) return;
-  let i = rows.findIndex(r => r.dataset.path === state.selected);
-  i = i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + step));
+  // A note can sit in more than one group, so start from the focused row and skip its copies.
+  let i = rows.indexOf(document.activeElement?.closest?.('.row'));
+  if (i < 0 || rows[i].dataset.path !== state.selected) i = rows.findIndex(r => r.dataset.path === state.selected);
+  if (i < 0) i = 0;
+  else {
+    let j = i + step;
+    while (j >= 0 && j < rows.length && rows[j].dataset.path === state.selected) j += step;
+    i = j < 0 || j >= rows.length ? i : j;
+  }
   selectNote(rows[i].dataset.path);
   rows[i].scrollIntoView({ block: 'nearest' });
   if (focus) rows[i].focus();
@@ -548,6 +593,7 @@ async function retitle() {
   try {
     const r = await invoke('set_title', { path: note.path, title });
     state.selected = r.path;
+    if (stickyPath && r.path !== note.path) history.replaceState(null, '', '?note=' + encodeURIComponent(r.path));
     const data = await invoke('read_note', { path: r.path });
     const focused = document.activeElement === $('title');
     if (state.note === note) showNote(data);
@@ -590,6 +636,7 @@ async function toggleStar(path, on) {
   if (state.note?.path === path) { editor.flush(); await state.saving; }
   try { await call('set_starred', { path, starred: on }); if (state.note?.path === path) await rereadCurrent(); await refresh(); } catch {}
 }
+$('copy-note').onclick = () => { closeMenus(); copyNote(); };
 $('sticky-open').onclick = () => { closeMenus(); state.note && call('open_sticky', { path: state.note.path }).catch(() => {}); };
 $('add-topic-menu').onclick = () => { closeMenus(); $('add-chip')?.click(); };
 $('props-toggle').onclick = () => { state.showProps = !state.showProps; store.set('showProps', state.showProps); closeMenus(); if (state.note) renderProps(); renderHeader(); };
@@ -676,7 +723,7 @@ $('search-kbd').textContent = mac ? '⌘K' : 'Ctrl K';
 // ---- menus ----
 
 function closeMenus(except) {
-  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'topic-icon-menu', 'row-menu', 'layout-options', 'picker']) {
+  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'topic-icon-menu', 'row-menu', 'stack-menu', 'layout-options', 'picker']) {
     if (id !== except && !$(id).hidden) $(id).hidden = true;
   }
   for (const [button, menu] of [['group', 'group-menu'], ['display', 'display-menu'], ['note-actions', 'note-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
@@ -914,6 +961,7 @@ $('row-menu').onclick = e => {
   if (b.dataset.action === 'trash') trash(path);
   if (b.dataset.action === 'reveal') call('reveal_note', { path }).catch(() => {});
   if (b.dataset.action === 'open-file') call('open_note_file', { path }).catch(() => {});
+  if (b.dataset.action === 'copy-note') copyNote(path);
   if (b.dataset.action === 'copy-path') call('note_file_path', { path }).then(p => navigator.clipboard.writeText(p)).catch(() => {});
 };
 
@@ -1038,6 +1086,7 @@ document.addEventListener('keydown', e => {
   const key = e.key.toLowerCase();
   if (document.body.classList.contains('no-folder') && mod && (key === 'k' || key === 'n')) { e.preventDefault(); return; }
   if (mod && key === 'k' && !($('editor').contains(document.activeElement) && !getSelection().isCollapsed)) { e.preventDefault(); openSearch(); }
+  else if (mod && key === 'n' && !e.shiftKey && stickyPath) { e.preventDefault(); newSticky(); }
   else if (mod && key === 'n' && !e.shiftKey && !stickyPath) { e.preventDefault(); runMenu('new-note'); }
   else if (mod && key === ',') { e.preventDefault(); runMenu('settings'); }
   else if (mod && key === 'w' && stickyPath) { e.preventDefault(); editor.flush(); state.saving.then(() => invoke('close_note')); }
@@ -1049,16 +1098,284 @@ document.addEventListener('keydown', e => {
 
 if (stickyPath) {
   $('note-handle').hidden = false;
-  $('note-handle').addEventListener('mousedown', e => { if (!e.target.closest('button')) invoke('drag_note'); });
+  $('note-handle').addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    // A press and drag moves it, and letting go over another sticky note stacks them.
+    dragWindow(e);
+  });
+  // A double-click collapses the note to its title strip.
+  $('note-handle').addEventListener('dblclick', e => { if (!e.target.closest('button')) toggleCollapsed(); });
   $('close-note').onclick = () => { editor.flush(); state.saving.then(() => invoke('close_note')); };
+  $('new-sticky').onclick = newSticky;
+  $('copy-sticky').onclick = () => copyNote();
+  // Double-click the bottom-right corner: back to the default sticky note size.
+  $('size-reset').hidden = false;
+  $('size-reset').addEventListener('dblclick', () => {
+    const extra = state.stack.length * TAB;
+    invoke('collapse_note', { collapsed: false, height: 360 + extra, min: 180 + extra, width: 340 }).catch(() => {});
+  });
+  // Right-click a strip (the front note's or one behind) to unstack that note, copy the stack, or
+  // unstack all of it.
+  for (const el of [$('note-handle'), $('stack-tabs')]) el.addEventListener('contextmenu', e => {
+    if (!state.stack.length) return;
+    e.preventDefault();
+    closeMenus();
+    $('stack-menu').dataset.path = e.target.closest('.stack-tab')?.dataset.path || state.note?.path || '';
+    $('stack-menu').hidden = false;
+    placeFloating($('stack-menu'), e.clientX, e.clientY);
+  });
+  $('stack-menu').onclick = e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    $('stack-menu').hidden = true;
+    if (b.dataset.action === 'unstack') unstackNote($('stack-menu').dataset.path);
+    if (b.dataset.action === 'copy-stack') copyStack();
+    if (b.dataset.action === 'unstack-all') unstackAll();
+  };
+  listen('stack-hover', e => document.body.classList.toggle('stack-target', !!e.payload && e.payload === myLabel));
+  listen('stack-changed', e => { if (e.payload === myLabel) loadStack(true); });
 }
+
+/** Moves the sticky window with the pointer (our own drag, so dropping on another note can stack). */
+function dragWindow(e) {
+  const el = e.currentTarget, x0 = e.screenX, y0 = e.screenY;
+  el.setPointerCapture(e.pointerId);
+  let frame = 0, last = null, started = invoke('drag_start').catch(() => {});
+  const move = ev => {
+    last = { dx: ev.screenX - x0, dy: ev.screenY - y0 };
+    if (frame) return;
+    frame = requestAnimationFrame(() => { frame = 0; const d = last; started.then(() => invoke('drag_to', d)).catch(() => {}); });
+  };
+  const up = () => {
+    el.removeEventListener('pointermove', move);
+    el.removeEventListener('pointerup', up);
+    el.removeEventListener('pointercancel', up);
+    cancelAnimationFrame(frame);
+    const d = last;
+    started.then(() => d && invoke('drag_to', d)).then(() => invoke('drag_end')).catch(() => {});
+  };
+  el.addEventListener('pointermove', move);
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+}
+
+// ---- stacks ----
+// Several notes in one sticky window. The notes behind the front one show as title strips above
+// it, furthest first. Click a strip to bring that note forward; drag it out of the window to
+// take it out of the stack.
+const TAB = 30;
+state.stack = [];
+const titleOf = path => state.notes.find(n => n.path === path)?.title || path.split('/').pop().replace(/\.md$/, '');
+
+async function loadStack(changed) {
+  if (!stickyPath) return;
+  let s = null;
+  try { s = await invoke('stack_state'); } catch {}
+  const before = state.stack.length;
+  state.stack = s?.behind || [];
+  if (changed && s?.front && s.front !== state.note?.path) { await selectNote(s.front); }
+  renderStack();
+  // A restored stack's window already has room for its strips; it only needs its minimum size.
+  if (!changed) { if (state.stack.length && !startCollapsed) fitStack(state.stack.length); }
+  else if (state.stack.length !== before) fitStack(before);
+}
+
+function renderStack() {
+  const box = $('stack-tabs');
+  box.replaceChildren(...state.stack.map((path, i) => {
+    const b = document.createElement('button');
+    b.className = 'stack-tab';
+    b.dataset.path = path;
+    b.textContent = titleOf(path);
+    b.title = 'Click to bring to front. Right-click to unstack.';
+    b.style.zIndex = String(i + 1);
+    b.addEventListener('pointerdown', tabDown);
+    b.addEventListener('mouseenter', () => previewSoon(path));
+    b.addEventListener('mouseleave', endPreview);
+    return b;
+  }));
+  box.hidden = !state.stack.length;
+  document.body.classList.toggle('stacked', !!state.stack.length);
+  document.body.style.setProperty('--stack-h', state.stack.length * TAB + 'px');
+}
+
+/** The window grows or shrinks by one strip per note added to or taken from the stack. */
+function fitStack(before) {
+  const delta = (state.stack.length - before) * TAB, extra = state.stack.length * TAB;
+  if (document.body.classList.contains('collapsed')) {
+    openHeight = (openHeight || 360) + delta;
+    invoke('collapse_note', { collapsed: true, height: STRIP + extra, openHeight }).catch(() => {});
+  } else {
+    invoke('collapse_note', { collapsed: false, height: window.innerHeight + delta, min: 180 + extra }).catch(() => {});
+  }
+}
+
+/** A strip: a click brings that note forward; a drag moves the whole stack, like the front strip. */
+function tabDown(e) {
+  if (e.button !== 0) return;
+  const tab = e.currentTarget, path = tab.dataset.path, x0 = e.screenX, y0 = e.screenY;
+  let moved = false;
+  const move = ev => { if (!moved && Math.hypot(ev.screenX - x0, ev.screenY - y0) > 4) { moved = true; endPreview(); } };
+  tab.addEventListener('pointermove', move);
+  tab.addEventListener('pointerup', () => { tab.removeEventListener('pointermove', move); if (!moved) bringForward(path); }, { once: true });
+  dragWindow(e);
+}
+
+async function bringForward(path) {
+  endPreview();
+  editor.flush();
+  await state.saving;
+  try { await invoke('stack_front', { path }); } catch { return; }
+  await loadStack(true);
+  replay($('note'), 'stack-swap');
+}
+
+// Resting on a title for a moment shows that note's text in place of the front note's.
+let previewTimer = 0, previewFor = '';
+function previewSoon(path) {
+  clearTimeout(previewTimer);
+  if (document.body.classList.contains('collapsed')) return;
+  previewTimer = setTimeout(() => showPreview(path), 1000);
+}
+async function showPreview(path) {
+  previewFor = path;
+  let data;
+  try { data = await invoke('read_note', { path }); } catch { return; }
+  if (previewFor !== path) return;
+  const p = $('stack-preview');
+  p.querySelector('h2').textContent = data.title;
+  p.querySelector('.preview-body').innerHTML = TinyClipboard.htmlNow(TinyClipboard.stripTitle(splitRaw(data.raw).body, data.title));
+  p.hidden = false;
+  requestAnimationFrame(() => p.classList.add('show'));
+}
+function endPreview() {
+  clearTimeout(previewTimer);
+  previewFor = '';
+  const p = $('stack-preview');
+  p.classList.remove('show');
+  setTimeout(() => { if (!previewFor) p.hidden = true; }, 180);
+}
+
+async function unstackNote(path, x, y) {
+  try { await invoke('unstack', { path, title: titleOf(path), x: x ?? null, y: y ?? null }); } catch {}
+  await loadStack(true);
+}
+
+async function unstackAll() {
+  for (const path of [...state.stack]) {
+    try { await invoke('unstack', { path, title: titleOf(path), x: null, y: null }); } catch {}
+  }
+  await loadStack(true);
+}
+
+/** Every note in the stack, as it shows top to bottom, each under its title. */
+async function copyStack() {
+  try {
+    const notes = [];
+    for (const p of [...state.stack, state.note?.path].filter(Boolean)) notes.push(await noteForCopy(p));
+    await invoke('copy_rich', { html: notes.map(n => n.html).join(''), text: notes.map(n => n.text).join('\n') });
+    copied('Stack copied.');
+  } catch (err) { notice(`Couldn’t copy the stack: ${err}`); }
+}
+// A sticky note that was rolled up when the app quit comes back rolled up.
+const startCollapsed = new URLSearchParams(location.search).has('collapsed');
+
+/** The + on a sticky note: a new note in the same topics, as a sticky note beside this one. */
+async function newSticky() {
+  editor.flush();
+  await state.saving;
+  try { await call('new_sticky', { topics: state.note?.ownTopics || [] }); } catch {}
+}
+
+// Collapsing keeps only the strip at the top, with the note's title in it, like a rolled-up
+// window; opening it again brings back the height it had.
+const STRIP = 28;
+let openHeight = 0;
+function toggleCollapsed(force) {
+  const collapse = force ?? !document.body.classList.contains('collapsed');
+  if (collapse === document.body.classList.contains('collapsed')) return;
+  if (collapse) { editor.flush(); openHeight = window.innerHeight; }
+  $('handle-title').textContent = state.note?.title || '';
+  document.body.classList.toggle('collapsed', collapse);
+  const extra = state.stack.length * TAB;
+  invoke('collapse_note', collapse ? { collapsed: true, height: STRIP + extra, openHeight }
+    : { collapsed: false, height: openHeight || 360 + extra, min: 180 + extra }).catch(() => {});
+}
+
+// ---- copy as rich text ----
+// Copy Note puts the whole note (title and text) on the clipboard as formatted text for OneNote,
+// Word or mail, with the Markdown beside it for plain-text places. Copy All Sticky Notes does the
+// same for every open sticky note, one after another.
+
+async function noteForCopy(path) {
+  if (path === state.note?.path) { editor.flush(); await state.saving; }
+  const data = await invoke('read_note', { path });
+  const { body } = splitRaw(data.raw);
+  const image = ref => invoke('image_data', { note: path, target: ref });
+  return { html: await TinyClipboard.noteHtml(data.title, body, { image }), text: TinyClipboard.noteText(data.title, body) };
+}
+
+async function copyNote(path = state.note?.path) {
+  if (!path) return;
+  try {
+    const { html, text } = await noteForCopy(path);
+    await invoke('copy_rich', { html, text });
+    copied('Note copied. Paste it into OneNote, Word or an email.');
+  } catch (err) { notice(`Couldn’t copy the note: ${err}`); }
+}
+
+async function copyAllStickies() {
+  try {
+    const paths = await invoke('sticky_paths');
+    if (!paths.length) { notice('No sticky notes are open.'); return; }
+    const notes = [];
+    for (const p of paths) { try { notes.push(await noteForCopy(p)); } catch {} }
+    await invoke('copy_rich', { html: notes.map(n => n.html).join(''), text: notes.map(n => n.text).join('\n') });
+    notice(notes.length === 1 ? '1 sticky note copied.' : `${notes.length} sticky notes copied, each under its title.`);
+  } catch (err) { notice(`Couldn’t copy the sticky notes: ${err}`); }
+}
+
+function copied(text) {
+  if (!stickyPath) { notice(text); return; }
+  const b = $('copy-sticky');
+  b.classList.add('done');
+  clearTimeout(copied.timer);
+  copied.timer = setTimeout(() => b.classList.remove('done'), 1200);
+}
+
+// A selection with images from the notes folder: copy again once the images are read.
+$('editor').addEventListener('tiny-rich-copy', async e => {
+  const md = e.detail, path = state.note?.path;
+  if (!path) return;
+  try {
+    const html = await TinyClipboard.html(md, { image: ref => invoke('image_data', { note: path, target: ref }) });
+    await invoke('copy_rich', { html, text: md });
+  } catch {}
+});
+
+// Copy Note from the menu acts on the window in front.
+const myLabel = window.__TAURI__.webviewWindow?.getCurrentWebviewWindow?.().label || (stickyPath ? '' : 'main');
+let lastCopyNote = 0;
+function copyNoteOnce() {
+  if (Date.now() - lastCopyNote < 250) return;
+  lastCopyNote = Date.now();
+  copyNote();
+}
+listen('copy-note', e => { if (String(e.payload) === myLabel) copyNoteOnce(); });
+document.addEventListener('keydown', e => {
+  if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c') { e.preventDefault(); copyNoteOnce(); }
+});
 
 // ---- start ----
 
 (async () => {
   await refresh();
   if (stickyPath) {
-    await selectNote(stickyPath);
+    await selectNote(stickyPath, { fresh: new URLSearchParams(location.search).has('fresh') });
+    await loadStack(false);
+    if (startCollapsed) toggleCollapsed(true);
+    // Reloading shows the note as it is now, not as a new note.
+    history.replaceState(null, '', '?note=' + encodeURIComponent(stickyPath));
     return;
   }
   showOnboarding(false);
@@ -1297,6 +1614,7 @@ function runMenu(id) {
     case 'new-note': if (ready) newNote(); break;
     case 'new-topic': if (ready) { if (document.body.classList.contains('no-sidebar')) { state.drawer = true; applyPanes(); } inlineTopicInput({}); } break;
     case 'sticky': $('sticky-open').click(); break;
+    case 'stickies-copy': if (!stickyPath) copyAllStickies(); break;
     case 'find': if (ready) openSearch(); break;
     case 'insert-table': if (state.note && !state.rawMode) editor.cmd('table'); break;
     case 'toggle-sidebar': toggleSidebar(); break;

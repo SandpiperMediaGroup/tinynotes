@@ -736,9 +736,10 @@
   function build(state) {
     const doc = state.doc;
     const text = doc.toString();
-    const caretLines = new Set();
+    const caretLines = new Set(), headLines = new Set();
     if (state.field(focused, false)) for (const r of state.selection.ranges) {
       for (let l = doc.lineAt(r.from).number; l <= doc.lineAt(r.to).number; l++) caretLines.add(l);
+      if (r.empty) headLines.add(doc.lineAt(r.head).number);
     }
     // Lines whose syntax shows. Tables, callouts and code fences still open as source under the caret
     // in rich text, because there is no other way to edit them.
@@ -889,7 +890,8 @@
       }
       // Blank lines between blocks are small gaps, like paragraph spacing. They stay that size with the
       // caret on them, so clicking one doesn't push the text below down; typing there makes a full line.
-      if (!s.trim() && !inCode(ln.from)) add(ln.from, ln.from, line(caretLines.has(l) ? 'cm-gap cm-gap-caret' : 'cm-gap'));
+      // The browser's caret would shrink to the gap, so a gap with the caret draws a full-size one.
+      if (!s.trim() && !inCode(ln.from)) add(ln.from, ln.from, line(!caretLines.has(l) ? 'cm-gap' : headLines.has(l) ? 'cm-gap cm-gap-caret cm-gap-head' : 'cm-gap cm-gap-caret'));
     }
 
     decos.sort((a, b) => a.from - b.from || a.value.startSide - b.value.startSide);
@@ -940,6 +942,23 @@
       return { from: l.from + indent, to: l.from + indent + existing, insert: on ? '' : prefix };
     });
     view.dispatch({ changes, userEvent: 'input.format' });
+    return true;
+  }
+
+  function richCopy(e, view, cut) {
+    const C = window.TinyClipboard;
+    const ranges = view.state.selection.ranges.filter(r => !r.empty);
+    if (!C || !e.clipboardData || !ranges.length) return false;
+    const md = ranges.map(r => view.state.sliceDoc(r.from, r.to)).join(view.state.lineBreak);
+    let html = '';
+    try { html = C.htmlNow(md); } catch { return false; }
+    e.preventDefault();
+    e.clipboardData.clearData();
+    e.clipboardData.setData('text/plain', md);
+    e.clipboardData.setData('text/html', html);
+    if (cut && !view.state.readOnly) view.dispatch({ changes: ranges, scrollIntoView: true, userEvent: 'delete.cut' });
+    // Images from the notes folder go along once they're read (the app copies again with them).
+    if (C.hasLocalImages(md)) view.dom.dispatchEvent(new CustomEvent('tiny-rich-copy', { bubbles: true, detail: md }));
     return true;
   }
 
@@ -1020,6 +1039,11 @@
           }),
           // Rows copied from a spreadsheet paste as a table.
           EditorView.domEventHandlers({
+            // Copy puts formatted text (HTML) beside the Markdown, so the selection pastes into
+            // OneNote, Word or mail with its formatting. An empty selection is left to the
+            // editor, which copies the whole line.
+            copy: (e, view) => richCopy(e, view, false),
+            cut: (e, view) => richCopy(e, view, true),
             paste(e, view) {
               const text = e.clipboardData?.getData('text/plain') || '';
               if (!/\t/.test(text)) return false;
