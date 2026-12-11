@@ -17,6 +17,21 @@ Publish only the platforms actually built and verified. When a release omits a p
 link to its last available build in the notes and keep README download links accurate.
 Do not rename or reupload an older platform binary as a new version.
 
+## Cutting a release
+
+1. Merge everything for the release into `main`, with the same version in `Cargo.toml`,
+   `Cargo.lock` and `tauri.conf.json`, and release notes in `docs/releases/vVERSION.md`.
+2. Build the Mac downloads on a Mac from a clean checkout of that `main` commit with
+   `scripts/release-macos.sh` (below). It refuses a dirty checkout and records the commit.
+3. Build the Windows downloads from the same commit, with the workflow or on a Windows PC (below).
+4. Tag that commit and push the tag:
+   `git tag -a vVERSION -m "TinyNotes VERSION" COMMIT && git push origin vVERSION`.
+5. Make a draft GitHub Release from the tag, paste the release notes, attach the downloads and the
+   combined `SHA256SUMS.txt`, check GitHub's digests, then publish.
+
+The repository must be public before the first release: the in-app update check and the download
+links read the latest release without signing in.
+
 ## Windows releases
 
 The **Windows release artifacts** GitHub Actions workflow accepts an exact `source_ref`
@@ -25,6 +40,7 @@ then retains them as an Actions artifact with checksums and the resolved source 
 It does not publish a release. Download the artifact, verify its source and digests, and
 combine its Windows checksum entries with the final Mac entries before publishing both platforms.
 
+When Actions can't run, build on a Windows PC instead.
 Use a clean checkout on Windows with the Rust MSVC toolchain and Tauri prerequisites installed.
 Run the checks described in the README. Build the committed version with the pinned Tauri CLI:
 
@@ -46,6 +62,16 @@ before publishing the draft release. State whether binaries are signed and ident
 desktop testing limitations. Never run the installer against the development installation as a test.
 
 ## Mac releases from a development Mac
+
+`scripts/release-macos.sh` runs every step in this section, checks each result, and stops on the
+first problem. Run it again after an interruption: it keeps waiting on the saved submission IDs.
+
+```sh
+SIGNING_IDENTITY="Developer ID Application: Name (TEAMID)" NOTARY_PROFILE=profile-name \
+  scripts/release-macos.sh
+```
+
+The steps it follows:
 
 Use a clean, committed checkout with matching versions in `Cargo.toml`, `Cargo.lock`, and
 `tauri.conf.json`. Install Xcode, Rust, Tauri CLI 2, and both `aarch64-apple-darwin` and
