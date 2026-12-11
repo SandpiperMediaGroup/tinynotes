@@ -20,7 +20,7 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
   try {
     const context = await browser.newContext({ viewport: { width: 1200, height: 760 }, deviceScaleFactor: 2 });
     const page = await context.newPage();
-    page.on('pageerror', e => errors.push(String(e)));
+    page.on('pageerror', e => errors.push(String(e.stack)));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     await page.addInitScript(installMock);
     await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + '?engine=codemirror');
@@ -248,6 +248,46 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     await page.waitForFunction(() => document.activeElement?.id === 'title');
     await page.locator('#note-pane').click({ position: { x: 600, y: 500 } });
     assert.ok(await page.evaluate(() => document.activeElement?.closest('.cm-content') != null), 'empty note: editor focused');
+
+    // "/" on an empty line opens the insert menu; typing filters it and Enter inserts the block.
+    const menu = page.locator('.cm-insert-menu');
+    await page.keyboard.type('/');
+    await menu.waitFor();
+    assert.equal(await menu.locator('button').count(), 8);
+    assert.equal(await menu.locator('button[aria-selected="true"]').textContent(), 'Table');
+    await page.keyboard.type('che');
+    assert.deepEqual(await menu.locator('button').allTextContents(), ['Checklist']);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    assert.ok((await page.locator('#editor .cm-content').textContent()).includes('/che'), 'Escape keeps the typed text');
+    await page.keyboard.press('Shift+Home'); await page.keyboard.press('Backspace');
+    // A slash inside a word (a path or a date) types normally.
+    await page.keyboard.type('and/or');
+    assert.equal(await menu.count(), 0);
+    await page.keyboard.press('Shift+Home'); await page.keyboard.press('Backspace');
+    await page.keyboard.type('/tab');
+    await menu.waitFor();
+    await page.screenshot({ path: path.join(out, '06d-insert-menu.png') });
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-table th'));
+    assert.equal(await page.locator('#editor .cm-table th').count(), 3);
+    assert.equal(await page.locator('#editor .cm-table tr').count(), 3);
+    assert.ok(!(await page.locator('#editor .cm-content').textContent()).includes('/tab'), 'the slash and query are gone');
+    await page.keyboard.type('Name');
+    await page.keyboard.press('Tab'); await page.keyboard.type('Role');
+    await page.screenshot({ path: path.join(out, '06e-new-table.png') });
+    // Clicking an item works too, and the other blocks insert their Markdown.
+    await page.locator('#editor .cm-table td').last().click();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('/');
+    await menu.locator('button', { hasText: 'Divider' }).click();
+    await page.waitForSelector('#editor .cm-hr');
+    await page.keyboard.type('/num');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('First');
+    await page.waitForFunction(() => [...document.querySelectorAll('#editor .cm-line')].some(l => /First/.test(l.textContent)));
 
     assert.deepEqual(errors, []);
     console.log('cm smoke: ok, screenshots in', out);

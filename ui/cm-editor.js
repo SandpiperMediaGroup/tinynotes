@@ -611,7 +611,7 @@
     const sel = view.state.selection.main;
     if (!sel.empty) return false;
     const doc = view.state.doc, ln = doc.lineAt(sel.head);
-    if (sel.head !== ln.to || !/^\s*\|.*\|\s*$/.test(ln.text)) return false;
+    if (sel.head !== ln.to || !/^\s*\|.*\|/.test(ln.text)) return false;
     const cells = cellsOf(ln.text);
     if (cells.length < 2) return false;
     if (ln.number > 1 && /^\s*\|/.test(doc.line(ln.number - 1).text)) return false;
@@ -639,6 +639,52 @@
     else if (where !== 'all') r.collapse(false);
     const sel = getSelection();
     sel.removeAllRanges(); sel.addRange(r);
+  }
+
+  // ---- the insert menu: "/" at the start of a line, or after a space ----
+  // Typing after the slash filters it; Enter or a click swaps "/query" for the block.
+
+  const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+  const INSERTS = [
+    ['table', 'Table', 'grid rows columns spreadsheet', svg('M4 5h16v14H4zM4 10h16M4 15h16M10 5v14')],
+    ['heading', 'Heading', 'title h2 header', '<span class="glyph">H</span>'],
+    ['bullets', 'Bulleted list', 'list unordered ul', svg('M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01')],
+    ['numbers', 'Numbered list', 'list ordered ol 1.', svg('M10 6h10M10 12h10M10 18h10M4 4.5h1.5V9M4 14.5h2.5L4 18h2.5')],
+    ['checklist', 'Checklist', 'todo task checkbox', '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>'],
+    ['quote', 'Quote', 'blockquote', svg('M6 17h3l2-4V7H5v6h3zM14 17h3l2-4V7h-6v6h3z')],
+    ['codeblock', 'Code block', 'fence pre snippet', svg('m8 8-4 4 4 4M16 8l4 4-4 4')],
+    ['divider', 'Divider', 'rule line hr separator', svg('M4 12h16')],
+  ];
+  const insertMatches = q => {
+    q = q.toLowerCase();
+    const hits = INSERTS.filter(it => `${it[1]} ${it[2]}`.toLowerCase().split(/\s+/).some(w => w.startsWith(q)) || it[1].toLowerCase().includes(q));
+    return hits.sort((a, b) => +!a[1].toLowerCase().startsWith(q) - +!b[1].toLowerCase().startsWith(q));
+  };
+  /** Whether "/" typed at pos should open the insert menu: line start or after a space, outside code. */
+  function slashOpens(state, pos) {
+    const before = pos > state.doc.lineAt(pos).from ? state.doc.sliceString(pos - 1, pos) : '';
+    if (before && !/\s/.test(before)) return false;
+    for (let n = syntaxTree(state).resolveInner(pos, -1); n; n = n.parent) {
+      if (/^(FencedCode|CodeBlock|InlineCode|CodeText|HTMLBlock|Table)$/.test(n.name)) return false;
+    }
+    return true;
+  }
+  /** A fenced code block on its own lines, with the caret inside. */
+  function insertCodeBlock(view) {
+    const ln = view.state.doc.lineAt(view.state.selection.main.head);
+    const blank = !ln.text.trim();
+    const lead = blank ? '' : '\n\n';
+    const insert = lead + '```\n\n```';
+    view.dispatch({ changes: { from: blank ? ln.from : ln.to, to: ln.to, insert }, selection: { anchor: (blank ? ln.from : ln.to) + lead.length + 4 }, userEvent: 'input', scrollIntoView: true });
+  }
+  /** A divider line. A blank line goes before it, so the text above doesn't become a heading. */
+  function insertDivider(view) {
+    const doc = view.state.doc, ln = doc.lineAt(view.state.selection.main.head);
+    const blank = !ln.text.trim();
+    const prev = blank && ln.number > 1 ? doc.line(ln.number - 1).text.trim() : '';
+    const insert = (blank ? (prev ? '\n' : '') : '\n\n') + '---\n\n';
+    const from = blank ? ln.from : ln.to;
+    view.dispatch({ changes: { from, to: ln.to, insert }, selection: { anchor: from + insert.length }, userEvent: 'input', scrollIntoView: true });
   }
 
   /** An inline image embed, shown in place of its Markdown. */
@@ -730,7 +776,8 @@
     tree.iterate({
       enter: node => {
         const { name, from, to } = node;
-        if (inCovered(from)) return false;
+        // The document itself starts where a table at the very top does; only skip what's inside.
+        if (name !== 'Document' && inCovered(from)) return false;
         const on = isActive(from, to);
         switch (name) {
           case 'ATXHeading1': case 'ATXHeading2': case 'ATXHeading3': case 'ATXHeading4': case 'ATXHeading5': case 'ATXHeading6':
@@ -932,19 +979,25 @@
         { key: 'Mod-Shift-x', run: v => toggleWrap(v, '~~') },
         { key: 'Mod-u', run: () => true }, // Markdown has no underline
         { key: 'Mod-k', run: v => { if (v.state.selection.main.empty) return false; self.cmd('link'); return true; } },
-        { key: 'Enter', run: v => startTable(v) },
+        { key: 'ArrowDown', run: () => self.slashMove(1) },
+        { key: 'ArrowUp', run: () => self.slashMove(-1) },
+        { key: 'Tab', run: () => self.slashPick() },
+        { key: 'Escape', run: () => { if (!self.slash) return false; self.closeSlash(); return true; } },
+        { key: 'Enter', run: v => self.slashPick() || startTable(v) },
       ];
       this.view = new EditorView({
         parent: root,
         state: this.makeState(''),
         dispatch: (tr, view) => {
           view.update([tr]);
+          this.trackSlash(tr);
           if (tr.docChanged && !this.loading) this.changed();
           if (tr.selection || tr.docChanged) this.onSelection();
         },
       });
       this.view.dom.addEventListener('mousedown', e => this.onMouseDown(e), true);
-      this.view.contentDOM.addEventListener('blur', () => { this.flush(); setTimeout(() => this.onSelection(), 0); });
+      this.view.contentDOM.addEventListener('blur', () => { this.flush(); this.closeSlash(); setTimeout(() => this.onSelection(), 0); });
+      this.view.scrollDOM.addEventListener('scroll', () => this.slash && this.placeSlash());
       this.view.contentDOM.addEventListener('keydown', e => {
         // ⌘K with nothing selected stays the app's search shortcut.
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && this.view.state.selection.main.empty) return;
@@ -977,6 +1030,11 @@
             view.dispatch({ changes: { from: ln.from, to: from, insert: m[1] + '- [ ] ' }, selection: { anchor: ln.from + m[1].length + 6 }, userEvent: 'input' });
             return true;
           }),
+          // "/" opens the insert menu once it's typed.
+          EditorView.inputHandler.of((view, from, to, text) => {
+            if (text === '/' && from === to && slashOpens(view.state, from)) this._slashAt = from;
+            return false;
+          }),
           // Rows copied from a spreadsheet paste as a table.
           EditorView.domEventHandlers({
             // Copy puts formatted text (HTML) beside the Markdown, so the selection pastes into
@@ -1008,6 +1066,7 @@
 
     load(body, title) {
       this.flushTimer();
+      this.closeSlash();
       this.prefix = '';
       const parts = M.split(body);
       const first = parts.blocks[0];
@@ -1086,6 +1145,97 @@
         this.view.focus();
         this.view.dispatch({ selection: { anchor: +block.dataset.from } });
       }
+    }
+
+    // ---- the insert menu ----
+
+    trackSlash(tr) {
+      const s = this.slash, state = this.view.state;
+      if (s && tr.docChanged) s.from = tr.changes.mapPos(s.from, 1);
+      if (this._slashAt != null) {
+        const at = this._slashAt;
+        this._slashAt = null;
+        if (state.doc.sliceString(at, at + 1) === '/') { this.closeSlash(); this.slash = { from: at, index: 0, items: [] }; }
+      }
+      if (!this.slash) return;
+      const { from } = this.slash, r = state.selection.main;
+      const query = r.empty && r.head > from && state.doc.lineAt(r.head).from <= from ? state.doc.sliceString(from + 1, r.head) : null;
+      if (query == null || state.doc.sliceString(from, from + 1) !== '/' || /\s/.test(query) || query.length > 20) return this.closeSlash();
+      const items = insertMatches(query);
+      if (!items.length) return this.closeSlash();
+      const keep = this.slash.items[this.slash.index]?.[0];
+      this.slash.items = items;
+      this.slash.index = Math.max(0, items.findIndex(it => it[0] === keep));
+      if (query !== this.slash.query) this.slash.index = 0;
+      this.slash.query = query;
+      this.drawSlash();
+    }
+
+    drawSlash() {
+      const s = this.slash;
+      if (!s.menu) {
+        s.menu = document.createElement('div');
+        s.menu.className = 'menu floating cm-insert-menu';
+        s.menu.setAttribute('role', 'listbox');
+        s.menu.setAttribute('aria-label', 'Insert');
+        s.menu.addEventListener('mousedown', e => e.preventDefault());
+        document.body.appendChild(s.menu);
+      }
+      s.menu.replaceChildren(...s.items.map((it, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.insert = it[0];
+        b.setAttribute('role', 'option');
+        b.setAttribute('aria-selected', String(i === s.index));
+        b.innerHTML = `${it[3]}<span></span>`;
+        b.lastChild.textContent = it[1];
+        b.addEventListener('mousemove', () => { if (s.index !== i) { s.index = i; this.drawSlash(); } });
+        b.addEventListener('click', () => { s.index = i; this.slashPick(); });
+        return b;
+      }));
+      this.placeSlash();
+    }
+
+    placeSlash() {
+      requestAnimationFrame(() => {
+        const s = this.slash;
+        if (!s?.menu) return;
+        const at = this.view.coordsAtPos(s.from);
+        if (!at) return this.closeSlash();
+        const w = s.menu.offsetWidth, h = s.menu.offsetHeight;
+        s.menu.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, at.left - 8))}px`;
+        s.menu.style.top = `${at.bottom + 6 + h > innerHeight - 8 ? Math.max(8, at.top - h - 6) : at.bottom + 6}px`;
+      });
+    }
+
+    slashMove(step) {
+      const s = this.slash;
+      if (!s) return false;
+      s.index = (s.index + step + s.items.length) % s.items.length;
+      this.drawSlash();
+      s.menu.children[s.index]?.scrollIntoView({ block: 'nearest' });
+      return true;
+    }
+
+    /** Replaces "/query" with the chosen block. */
+    slashPick() {
+      const s = this.slash;
+      if (!s) return false;
+      const name = s.items[s.index]?.[0], v = this.view;
+      this.closeSlash();
+      if (!name) return true;
+      const head = v.state.selection.main.head;
+      v.dispatch({ changes: { from: s.from, to: head }, selection: { anchor: s.from }, userEvent: 'delete' });
+      if (name === 'codeblock') insertCodeBlock(v);
+      else if (name === 'divider') insertDivider(v);
+      else if (name === 'numbers') toggleLine(v, /^\s*\d+[.)]\s/, '1. ');
+      else this.cmd(name);
+      return true;
+    }
+
+    closeSlash() {
+      this.slash?.menu?.remove();
+      this.slash = null;
     }
 
     // ---- formatting (the same toolbar and commands as the classic engine) ----
@@ -1205,6 +1355,9 @@
         return;
       }
       requestAnimationFrame(() => {
+        // Read the selection again: the text may have changed since (a quick delete).
+        const r = this.view.state.selection.main;
+        if (r.empty) { if (!bar.contains(document.activeElement)) bar.hidden = true; return; }
         const a = this.view.coordsAtPos(r.from), b = this.view.coordsAtPos(r.to);
         if (!a || !b) return;
         bar.hidden = false;
