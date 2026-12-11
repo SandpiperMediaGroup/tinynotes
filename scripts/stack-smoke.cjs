@@ -33,7 +33,9 @@ const BOOKS = 'Reading/Books.md';
     const fit = await page.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').pop()?.a);
     assert.deepEqual(fit, { collapsed: false, height: 420, min: 240 }, 'a restored stack keeps its size and gets a taller minimum');
     const [tabBox, handleBox] = [await page.locator('.stack-tab').last().boundingBox(), await page.locator('#note-handle').boundingBox()];
-    assert.ok(tabBox.y + tabBox.height <= handleBox.y + 9, 'strips sit above the note, running under its rounded corners');
+    assert.ok(tabBox.y + tabBox.height <= handleBox.y + 9, 'strips sit above the note');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.stack-tab')).borderTopLeftRadius), '0px', 'strips are square');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#note-handle')).borderTopLeftRadius), '0px', 'the front strip is square');
     await page.mouse.move(170, 400);
     await page.screenshot({ path: path.join(out, '01-stack.png') });
 

@@ -120,4 +120,4 @@ Bringing the main window forward (clicking it, the Dock icon, Cmd+Tab or Show Ti
 the main window forward. Sticky notes stay where they were among other apps' windows. Clicking a
 sticky note brings only that note forward. On macOS this needs `src/layers.rs`, because activating
 an app raises all of its windows; Windows and Linux already raise only the clicked window.
-On macOS, sticky note windows get rounded corners (10 pt), since frameless windows are square there.
+Sticky notes have square corners everywhere, stacks and their strips included.

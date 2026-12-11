@@ -6,7 +6,6 @@
 //! sticky note. If the main window is the one that came forward, each sticky note goes back under
 //! that window. Clicking a sticky note brings only that note's window forward, as before.
 //! Windows and Linux already raise only the window that was clicked, so this is macOS only.
-//! It also rounds the corners of sticky note windows on macOS.
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -37,8 +36,6 @@ mod mac {
     const ON_SCREEN_ONLY: u32 = 1 << 0;
     const EXCLUDE_DESKTOP: u32 = 1 << 4;
     const NS_WINDOW_BELOW: isize = -1;
-    /// macOS window corner radius, in points.
-    const RADIUS: f64 = 10.0;
 
     fn ns_string(s: &str) -> Retained<AnyObject> {
         let c = CString::new(s).unwrap();
@@ -118,33 +115,6 @@ mod mac {
         std::mem::forget(block);
     }
 
-    /// Gives a sticky note's frameless window rounded corners, like other macOS windows.
-    /// Frameless windows are square on macOS, while Windows 11 already rounds them.
-    pub fn round(window: &tauri::WebviewWindow) {
-        let w = window.clone();
-        // AppKit calls must run on the main thread; commands may not.
-        let _ = window.run_on_main_thread(move || round_now(&w));
-    }
-
-    fn round_now(window: &tauri::WebviewWindow) {
-        let Ok(ns) = window.ns_window() else { return };
-        let ns = ns as *mut AnyObject;
-        if ns.is_null() { return; }
-        unsafe {
-            let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
-            let _: () = msg_send![ns, setOpaque: false];
-            let _: () = msg_send![ns, setBackgroundColor: clear];
-            let view: *mut AnyObject = msg_send![ns, contentView];
-            if view.is_null() { return; }
-            let _: () = msg_send![view, setWantsLayer: true];
-            let layer: *mut AnyObject = msg_send![view, layer];
-            if layer.is_null() { return; }
-            let _: () = msg_send![layer, setCornerRadius: RADIUS];
-            let _: () = msg_send![layer, setMasksToBounds: true];
-            let _: () = msg_send![ns, invalidateShadow];
-        }
-    }
-
     /// A window took focus: if the app just became active through the main window, the sticky
     /// notes go back where they were.
     pub fn focused(app: &AppHandle, label: &str) {
@@ -154,13 +124,10 @@ mod mac {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{focused, init, round};
+pub use mac::{focused, init};
 
 #[cfg(not(target_os = "macos"))]
 pub fn init(_app: &tauri::AppHandle) {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn focused(_app: &tauri::AppHandle, _label: &str) {}
-
-#[cfg(not(target_os = "macos"))]
-pub fn round(_window: &tauri::WebviewWindow) {}

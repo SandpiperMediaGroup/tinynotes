@@ -321,16 +321,16 @@ body.wide-notes #note { max-width: none; }
 /* Stacks: the notes behind the front one, as title strips above it. */
 #stack-tabs:not([hidden]) { flex: none; display: flex; flex-direction: column; }
 /* A thin edge along the top of each strip tells the levels apart. */
-.stack-tab { all: unset; box-sizing: border-box; height: 38px; margin-bottom: -8px; padding: 0 10px 8px; font-size: 13px; font-weight: 600; line-height: 30px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; border-radius: 8px 8px 0 0; background: color-mix(in srgb, var(--ink) 7%, var(--note-bg)); border-top: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); box-shadow: 0 -1px 2px rgba(60, 45, 10, .12); position: relative; }
+.stack-tab { all: unset; box-sizing: border-box; height: 38px; margin-bottom: -8px; padding: 0 10px 8px; font-size: 13px; font-weight: 600; line-height: 30px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; background: color-mix(in srgb, var(--ink) 7%, var(--note-bg)); border-top: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); box-shadow: 0 -1px 2px rgba(60, 45, 10, .12); position: relative; }
 .stack-tab:hover { background: color-mix(in srgb, var(--accent) 22%, var(--note-bg)); }
 .sticky-note #note-handle { box-shadow: 0 -1px 2px rgba(60, 45, 10, .12); position: relative; }
-/* Each strip runs under the rounded corners of the one in front of it, so no light notch shows
-   there. The furthest keeps its rounded corners at the top of the window. */
+/* Sticky notes are square, strips too. Each strip runs a little under the one in front of it,
+   with a thin line where it starts. */
 .stack-tab:nth-child(even) { background: color-mix(in srgb, var(--ink) 4%, var(--note-bg)); }
 .stack-tab:first-child { border-top: 0; }
 /* The stack menu opens over the strips and the front note's strip. */
 #stack-menu { z-index: 1001; }
-body.stacked #note-handle { z-index: 100; border-radius: 8px 8px 0 0; background: color-mix(in srgb, var(--accent) 8%, var(--note-bg)); }
+body.stacked #note-handle { z-index: 100; background: color-mix(in srgb, var(--accent) 8%, var(--note-bg)); }
 #stack-tabs:not([hidden]) ~ #note-handle { border-top: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); }
 /* Hovering a title for a moment fades in that note's text over the front note. */
 #stack-preview:not([hidden]) { position: fixed; left: 0; right: 0; bottom: 0; top: calc(var(--stack-h, 0px) + 24px); z-index: 50; background: var(--note-bg); padding: 10px 16px 16px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .18s ease-out; }
@@ -347,7 +347,7 @@ body.stacked #note-handle { z-index: 100; border-radius: 8px 8px 0 0; background
 #size-reset:hover { background: linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--ink) 18%, transparent) 50%); border-bottom-right-radius: 6px; }
 .sticky-note.collapsed #size-reset { display: none; }
 /* While another sticky note is dragged over this one, an outline says letting go stacks it. */
-body.stack-target::after { content: ""; position: fixed; inset: 0; border: 3px solid var(--accent); border-radius: 6px; pointer-events: none; z-index: 1000; }
+body.stack-target::after { content: ""; position: fixed; inset: 0; border: 3px solid var(--accent); pointer-events: none; z-index: 1000; }
 /* Collapsed: only the strip, with the note's title in it. */
 .sticky-note.collapsed { overflow: hidden; }
 .sticky-note.collapsed #note-handle { height: 28px; display: flex; align-items: center; }
