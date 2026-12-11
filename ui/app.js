@@ -254,11 +254,15 @@ function groupsFor(notes) {
   return list;
 }
 
+// Rows show each topic by its own name and leave out a parent topic when one of its subtopics is
+// also on the note ("Library" beside "Library/Payments"). The full path is in the hover and on the note.
+const rowTopics = topics => topics.filter(t => !topics.some(o => o.toLowerCase() !== t.toLowerCase() && under(o, t)));
+
 function rowHtml(n, hit) {
   const P = state.properties;
   const pre = hit ? `${esc(hit.snippet.pre)}<mark>${esc(hit.snippet.hit)}</mark>${esc(hit.snippet.post)}` : esc(n.preview);
   const where = P.topics && n.topics.length
-    ? n.topics.map(t => `<span class="row-topic">${topicIcon(topicByName(t))}<span>${esc(t.split('/').join(' › '))}</span></span>`).join('') : '';
+    ? rowTopics(n.topics).map(t => `<span class="row-topic" title="${esc(t.split('/').join(' › '))}">${topicIcon(topicByName(t))}<span>${esc(t.split('/').pop())}</span></span>`).join('') : '';
   const agent = P.agent && n.agent ? agentBadge(n.agent) : '';
   const time = P.updated ? esc(when(n.modified)) : '';
   const meta = (where ? `<span class="where">${where}</span>` : '') + agent + (time ? `<span class="time-sub">${time}</span>` : '');
