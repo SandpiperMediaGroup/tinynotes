@@ -195,15 +195,27 @@ function renderSidebar() {
       if (e.target.closest('.chevron')) { toggleTopic(name); return; }
       if (e.target.closest('.more')) { openTopicMenu(name, e.target.closest('.more')); return; }
       if (e.target.closest('.topic-icon')) { openTopicIconMenu(name, e.target.closest('.topic-icon')); return; }
-      setView({ kind: 'topic', topic: name });
+      openTopic(row);
     };
     row.onkeydown = e => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setView({ kind: 'topic', topic: name }); }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTopic(row); }
       if (e.key === 'ArrowRight' && row.classList.contains('has-children') && row.dataset.open !== 'true') toggleTopic(name);
       if (e.key === 'ArrowLeft' && row.dataset.open === 'true') toggleTopic(name);
     };
     row.oncontextmenu = e => { e.preventDefault(); openTopicMenu(name, row); };
   }
+}
+
+// Clicking a topic with subtopics opens it and shows its subtopics; clicking it again while it's
+// open folds them away (the topic stays open).
+function openTopic(row) {
+  const name = row.dataset.topic, key = name.toLowerCase();
+  const current = state.view.kind === 'topic' && state.view.topic.toLowerCase() === key;
+  if (row.classList.contains('has-children')) {
+    if (current) { toggleTopic(name); return; }
+    if (!state.openTopics.has(key)) { state.openTopics.add(key); store.set('openTopics', [...state.openTopics]); state.toggled = key; }
+  }
+  setView({ kind: 'topic', topic: name });
 }
 
 function toggleTopic(name) {

@@ -66,6 +66,20 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(await page.locator('.row').count(), 2);
     await page.locator('.topic-row[data-topic="Projects"]').click();
     assert.equal(await page.locator('.row').count(), 2, 'topic shows its subtopics’ notes');
+    // Clicking the open topic again folds its subtopics; it stays the open view.
+    const sub = page.locator('.topic-row[data-topic="Projects/Website refresh"]');
+    assert.equal(await sub.count(), 1);
+    await page.locator('.topic-row[data-topic="Projects"] .label').click();
+    assert.equal(await sub.count(), 0, 'second click folds the subtopics');
+    assert.equal(await page.textContent('#heading'), 'Projects');
+    await page.locator('.topic-row[data-topic="Projects"] .label').click();
+    assert.equal(await sub.count(), 1, 'third click shows them again');
+    // Clicking a folded topic from another view opens it and shows its subtopics.
+    await page.locator('.topic-row[data-topic="Projects"] .label').click();
+    await page.locator('.topic-row[data-topic="Reading"]').click();
+    await page.locator('.topic-row[data-topic="Projects"] .label').click();
+    assert.equal(await page.textContent('#heading'), 'Projects');
+    assert.equal(await sub.count(), 1, 'opening a topic shows its subtopics');
 
     // Search with ⌘K.
     await page.keyboard.press('Control+k');
