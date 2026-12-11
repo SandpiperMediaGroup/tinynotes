@@ -1052,6 +1052,12 @@ if (stickyPath) {
   $('close-note').onclick = () => { editor.flush(); state.saving.then(() => invoke('close_note')); };
   $('new-sticky').onclick = newSticky;
   $('copy-sticky').onclick = () => copyNote();
+  // Double-click the bottom-right corner: back to the default sticky note size.
+  $('size-reset').hidden = false;
+  $('size-reset').addEventListener('dblclick', () => {
+    const extra = state.stack.length * TAB;
+    invoke('collapse_note', { collapsed: false, height: 360 + extra, min: 180 + extra, width: 340 }).catch(() => {});
+  });
   for (const el of [$('note-handle'), $('stack-tabs')]) el.addEventListener('contextmenu', e => {
     if (!state.stack.length) return;
     e.preventDefault();
@@ -1124,6 +1130,8 @@ function renderStack() {
     b.title = 'Bring to front, or drag out to unstack';
     b.style.zIndex = String(i + 1);
     b.addEventListener('pointerdown', tabDown);
+    b.addEventListener('mouseenter', () => previewSoon(path));
+    b.addEventListener('mouseleave', endPreview);
     return b;
   }));
   box.hidden = !state.stack.length;
@@ -1147,7 +1155,7 @@ function tabDown(e) {
   tab.setPointerCapture(e.pointerId);
   let out = false;
   const move = ev => {
-    if (!out && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 6) { out = true; document.body.classList.add('unstacking'); tab.classList.add('dragging'); }
+    if (!out && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 6) { out = true; endPreview(); document.body.classList.add('unstacking'); tab.classList.add('dragging'); }
   };
   const up = ev => {
     tab.removeEventListener('pointermove', move);
@@ -1163,10 +1171,38 @@ function tabDown(e) {
 }
 
 async function bringForward(path) {
+  endPreview();
   editor.flush();
   await state.saving;
   try { await invoke('stack_front', { path }); } catch { return; }
   await loadStack(true);
+  replay($('note'), 'stack-swap');
+}
+
+// Resting on a title for a moment shows that note's text in place of the front note's.
+let previewTimer = 0, previewFor = '';
+function previewSoon(path) {
+  clearTimeout(previewTimer);
+  if (document.body.classList.contains('collapsed') || document.body.classList.contains('unstacking')) return;
+  previewTimer = setTimeout(() => showPreview(path), 450);
+}
+async function showPreview(path) {
+  previewFor = path;
+  let data;
+  try { data = await invoke('read_note', { path }); } catch { return; }
+  if (previewFor !== path) return;
+  const p = $('stack-preview');
+  p.querySelector('h2').textContent = data.title;
+  p.querySelector('.preview-body').innerHTML = TinyClipboard.htmlNow(TinyClipboard.stripTitle(splitRaw(data.raw).body, data.title));
+  p.hidden = false;
+  requestAnimationFrame(() => p.classList.add('show'));
+}
+function endPreview() {
+  clearTimeout(previewTimer);
+  previewFor = '';
+  const p = $('stack-preview');
+  p.classList.remove('show');
+  setTimeout(() => { if (!previewFor) p.hidden = true; }, 180);
 }
 
 async function unstackNote(path, x, y) {

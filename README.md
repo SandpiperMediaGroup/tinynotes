@@ -77,8 +77,9 @@ right beside it. Sticky notes stay where you left them and come back when TinyNo
 you close them.
 Roll a sticky note up to its title strip, line them all up with **Arrange Sticky Notes**, or hide
 and show them together from **File › Sticky Notes** or the tray icon. Drag one sticky note onto
-another to **stack** them in one window, with every title showing in a strip; click a title to
-bring that note forward or drag it out to unstack it.
+another to **stack** them in one window, with every title showing in a strip; rest on a title to
+preview that note, click it to bring the note forward, or drag it out to unstack it. Double-click a
+sticky note's bottom-right corner to set it back to the default size.
 
 **Copying keeps formatting.** Copy text, click a sticky note's copy button, or use **Copy Note**
 (⇧⌘C) and it pastes into OneNote, Word, Outlook or email as formatted text: headings, lists,

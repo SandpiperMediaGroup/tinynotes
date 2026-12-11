@@ -13,5 +13,6 @@
 - [ ] T011 Manual: resize from edges, collapse, arrange and hide/show on Windows and macOS
 - [x] T012 Remember collapsed state in `stickies.json` (`collapsed`, open height kept in `h`)
 - [x] T013 Stacks (P3): `src/stacks.rs`, title strips, bring forward, drag out, Copy stack, Unstack all, `scripts/stack-smoke.cjs`
+- [x] T016 Stack switch animation, hover preview, double-click corner for the default size
 - [ ] T015 Manual: drag-to-stack and drag-out on Windows and macOS (own window drag, outline, drop)
 - [ ] T014 Port to TinyTasks with a per-app strip mark (P4)

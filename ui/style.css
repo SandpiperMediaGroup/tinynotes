@@ -320,6 +320,20 @@ body.no-sidebar #sidebar { display: none; }
 body.unstacking, body.unstacking * { cursor: grabbing !important; }
 .sticky-note #note-handle { box-shadow: 0 -1px 2px rgba(60, 45, 10, .12); }
 #stack-tabs:not([hidden]) + #stack-menu + #note-handle { border-radius: 8px 8px 0 0; }
+/* Hovering a title for a moment fades in that note's text over the front note. */
+#stack-preview:not([hidden]) { position: fixed; left: 0; right: 0; bottom: 0; top: calc(var(--stack-h, 0px) + 24px); z-index: 50; background: var(--note-bg); padding: 10px 16px 16px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .18s ease-out; }
+#stack-preview.show { opacity: 1; }
+#stack-preview h2 { margin: 0 0 10px; font-size: 18px; font-weight: 600; }
+#stack-preview .preview-body { font-size: 14px; line-height: 1.45; color: var(--ink); }
+#stack-preview .preview-body :first-child { margin-top: 0; }
+#stack-preview .preview-body ul, #stack-preview .preview-body ol { padding-left: 20px; }
+/* Switching notes in a stack: the new front note slides up into place. */
+#note.stack-swap { animation: stack-swap .2s ease-out; }
+@keyframes stack-swap { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+/* Double-click the bottom-right corner for the default size. */
+#size-reset:not([hidden]) { position: fixed; right: 0; bottom: 0; width: 18px; height: 18px; z-index: 60; }
+#size-reset:hover { background: linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--ink) 18%, transparent) 50%); border-bottom-right-radius: 6px; }
+.sticky-note.collapsed #size-reset { display: none; }
 /* While another sticky note is dragged over this one, an outline says letting go stacks it. */
 body.stack-target::after { content: ""; position: fixed; inset: 0; border: 3px solid var(--accent); border-radius: 6px; pointer-events: none; z-index: 1000; }
 /* Collapsed: only the strip, with the note's title in it. */

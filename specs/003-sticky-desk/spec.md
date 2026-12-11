@@ -56,7 +56,8 @@ bottom, left to right), each under its own title, ready to paste into one OneNot
    taskbar or Dock). When the screen is full, the next pass starts again a little down and right.
 3. **Hide or show all**: one item hides every sticky note, or shows them all if none are showing.
 4. **Resize**: sticky notes resize from their edges (minimum 240 × 180), and the sibling feature
-   remembers the size.
+   remembers the size. Double-clicking the bottom-right corner sets the default size (340 × 360, plus
+   30 px per stacked strip).
 
 ### User Story 4 - Stacks (Priority: P3, built after Evan approved the mockups)
 
@@ -68,7 +69,8 @@ target gets an outline while it would stack, and on release the dragged note (an
 carried) goes in front, in the target's window. The notes behind the front one show as 30 px title
 strips above it, furthest first, so every title is readable; the window grows one strip per note.
 Click a strip to bring that note to the front (the old front goes nearest behind, the others keep
-their order). Drag a strip out of the window to make that note its own sticky note where it was
+their order); the new front note slides up into place. Resting on a strip for about half a second
+fades in a preview of that note's text over the front note, until the pointer leaves. Drag a strip out of the window to make that note its own sticky note where it was
 dropped. Right-click a strip for Copy stack (every note, top to bottom, each under its title) and
 Unstack all (each note behind opens as its own sticky note beside the stack). Rolling up keeps the
 strips. Close closes the whole stack. Arrange, Hide or show, Copy all and restarting treat a stack

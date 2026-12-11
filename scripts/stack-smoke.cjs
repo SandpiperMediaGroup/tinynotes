@@ -36,9 +36,24 @@ const BOOKS = 'Reading/Books.md';
     assert.ok(tabBox.y + tabBox.height <= handleBox.y + 1, 'strips sit above the note');
     await page.screenshot({ path: path.join(out, '01-stack.png') });
 
+    // Resting on a title fades in that note's text; leaving fades it out.
+    await page.locator('.stack-tab', { hasText: 'Redirect map' }).hover();
+    await page.waitForFunction(() => document.querySelector('#stack-preview').classList.contains('show'));
+    assert.equal(await page.locator('#stack-preview h2').textContent(), 'Redirect map');
+    assert.match(await page.locator('#stack-preview .preview-body').innerHTML(), /<code[^>]*>\/blog\/\*<\/code>/);
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(out, '03-preview.png') });
+    await page.mouse.move(170, 300);
+    await page.waitForFunction(() => document.querySelector('#stack-preview').hidden);
+
+    // Double-click the bottom-right corner: the default size, plus room for the strips.
+    await page.locator('#size-reset').dblclick();
+    assert.deepEqual(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').pop().a), { collapsed: false, height: 420, min: 240, width: 340 });
+
     // Click a strip: that note comes forward, the old front goes nearest behind.
     await page.locator('.stack-tab', { hasText: 'Books' }).click();
     await page.waitForFunction(() => document.querySelector('#title').textContent === 'Books');
+    assert.ok(await page.evaluate(() => document.querySelector('#note').classList.contains('stack-swap')), 'switching animates');
     assert.deepEqual(await page.locator('.stack-tab').allTextContents(), ['Redirect map', 'Launch day notes']);
 
     // Rolled up: the strips stay, the window is the strip plus one per note behind.

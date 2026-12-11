@@ -96,12 +96,13 @@ pub fn any_visible(app: &AppHandle) -> bool {
 
 /// Rolls a sticky note up to `height` (logical pixels), keeping `open_height` to come back to,
 /// or opens it to `height`, no smaller than `min` (taller for a stack's title strips).
+/// `width`, when given, sets the width too (the default size).
 #[tauri::command]
-pub fn collapse_note(window: WebviewWindow, collapsed: bool, height: f64, min: Option<f64>, open_height: Option<f64>) -> Res<()> {
+pub fn collapse_note(window: WebviewWindow, collapsed: bool, height: f64, min: Option<f64>, open_height: Option<f64>, width: Option<f64>) -> Res<()> {
     if !is_sticky(window.label()) { return Err("Only sticky notes can be collapsed.".into()); }
     let scale = window.scale_factor().unwrap_or(1.0);
     let inner = window.inner_size().map_err(|e| e.to_string())?;
-    let width = inner.to_logical::<f64>(scale).width;
+    let width = width.unwrap_or(inner.to_logical::<f64>(scale).width);
     let e = |e: tauri::Error| e.to_string();
     if collapsed {
         let open_h = open_height.map(|h| (h * scale).round() as u32).unwrap_or(inner.height);
