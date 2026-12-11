@@ -71,6 +71,8 @@ const BOOKS = 'Reading/Books.md';
     // Right-click: Copy stack copies every note, top to bottom.
     await page.locator('#note-handle').click({ button: 'right', position: { x: 120, y: 10 } });
     assert.ok(await page.locator('#stack-menu').isVisible());
+    const onTop = await page.evaluate(() => { const r = document.querySelector('#stack-menu button').getBoundingClientRect(); return document.elementFromPoint(r.left + 10, r.top + r.height / 2)?.closest('#stack-menu') != null; });
+    assert.ok(onTop, 'the stack menu opens above the strip');
     await page.locator('#stack-menu [data-action="copy-stack"]').click();
     await page.waitForFunction(() => window.testState.rich);
     const html = await page.evaluate(() => testState.rich.html);
