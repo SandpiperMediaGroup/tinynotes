@@ -4,7 +4,7 @@
 
 - Reference app: TinyTasks `main` at `e0f8b10a96823c6dfed354b2ab8a44238a51006e` (v0.4.1).
 - Spec Kit 1.4.3 (`980b3d0`), initialized with the Codex skills integration, the same as TinyTasks.
-- Design reference: TinyNotes mockup canvas (main window, vault import, sticky note), with Evan's
+- Design reference: TinyNotes mockup canvas (main window, vault import, sticky note), with the owner's
   comments recorded in project memory on 2026-12-08.
 
 ## Decisions
@@ -16,7 +16,7 @@
 - **Rationale**: Constitution IV. Agents already know how to set up TinyTasks this way; the setup guide
   and Settings MCP snippet can be mirrored.
 - **Alternatives**: A web framework UI (React, Svelte) was rejected; TinyTasks ships no build step and
-  Evan asked for siblings.
+  the owner asked for siblings.
 
 ### R2. Note identity is the relative path
 
@@ -44,10 +44,10 @@
   code fence, rule, and opaque blocks). Each rendered block remembers its source and its rendered HTML.
   On save, a block whose HTML is unchanged writes its original source; only edited blocks are
   re-serialized. Opaque blocks (tables, callouts, HTML, math, embeds) render read-only.
-- **Rationale**: Rich-text feel (Evan's requirement) plus FR-005. Re-serializing the whole note from
+- **Rationale**: Rich-text feel (the owner's requirement) plus FR-005. Re-serializing the whole note from
   the DOM would normalize spacing, list markers, and emphasis styles in notes the user only touched.
 - **Alternatives**: ProseMirror/TipTap/Milkdown would add a large dependency and a bundler, and still
-  normalize Markdown. CodeMirror live preview (Obsidian's model) shows syntax while typing, which Evan
+  normalize Markdown. CodeMirror live preview (Obsidian's model) shows syntax while typing, which the owner
   rejected.
 
 ### R5. Search in memory
@@ -110,7 +110,7 @@ tags) is the compatibility target, and these open projects are the references fo
 
 ## R12 — A second editor engine on CodeMirror 6 (experiment)
 
-Decision (Dec 8, Evan): try CodeMirror on a branch while the visible design stays the same, with a
+Decision (Dec 8, the owner): try CodeMirror on a branch while the visible design stays the same, with a
 Settings switch to compare. `ui/cm-editor.js` implements the same API as `NoteEditor`: the
 document is the Markdown text, so untouched bytes are preserved by construction; syntax (`#`, `**`,
 `[[ ]]`, list and task markers, quote marks, fences) is hidden except on lines the caret is on
