@@ -53,15 +53,24 @@ pub fn run(background: bool) {
             library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
             create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
-            open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app
+            open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app,
+            crate::clipboard::copy_rich, crate::clipboard::image_data,
+            crate::arrange::sticky_paths, crate::arrange::arrange_stickies, crate::arrange::set_stickies_visible, crate::arrange::collapse_note,
+            crate::stacks::stack_state, crate::stacks::drag_start, crate::stacks::drag_to, crate::stacks::drag_end, crate::stacks::stack_front, crate::stacks::unstack
         ])
         .setup(move |app| {
             launch::clear_quiet_request();
             launch::heartbeat();
             let identity_just_registered = notify::init(app.handle());
+            crate::layers::init(app.handle());
             let menu = Menu::with_items(app, &[
                 &MenuItem::with_id(app, "show", "Show TinyNotes", true, None::<&str>)?,
                 &MenuItem::with_id(app, "new", "New note", true, None::<&str>)?,
+                &tauri::menu::PredefinedMenuItem::separator(app)?,
+                &MenuItem::with_id(app, "stickies-copy", "Copy all sticky notes", true, None::<&str>)?,
+                &MenuItem::with_id(app, "stickies-arrange", "Arrange sticky notes", true, None::<&str>)?,
+                &MenuItem::with_id(app, "stickies-toggle", "Hide or show sticky notes", true, None::<&str>)?,
+                &tauri::menu::PredefinedMenuItem::separator(app)?,
                 &MenuItem::with_id(app, "quit", "Quit TinyNotes", true, None::<&str>)?,
             ])?;
             let icon = app.default_window_icon().cloned();
@@ -112,6 +121,7 @@ pub fn run(background: bool) {
                     if let Some(w) = window.app_handle().get_webview_window(window.label()) { stickies::remember(&w); }
                 }
                 WindowEvent::Destroyed if stickies::is_sticky(window.label()) => stickies::closed(window.label()),
+                WindowEvent::Focused(true) => crate::layers::focused(window.app_handle(), window.label()),
                 _ => {}
             }
         })
@@ -346,7 +356,9 @@ fn set_starred(app: AppHandle, state: State<Shared>, path: String, starred: bool
 #[tauri::command]
 fn trash_note(app: AppHandle, state: State<Shared>, path: String) -> Res<()> {
     state.with(|l| l.trash(&path))?;
-    if let Some(w) = stickies::window_for(&app, &path) { let _ = w.close(); }
+    if !crate::stacks::let_go(&app, &path) {
+        if let Some(w) = stickies::window_for(&app, &path) { let _ = w.close(); }
+    }
     changed(&app);
     Ok(())
 }
@@ -397,8 +409,12 @@ async fn new_sticky(app: AppHandle, window: tauri::WebviewWindow, state: State<'
 }
 
 #[tauri::command]
-fn close_note(window: tauri::WebviewWindow) -> Res<()> {
+fn close_note(app: AppHandle, window: tauri::WebviewWindow) -> Res<()> {
     if !window.label().starts_with("note-") { return Err("Only sticky notes can be closed here.".into()); }
+    // In a stack, X closes only the front note; the nearest note behind comes forward.
+    if let Some(front) = stickies::path_of(&window) {
+        if !stickies::behind(window.label()).is_empty() && crate::stacks::let_go(&app, &front) { return Ok(()); }
+    }
     window.close().map_err(|e| e.to_string())
 }
 

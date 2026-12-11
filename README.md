@@ -50,7 +50,8 @@ sample notes.
 ### Writing feels like rich text
 
 Headings, lists, checklists, quotes, and code look formatted while you type; the file stays clean
-Markdown. Select text for the floating format toolbar. The ⋯ menu at the top right of a note
+Markdown. Select text for the floating format toolbar. Type `/` on a new line to insert a table, list,
+heading, quote, code block or divider. The ⋯ menu at the top right of a note
 picks one of three editing styles: **Rich text** (no Markdown symbols at all), **Markdown** (symbols show on
 the line you're editing), or **Code** (the whole file as plain text). ⌘/ or ⌘⇧M cycles through them.
 
@@ -75,6 +76,18 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
 The **+** on a sticky note (or ⌘N / Ctrl+N in it) starts a new note in the same topics as a sticky note
 right beside it. Sticky notes stay where you left them and come back when TinyNotes starts again, until
 you close them.
+Roll a sticky note up to its title strip, line them all up with **Arrange Sticky Notes**, or hide
+and show them together from **File › Sticky Notes** or the tray icon. Drag one sticky note onto
+another to **stack** them in one window, with every title showing in a strip; rest on a title to
+preview that note, click it to bring the note forward. Drag any strip to move the whole stack, right-click a
+strip to unstack that note, and X closes only the front note. Double-click a
+sticky note's bottom-right corner to set it back to the default size.
+
+**Copying keeps formatting.** Copy text, click a sticky note's copy button, or use **Copy Note**
+(⇧⌘C) and it pastes into OneNote, Word, Outlook or email as formatted text: headings, lists,
+checklists (☐ ☑), tables, links and images. Plain-text places get the Markdown.
+**Copy All Sticky Notes** copies every open sticky note at once, each under its title, so a desk of
+sticky notes moves into a OneNote page in one paste.
 
 | Settings | Solarized sticky note |
 | --- | --- |
@@ -107,15 +120,16 @@ you close them.
   time. In a narrow list the time moves under the title, as in TinyTasks.
 - **All Notes, Starred, and From Agents** are the fixed views above Topics (⌘1, ⌘2, ⌘3). Starred
   and From Agents appear once they have notes.
-- **The menu bar** holds everything else. **File** has New Note, New Topic, Open as Sticky Note, your
+- **The menu bar** holds everything else. **File** has New Note, New Topic, Open as Sticky Note, Sticky Notes (copy all, arrange, hide or show), your
   notes folder with Change Folder… and Reveal in Finder, and Organize Topics…. **View** has the views,
-  Show Sidebar (⌃⌘S), Show Properties (⌥⌘P), Editing Style, Group By, Order By and Text Size (⌘=, ⌘−,
+  Show Sidebar (⌃⌘S), Show Properties (⌥⌘P), Wide Width, Editing Style, Group By, Order By and Text Size (⌘=, ⌘−,
   ⌘0). **Help** has TinyNotes Basics, Keyboard Shortcuts and Connect Your Agents…. Settings also shows
   the notes folder with **Change folder…**.
 - **An open note has no header bar.** Star and ⋯ sit at its top right, topics sit under the title,
   and as you scroll, text runs up under them and they sit on a small island. The ⋯ menu opens the note as a
-  sticky note, adds a topic, shows properties, picks the editing style and text size, shows the file,
-  or moves it to the trash.
+  sticky note, copies it, adds a topic, shows properties, turns on wide width, picks the editing style and text size, shows the file,
+  or moves it to the trash. Wide width is one switch for the whole app: when it's on, every note fills
+  the pane; when it's off, every note keeps the regular reading width.
 - **⌘K** (Ctrl+K on Windows) searches every note as you type: all words must match, titles rank first,
   and arrow keys plus Enter open a result.
 - **Write** with Markdown shortcuts: type `#`, `-`, `1.`, `[]` or `>` and a space at the start of a

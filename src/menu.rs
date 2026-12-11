@@ -10,6 +10,7 @@ pub struct MenuState {
     pub folder: MenuItem<Wry>,
     pub sidebar: CheckMenuItem<Wry>,
     pub props: CheckMenuItem<Wry>,
+    pub wide: CheckMenuItem<Wry>,
     pub views: Vec<(String, CheckMenuItem<Wry>)>,
     pub modes: Vec<(String, CheckMenuItem<Wry>)>,
     pub groups: Vec<(String, CheckMenuItem<Wry>)>,
@@ -53,6 +54,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         &item(app, "new-note", "New Note", Some("CmdOrCtrl+N"))?,
         &item(app, "new-topic", "New Topic…", Some("CmdOrCtrl+Shift+N"))?,
         &item(app, "sticky", "Open as Sticky Note", Some("CmdOrCtrl+Alt+S"))?,
+        &Submenu::with_items(app, "Sticky Notes", true, &[
+            &item(app, "stickies-copy", "Copy All Sticky Notes", None)?,
+            &item(app, "stickies-arrange", "Arrange Sticky Notes", None)?,
+            &item(app, "stickies-toggle", "Hide or Show Sticky Notes", None)?,
+        ])?,
         &sep()?,
         &MenuItem::with_id(app, "folder-label", "Notes Folder", false, None::<&str>)?,
         &folder,
@@ -74,6 +80,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         &PredefinedMenuItem::undo(app, None)?, &PredefinedMenuItem::redo(app, None)?, &sep()?,
         &PredefinedMenuItem::cut(app, None)?, &PredefinedMenuItem::copy(app, None)?,
         &PredefinedMenuItem::paste(app, None)?, &PredefinedMenuItem::select_all(app, None)?, &sep()?,
+        &item(app, "copy-note", "Copy Note", Some("CmdOrCtrl+Shift+C"))?, &sep()?,
         &item(app, "insert-table", "Insert Table", None)?, &sep()?,
         &item(app, "find", "Search Notes…", None)?,
     ])?)?;
@@ -82,6 +89,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .iter().map(|(id, t, k)| Ok((id.to_string(), check(app, &format!("view:{id}"), t, Some(k))?))).collect::<tauri::Result<_>>()?;
     let sidebar = check(app, "toggle-sidebar", "Show Sidebar", Some(SIDEBAR_KEY))?;
     let props = check(app, "toggle-props", "Show Properties", Some("CmdOrCtrl+Alt+P"))?;
+    let wide = check(app, "toggle-wide", "Wide Width", None)?;
     let modes: Vec<(String, CheckMenuItem<Wry>)> = [("rich", "Rich Text"), ("markdown", "Markdown"), ("code", "Code")]
         .iter().map(|(id, t)| Ok((id.to_string(), check(app, &format!("mode:{id}"), t, None)?))).collect::<tauri::Result<_>>()?;
     let groups: Vec<(String, CheckMenuItem<Wry>)> = [("updated", "Updated"), ("topic", "Topic"), ("agent", "Agent"), ("none", "None")]
@@ -96,6 +104,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     view.append(&sep()?)?;
     view.append(&sidebar)?;
     view.append(&props)?;
+    view.append(&wide)?;
     let style = Submenu::new(app, "Editing Style", true)?;
     for (_, m) in &modes { style.append(m)?; }
     style.append(&sep()?)?;
@@ -139,7 +148,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         &item(app, "github", "TinyNotes on GitHub", None)?,
     ])?)?;
 
-    app.manage(MenuState { folder, sidebar, props, views, modes, groups, orders, sizes });
+    app.manage(MenuState { folder, sidebar, props, wide, views, modes, groups, orders, sizes });
     Ok(menu)
 }
 
@@ -158,10 +167,30 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     app.on_menu_event(|app, e| {
         let id = e.id.as_ref().to_string();
         if id == "quit" { app.exit(0); return; }
+        // Sticky note items (from the menu or the tray, whose items also come here) work without
+        // bringing the main window forward.
+        if id.starts_with("stickies-") { stickies_menu(app, &id); return; }
+        if id == "copy-note" {
+            // Copies the note in the window in front: a sticky note, or the main window.
+            let front = app.webview_windows().into_values().find(|w| w.is_focused().unwrap_or(false))
+                .map(|w| w.label().to_string()).unwrap_or_else(|| "main".into());
+            let _ = app.emit("copy-note", front);
+            return;
+        }
         if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.set_focus(); }
         let _ = app.emit_to("main", "menu", id);
     });
     Ok(())
+}
+
+/// Sticky Notes items, from the menu or the tray.
+pub fn stickies_menu(app: &AppHandle, id: &str) {
+    match id {
+        "stickies-copy" => { let _ = app.emit_to("main", "menu", id); }
+        "stickies-arrange" => { let _ = crate::arrange::arrange_stickies(app.clone()); }
+        "stickies-toggle" => { let _ = crate::arrange::set_stickies_visible(app.clone(), !crate::arrange::any_visible(app)); }
+        _ => {}
+    }
 }
 
 /// Opens the menu under the header's menu button (Windows and Linux).
@@ -182,10 +211,11 @@ pub fn set_folder(app: &AppHandle, label: &str) {
 
 /// Puts check marks where the main window's state says.
 #[tauri::command]
-pub fn sync_menu(app: AppHandle, view: String, sidebar: bool, props: bool, mode: String, group: String, order: String, size: String) {
+pub fn sync_menu(app: AppHandle, view: String, sidebar: bool, props: bool, wide: bool, mode: String, group: String, order: String, size: String) {
     let Some(m) = app.try_state::<MenuState>() else { return };
     let _ = m.sidebar.set_checked(sidebar);
     let _ = m.props.set_checked(props);
+    let _ = m.wide.set_checked(wide);
     for (list, cur) in [(&m.views, &view), (&m.modes, &mode), (&m.groups, &group), (&m.orders, &order), (&m.sizes, &size)] {
         for (id, item) in list.iter() { let _ = item.set_checked(id == cur); }
     }

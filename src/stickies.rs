@@ -26,7 +26,14 @@ pub struct Entry {
     pub x: i32,
     pub y: i32,
     pub w: u32,
+    /// Open height, also while the note is rolled up to its strip.
     pub h: u32,
+    /// Rolled up to its title strip (see arrange.rs).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
+    /// Notes stacked behind this one, furthest first (see stacks.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stack: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -39,6 +46,42 @@ struct Saved {
 static LOCK: Mutex<()> = Mutex::new(());
 /// Open sticky window label → the note it shows now (a renamed note keeps its window).
 static OPEN: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+/// Rolled-up sticky window label → its open height (physical pixels).
+static COLLAPSED: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
+/// Sticky window label → the notes stacked behind its front note, furthest first.
+static STACKS: Mutex<BTreeMap<String, Vec<String>>> = Mutex::new(BTreeMap::new());
+
+/// The notes stacked behind a sticky window's front note, furthest first.
+pub fn behind(label: &str) -> Vec<String> {
+    STACKS.lock().ok().and_then(|m| m.get(label).cloned()).unwrap_or_default()
+}
+
+/// Sets which note is in front of a sticky window and which are stacked behind it, and saves it.
+pub fn set_stack(window: &WebviewWindow, front: &str, stack: Vec<String>) {
+    let old = path_of(window);
+    if let Ok(mut m) = OPEN.lock() { m.insert(window.label().to_string(), front.to_string()); }
+    if let Ok(mut m) = STACKS.lock() {
+        if stack.is_empty() { m.remove(window.label()); } else { m.insert(window.label().to_string(), stack); }
+    }
+    // The saved entry is keyed by the front note, so a new front replaces the old entry.
+    if let Some(old) = old.filter(|o| o != front) { forget(&old); }
+    remember(window);
+}
+
+/// Every open sticky window holding a note, in front or stacked behind.
+pub fn holder(app: &AppHandle, path: &str) -> Option<WebviewWindow> {
+    if let Some(w) = window_for(app, path) { return Some(w); }
+    let l = STACKS.lock().ok().and_then(|m| m.iter().find(|(_, s)| s.iter().any(|p| p == path)).map(|(l, _)| l.clone()))?;
+    app.get_webview_window(&l)
+}
+
+/// Notes that a sticky window was rolled up (with its open height) or opened again.
+pub fn set_collapsed(window: &WebviewWindow, open_height: Option<u32>) {
+    if let Ok(mut m) = COLLAPSED.lock() {
+        match open_height { Some(h) => { m.insert(window.label().to_string(), h); } None => { m.remove(window.label()); } }
+    }
+    remember(window);
+}
 
 fn file() -> std::path::PathBuf {
     library::data_dir().join("stickies.json")
@@ -95,7 +138,7 @@ fn encode(s: &str) -> String {
 }
 
 /// Which note a sticky window shows now, falling back to the note it opened with.
-fn path_of(window: &WebviewWindow) -> Option<String> {
+pub fn path_of(window: &WebviewWindow) -> Option<String> {
     if let Some(p) = OPEN.lock().ok().and_then(|m| m.get(window.label()).cloned()) { return Some(p); }
     let url = window.url().ok()?;
     url.query_pairs().find(|(k, _)| k == "note").map(|(_, v)| v.into_owned())
@@ -153,6 +196,8 @@ pub enum Place {
     Beside(WebviewWindow),
     /// Where it was before the app quit.
     Saved(Entry),
+    /// With its top left at this screen point (physical pixels), as when dragged out of a stack.
+    At(i32, i32),
 }
 
 /// Opens (or brings forward) the sticky window for a note.
@@ -167,8 +212,9 @@ pub fn open(app: &AppHandle, path: &str, title: &str, place: Place) -> Res<()> {
     let mut n = 1;
     while app.get_webview_window(&label).is_some() { n += 1; label = format!("{}-{n}", self::label(path)); }
     let restoring = matches!(place, Place::Saved(_));
-    let fresh = if matches!(place, Place::Beside(_)) { "&fresh=1" } else { "" };
+    let fresh = match &place { Place::Beside(_) => "&fresh=1", Place::Saved(e) if e.collapsed => "&collapsed=1", _ => "" };
     if let Ok(mut m) = OPEN.lock() { m.insert(label.clone(), path.to_string()); }
+    if let (Place::Saved(e), Ok(mut m)) = (&place, STACKS.lock()) { if !e.stack.is_empty() { m.insert(label.clone(), e.stack.clone()); } }
     let window = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(format!("index.html?note={}{fresh}", encode(path)).into()))
         .title(format!("{title} — TinyNotes"))
         .inner_size(WIDTH, HEIGHT)
@@ -182,6 +228,7 @@ pub fn open(app: &AppHandle, path: &str, title: &str, place: Place) -> Res<()> {
         .map_err(|e| e.to_string())?;
     match place {
         Place::Default => {}
+        Place::At(x, y) => { let _ = window.set_position(PhysicalPosition::new(x, y)); }
         Place::Beside(from) => {
             if let (Some(src), Ok(size)) = (outer_rect(&from), from.inner_size()) {
                 let _ = window.set_size(PhysicalSize::new(size.width, size.height));
@@ -220,7 +267,9 @@ pub fn open(app: &AppHandle, path: &str, title: &str, place: Place) -> Res<()> {
 pub fn remember(window: &WebviewWindow) {
     if !is_sticky(window.label()) || window.is_minimized().unwrap_or(false) { return; }
     let (Some(path), Ok(pos), Ok(size)) = (path_of(window), window.outer_position(), window.inner_size()) else { return };
-    let entry = Entry { path, x: pos.x, y: pos.y, w: size.width, h: size.height };
+    let open_h = COLLAPSED.lock().ok().and_then(|m| m.get(window.label()).copied());
+    let stack = behind(window.label());
+    let entry = Entry { path, x: pos.x, y: pos.y, w: size.width, h: open_h.unwrap_or(size.height), collapsed: open_h.is_some(), stack };
     update(|list| match list.iter_mut().find(|e| e.path == entry.path) {
         Some(e) => *e = entry,
         None => list.push(entry),
@@ -244,6 +293,8 @@ pub fn forget_window(window: &WebviewWindow) {
 /// A sticky window is gone (closed by the user, or the app is quitting).
 pub fn closed(label: &str) {
     if let Ok(mut m) = OPEN.lock() { m.remove(label); }
+    if let Ok(mut m) = COLLAPSED.lock() { m.remove(label); }
+    if let Ok(mut m) = STACKS.lock() { m.remove(label); }
 }
 
 /// The sticky window showing a note, if one is open.
@@ -255,18 +306,27 @@ pub fn window_for(app: &AppHandle, path: &str) -> Option<WebviewWindow> {
 /// A note was renamed (its file moved), so its saved sticky follows it.
 pub fn renamed(old: &str, new: &str) {
     if let Ok(mut m) = OPEN.lock() { for p in m.values_mut().filter(|p| *p == old) { *p = new.to_string(); } }
+    if let Ok(mut m) = STACKS.lock() { for p in m.values_mut().flatten().filter(|p| *p == old) { *p = new.to_string(); } }
     if let Some(key) = library_key() { renamed_in(&key, old, new); }
 }
 
 fn renamed_in(key: &str, old: &str, new: &str) {
     if old == new { return; }
-    update_in(key, |list| for e in list.iter_mut().filter(|e| e.path == old) { e.path = new.to_string(); });
+    update_in(key, |list| for e in list.iter_mut() {
+        if e.path == old { e.path = new.to_string(); }
+        for p in e.stack.iter_mut().filter(|p| *p == old) { *p = new.to_string(); }
+    });
 }
 
 /// Reopens the sticky notes that were open when the app last quit. `title` looks up a note's
 /// title, or None if the note is gone (then it's forgotten).
 pub fn restore(app: &AppHandle, title: impl Fn(&str) -> Option<String>) {
-    for e in saved_list() {
+    for mut e in saved_list() {
+        e.stack.retain(|p| title(p).is_some());
+        // The front note is gone but others were stacked behind it: the nearest comes forward.
+        if title(&e.path).is_none() {
+            if let Some(next) = e.stack.pop() { forget(&e.path); e.path = next; }
+        }
         match title(&e.path) {
             Some(t) => { let _ = open(app, &e.path.clone(), &t, Place::Saved(e)); }
             None => forget(&e.path),
@@ -317,15 +377,25 @@ mod tests {
         std::env::set_var("TINYNOTES_DATA_DIR", std::env::temp_dir().join("tinynotes-test-data"));
         let key = format!("/test/library-{}-{}", std::process::id(), library::now_ms());
         let other = format!("{key}-other");
-        update_in(&key, |l| l.push(Entry { path: "a.md".into(), x: 1, y: 2, w: 3, h: 4 }));
-        update_in(&key, |l| l.push(Entry { path: "b.md".into(), x: 5, y: 6, w: 7, h: 8 }));
-        update_in(&other, |l| l.push(Entry { path: "b.md".into(), x: 0, y: 0, w: 1, h: 1 }));
+        update_in(&key, |l| l.push(Entry { path: "a.md".into(), x: 1, y: 2, w: 3, h: 4 , collapsed: false, stack: vec![] }));
+        update_in(&key, |l| l.push(Entry { path: "b.md".into(), x: 5, y: 6, w: 7, h: 8 , collapsed: false, stack: vec![] }));
+        update_in(&other, |l| l.push(Entry { path: "b.md".into(), x: 0, y: 0, w: 1, h: 1 , collapsed: false, stack: vec![] }));
         renamed_in(&key, "a.md", "c.md");
         forget_in(&key, "b.md");
-        assert_eq!(saved_in(&key), vec![Entry { path: "c.md".into(), x: 1, y: 2, w: 3, h: 4 }]);
+        assert_eq!(saved_in(&key), vec![Entry { path: "c.md".into(), x: 1, y: 2, w: 3, h: 4 , collapsed: false, stack: vec![] }]);
         assert_eq!(saved_in(&other).len(), 1);
         forget_in(&key, "c.md");
         forget_in(&other, "b.md");
         assert!(saved_in(&key).is_empty());
+    }
+
+    #[test]
+    fn renames_reach_stacked_notes() {
+        std::env::set_var("TINYNOTES_DATA_DIR", std::env::temp_dir().join("tinynotes-test-data"));
+        let key = format!("/test/stacks-{}-{}", std::process::id(), library::now_ms());
+        update_in(&key, |l| l.push(Entry { path: "a.md".into(), x: 1, y: 2, w: 3, h: 4, collapsed: false, stack: vec!["b.md".into(), "c.md".into()] }));
+        renamed_in(&key, "b.md", "d.md");
+        assert_eq!(saved_in(&key)[0].stack, vec!["d.md".to_string(), "c.md".to_string()]);
+        update_in(&key, |l| l.clear());
     }
 }
