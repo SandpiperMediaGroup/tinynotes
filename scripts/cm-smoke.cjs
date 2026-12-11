@@ -13,6 +13,8 @@ const NOTE = 'Projects/Website refresh/Launch day notes.md';
 const raw = page => page.evaluate(p => testState.files[p].raw, NOTE);
 const saved = (page, re) => page.waitForFunction(([p, src]) => new RegExp(src).test(testState.files[p].raw), [NOTE, re.source], { timeout: 4000 });
 const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first();
+// End goes to the next wrap point first, so a long line that wraps (other fonts, narrower windows) needs a few presses.
+const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.press('End'); };
 
 (async () => {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
@@ -53,7 +55,7 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     // Typing changes only what you typed; the rest of the file stays byte-for-byte.
     const before = await raw(page);
     await lineOf(page, 'Everything we decided').click();
-    await page.keyboard.press('End');
+    await lineEnd(page);
     await page.keyboard.type(' Ship it.');
     await saved(page, /Ship it\./);
     assert.equal(await raw(page), before.replace('#launch\n', '#launch Ship it.\n'));
@@ -82,14 +84,14 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
 
     // Enter continues a checklist.
     await lineOf(page, 'Merge the release branch').click();
-    await page.keyboard.press('End');
+    await lineEnd(page);
     await page.keyboard.press('Enter');
     await page.keyboard.type('Tag the release');
     await saved(page, /- \[x\] Merge the release branch\n- \[ \] Tag the release\n/);
 
     // Toolbar formats the selection.
     await lineOf(page, 'Tag the release').click();
-    await page.keyboard.press('End');
+    await lineEnd(page);
     await page.keyboard.press('Shift+Control+ArrowLeft');
     await page.waitForSelector('.format-bar:not([hidden])');
     await page.click('.format-bar [data-cmd="bold"]');
@@ -98,7 +100,7 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
 
     // Rich text: Markdown shortcuts turn into formatting as you type, and the symbols vanish.
     await lineOf(page, 'Everything we decided').click({ position: { x: 4, y: 8 } });
-    await page.keyboard.press('End');
+    await lineEnd(page);
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
     await page.keyboard.type('## Next steps');
@@ -112,7 +114,7 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     const tableBefore = await raw(page);
     await page.locator('#editor .cm-table td', { hasText: 'Redirects' }).click();
     assert.ok(!(await page.locator('#editor .cm-content').textContent()).includes('| Who |'), 'no Markdown shown');
-    await page.keyboard.press('End');
+    await lineEnd(page);
     await page.keyboard.type(' and DNS');
     await saved(page, /\| Jo \| Redirects and DNS \|/);
     assert.equal(await raw(page), tableBefore.replace('| Jo | Redirects |', '| Jo | Redirects and DNS |'), 'only the edited row changes');
@@ -167,7 +169,7 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     await saved(page, /\|:---:\|\n\| Jo \| Redirects and DNS \|\n\| Sam \| \*\*Rollback\*\* \|/);
     // Shift+Enter is a line break inside a cell, stored as <br>.
     await page.locator('#editor .cm-table td', { hasText: 'Redirects' }).click();
-    await page.keyboard.press('End');
+    await lineEnd(page);
     await page.keyboard.press('Shift+Enter');
     await page.keyboard.type('then cache');
     await saved(page, /\| Jo \| Redirects and DNS<br>then cache \|/);
@@ -182,7 +184,7 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     await page.screenshot({ path: path.join(out, '06c-table-grips.png') });
     // The format toolbar works on text selected in a cell.
     await page.locator('#editor .cm-table td', { hasText: 'Comms' }).click();
-    await page.keyboard.press('End'); await page.keyboard.press('Shift+Home');
+    await lineEnd(page); await page.keyboard.press('Shift+Home');
     await page.waitForSelector('.format-bar.in-table:not([hidden])');
     await page.locator('.format-bar [data-cmd="italic"]').click();
     await saved(page, /\| Ana \| \*Comms\* \|/);
@@ -200,7 +202,7 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     await page.keyboard.press('ArrowDown');
     assert.ok(await page.evaluate(() => document.activeElement?.classList.contains('cm-content')), 'caret back in the text');
     // Typing a header row and Enter starts a table; the caret lands in its first cell.
-    await page.keyboard.press('End');
+    await lineEnd(page);
     await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
     await page.keyboard.type('| Step | Owner |');
     await page.keyboard.press('Enter');
@@ -244,7 +246,7 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     // Clicking the margin beside a line puts the caret on that line.
     const box = await lineOf(page, 'Old blog paths').boundingBox();
     await page.mouse.click(box.x - 20, box.y + box.height / 2);
-    await page.keyboard.press('End');
+    await lineEnd(page);
     await page.keyboard.type('!');
     await page.waitForFunction(() => testState.files['Projects/Website refresh/Redirect map.md'].raw.includes('/journal.!'), null, { timeout: 4000 });
     await page.click('#new-note');
@@ -282,7 +284,7 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     // Clicking an item works too, and the other blocks insert their Markdown.
     await page.locator('#editor .cm-table td').last().click();
     await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('End');
+    await lineEnd(page);
     await page.keyboard.press('Enter');
     await page.keyboard.type('/');
     await menu.locator('button', { hasText: 'Divider' }).click();
