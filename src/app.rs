@@ -1,4 +1,4 @@
-//! The desktop windows and tray icon. Holds the library in memory (so search is instant),
+//! The desktop windows and the tray icon (Windows and Linux). Holds the library in memory (so search is instant),
 //! re-checks the folder every couple of seconds for changes from agents, other apps, or another
 //! computer through a synced folder, and tells every window when something changed.
 
@@ -8,7 +8,9 @@ use std::collections::HashSet;
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use std::time::Duration;
+#[cfg(not(target_os = "macos"))]
 use tauri::menu::{Menu, MenuItem};
+#[cfg(not(target_os = "macos"))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -64,34 +66,39 @@ pub fn run(background: bool) {
             launch::heartbeat();
             let identity_just_registered = notify::init(app.handle());
             crate::layers::init(app.handle());
-            let menu = Menu::with_items(app, &[
-                &MenuItem::with_id(app, "show", "Show TinyNotes", true, None::<&str>)?,
-                &MenuItem::with_id(app, "new", "New note", true, None::<&str>)?,
-                &tauri::menu::PredefinedMenuItem::separator(app)?,
-                &MenuItem::with_id(app, "stickies-copy", "Copy all sticky notes", true, None::<&str>)?,
-                &MenuItem::with_id(app, "stickies-arrange", "Arrange sticky notes", true, None::<&str>)?,
-                &MenuItem::with_id(app, "stickies-toggle", "Hide or show sticky notes", true, None::<&str>)?,
-                &tauri::menu::PredefinedMenuItem::separator(app)?,
-                &MenuItem::with_id(app, "quit", "Quit TinyNotes", true, None::<&str>)?,
-            ])?;
-            let icon = app.default_window_icon().cloned();
-            let mut tray = TrayIconBuilder::with_id("main")
-                .tooltip("TinyNotes")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, e| match e.id.as_ref() {
-                    "show" => show(app),
-                    "new" => { show(app); let _ = app.emit_to("main", "new-note", ()); }
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, e| {
-                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
-                        show(tray.app_handle());
-                    }
-                });
-            if let Some(icon) = icon { tray = tray.icon(icon); }
-            tray.build(app)?;
+            // Windows and Linux: a tray icon brings back the hidden main window. macOS has the
+            // Dock for that, so TinyNotes adds nothing to the menu bar.
+            #[cfg(not(target_os = "macos"))]
+            {
+                let menu = Menu::with_items(app, &[
+                    &MenuItem::with_id(app, "show", "Show TinyNotes", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "new", "New note", true, None::<&str>)?,
+                    &tauri::menu::PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(app, "stickies-copy", "Copy all sticky notes", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "stickies-arrange", "Arrange sticky notes", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "stickies-toggle", "Hide or show sticky notes", true, None::<&str>)?,
+                    &tauri::menu::PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(app, "quit", "Quit TinyNotes", true, None::<&str>)?,
+                ])?;
+                let icon = app.default_window_icon().cloned();
+                let mut tray = TrayIconBuilder::with_id("main")
+                    .tooltip("TinyNotes")
+                    .menu(&menu)
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(|app, e| match e.id.as_ref() {
+                        "show" => show(app),
+                        "new" => { show(app); let _ = app.emit_to("main", "new-note", ()); }
+                        "quit" => app.exit(0),
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, e| {
+                        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                            show(tray.app_handle());
+                        }
+                    });
+                if let Some(icon) = icon { tray = tray.icon(icon); }
+                tray.build(app)?;
+            }
             crate::menu::install(app.handle())?;
             // Windows and Linux: the header is the title bar, with its own window buttons.
             #[cfg(not(target_os = "macos"))]
@@ -108,7 +115,7 @@ pub fn run(background: bool) {
         .on_window_event(|window, event| {
             let quitting = QUIT_FLUSHED.load(std::sync::atomic::Ordering::SeqCst);
             match event {
-                // Closing the main window tucks it away; quit from the tray menu.
+                // Closing the main window tucks it away: the Dock (macOS) or the tray brings it back.
                 WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
                     api.prevent_close();
                     let _ = window.hide();
