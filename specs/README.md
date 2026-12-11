@@ -19,3 +19,4 @@ the same version and layout TinyTasks uses (`.specify/`, `.agents/skills/speckit
 | Order | Specification | Plan | Tasks | Status |
 | --- | --- | --- | --- | --- |
 | 1 | [001 — Notes app](001-notes-app/spec.md) | [Plan](001-notes-app/plan.md) | [Tasks](001-notes-app/tasks.md) | Implemented; see [validation](001-notes-app/validation.md) |
+| 2 | [002 — Touches borrowed from Obsidian](002-obsidian-touches/spec.md) | In the spec | [Tasks](002-obsidian-touches/tasks.md) | Implemented; `scripts/touches-smoke.cjs` |

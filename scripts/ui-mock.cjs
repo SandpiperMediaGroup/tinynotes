@@ -85,7 +85,7 @@ function installMock(sample) {
           return { ...s, raw: files[a.path].raw, props: props(files[a.path].raw), backlinks };
         }
         case 'resolve_link': { const hit = Object.keys(files).find(p => stem(p).toLowerCase() === a.target.toLowerCase()); if (!hit) throw new Error('missing'); return hit; }
-        case 'create_note': { let p = 'Untitled.md', i = 2; while (files[p]) p = `Untitled ${i++}.md`; files[p] = { m: Date.now(), raw: a.topics.length ? `---\ntopics: [${a.topics.join(', ')}]\n---\n` : '' }; return { ...summary(p), raw: files[p].raw, props: props(files[p].raw), backlinks: [] }; }
+        case 'create_note': { const base = a.title || 'Untitled'; let p = `${base}.md`, i = 2; while (files[p]) p = `${base} ${i++}.md`; files[p] = { m: Date.now(), raw: a.topics.length ? `---\ntopics: [${a.topics.join(', ')}]\n---\n` : '' }; return { ...summary(p), raw: files[p].raw, props: props(files[p].raw), backlinks: [] }; }
         case 'save_note': files[a.path].raw = a.raw; files[a.path].m = Date.now(); return { path: a.path, modified: files[a.path].m, notice: null };
         case 'set_title': { const np = a.path.replace(/[^/]*\.md$/, a.title + '.md'); files[np] = files[a.path]; if (np !== a.path) delete files[a.path]; files[np].m = Date.now(); return { path: np, modified: files[np].m }; }
         case 'set_note_topics': setProp(a.path, 'topics', a.topics.length ? `[${a.topics.join(', ')}]` : null); return { path: a.path, modified: files[a.path].m };
