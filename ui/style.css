@@ -596,6 +596,16 @@ body.no-sidebar.no-list.note-scrolled .head-left {
 .cm-host .cm-content { min-width: 0; max-width: 100%; flex: 1 1 auto; }
 .cm-host .cm-line { min-width: 0; max-width: 100%; }
 .cm-host .cm-gap.cm-gap-caret { font-size: inherit; }
+/* The caret on a blank line: the browser's own caret would be only as tall as the small gap, so it is
+   hidden there and this one, as tall as the caret on a line of text, stands centered on the gap. */
+.cm-host .cm-gap-head { position: relative; caret-color: transparent; }
+.cm-host .cm-gap-head::before {
+  content: ""; position: absolute; left: 0; top: 50%; width: 1px; height: 1.2em; transform: translateY(-50%);
+  background: var(--accent); pointer-events: none; animation: cm-gap-blink 1.06s steps(1) infinite;
+}
+body.mac-titlebar .cm-host .cm-gap-head::before { width: 2px; }
+.cm-host .cm-gap-head:last-child::before { top: 0; transform: none; }
+@keyframes cm-gap-blink { 50% { opacity: 0; } }
 
 /* Topic rows are as tall as the views above them (30px, as in TinyTasks); the ⋯ doesn't add height. */
 .nav-row .more { height: 16px; margin-block: -2px; }

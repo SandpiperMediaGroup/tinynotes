@@ -45,6 +45,9 @@ const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first
     await page.mouse.click(gapBox.x + 20, gapBox.y + gapBox.height / 2);
     await page.waitForTimeout(200);
     assert.equal(await yOf(), y0, 'blank line keeps its height with the caret on it');
+    // ...and the caret there is as tall as on a line of text, not squeezed into the gap.
+    const caretH = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.cm-gap-head'), '::before').height));
+    assert.ok(caretH >= 16, `full-size caret on a blank line: ${caretH}`);
     await page.keyboard.press('Escape');
 
     // Typing changes only what you typed; the rest of the file stays byte-for-byte.
