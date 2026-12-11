@@ -170,13 +170,18 @@ body.no-sidebar #sidebar { display: none; }
 #title:empty:not(:focus)::before { content: "Untitled"; color: var(--muted); }
 #chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* Chips are even on both sides; the remove button grows in on hover instead of reserving space. */
-.chip { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; line-height: 1; background: var(--bg-hover); color: var(--soft); transition: padding .14s ease, color .12s; }
+.chip { position: relative; display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; line-height: 1; background: var(--bg-hover); color: var(--soft); }
 .chip button.open { padding: 0; line-height: 1; }
-.chip button.open:hover { color: var(--ink); }
-.chip .x { width: 0; height: 16px; margin-left: 0; display: grid; place-items: center; overflow: hidden; border-radius: 4px; color: var(--muted); opacity: 0; transition: width .14s ease, margin .14s ease, opacity .12s; }
-.chip:hover, .chip:focus-within { padding-right: 4px; }
-.chip:hover .x, .chip .x:focus-visible { width: 16px; margin-left: 3px; opacity: 1; }
-.chip .x:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+/* Remove: on hover an x appears over the chip's right end, as row actions take the time's place,
+   so the chip never changes size and nothing around it moves. */
+.chip .x {
+  position: absolute; top: 5px; right: 3px; width: 14px; height: 14px; display: grid; place-items: center;
+  border-radius: 4px; color: var(--muted); background: var(--bg-hover); box-shadow: -4px 0 4px var(--bg-hover);
+  opacity: 0; pointer-events: none; transition: opacity .12s;
+}
+.chip:hover .x, .chip .x:focus-visible { opacity: 1; pointer-events: auto; }
+.chip .x:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, var(--bg-hover)); }
+@media (hover: none) { .chip .x { opacity: 1; pointer-events: auto; } }
 .chip .x svg { width: 10px; height: 10px; stroke-width: 2.4; flex: none; }
 .chip.folder { font-style: italic; }
 .add-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; line-height: 1; color: var(--muted); border: 1px dashed var(--line); transition: color .12s, border-color .12s; }
@@ -306,7 +311,7 @@ body.no-sidebar #sidebar { display: none; }
 .sticky-note #note { padding: 10px 16px 16px; }
 .sticky-note #title { font-size: 18px; }
 .sticky-note #chips { margin-bottom: 8px; }
-.sticky-note .add-chip, .sticky-note .chip .x { display: none; }
+.sticky-note .add-chip { display: none; }
 .sticky-note .editor { font-size: 14px; }
 
 /* ---- Panes: the header button hides the sidebar, then the list; narrow windows do it for you ---- */
