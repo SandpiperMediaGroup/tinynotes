@@ -38,7 +38,7 @@ const theme = process.argv[2] || 'midnight', mode = process.argv[3] || 'dark';
     pick('.add-chip', 1).forEach(c => add('addchip', c, [['text', text(c)]]));
     pick('.row-top').forEach((r, i) => add('rowtop' + i, r, [['title', text(r.querySelector('.row-title'))], ['star', r.querySelector('.row-star') && box(r.querySelector('.row-star'))], ['time', text(r.querySelector('.row-time'))]]));
     pick('.row-meta').forEach((r, i) => add('rowmeta' + i, r, [['where', text(r.querySelector('.where'))], ['agent', r.querySelector('.agent-badge') && box(r.querySelector('.agent-badge'))]]));
-    pick('.group-head').forEach((r, i) => add('group' + i, r, [['label', text(r)], ['n', text(r.querySelector('.n'))]]));
+    pick('.group-head').forEach((r, i) => add('group' + i, r, [['label', text(r)]]));
     pick('.editor li.task').forEach((li, i) => { const t = text(li); add('task' + i, li, [['check', box(li.querySelector('.check'))], ['text', t]]); });
     const v = document.querySelector('#title-label'); add('title', v, [['heading', text(document.querySelector('#heading'))]]);
     pick('.sidebar-heading', 1).forEach(h => add('sbhead', h, [['label', text(h)], ['plus', box(h.querySelector('.icon svg'))]]));

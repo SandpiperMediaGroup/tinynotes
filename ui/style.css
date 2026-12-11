@@ -142,7 +142,8 @@ body.no-sidebar #sidebar { display: none; }
 #list > .group-head:first-child { padding-top: 16px; }
 .group-head:hover { color: var(--ink); }
 .group-head .group-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.group-head .n { font-weight: 500; opacity: .8; }
+/* The symbol's box hugs it, and the drawing's own margin is pulled back so its ink lines up with the row titles below. */
+.group-head .topic-symbol { width: 14px; height: 14px; margin-left: -2px; }
 .group-head .topic-symbol svg { width: 14px; height: 14px; }
 .group-head .agent-badge { width: 13px; height: 13px; }
 .group-chevron { display: grid; place-items: center; margin-left: auto; width: 14px; height: 14px; flex: none; transform: rotate(90deg); }
@@ -686,6 +687,8 @@ body.own-titlebar.compact-list #win-controls { margin-left: auto; }
 .row-topic { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .row-topic > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-topic .topic-symbol, .row-topic .topic-symbol svg { width: 13px; height: 13px; }
+/* Same as group headers: the first symbol's ink lines up with the title above it. */
+.row-meta > .where:first-child > .row-topic:first-child .topic-symbol { margin-left: -2px; }
 #topic-icon-menu { width: 340px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; padding: 10px; }
 #topic-icon-menu .menu-label { padding: 0 2px 8px; }
 #topic-icon-options { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; }
