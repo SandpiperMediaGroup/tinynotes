@@ -13,6 +13,7 @@ mod mcp;
 mod menu;
 mod notify;
 mod search;
+mod stickies;
 mod updates;
 
 fn main() {

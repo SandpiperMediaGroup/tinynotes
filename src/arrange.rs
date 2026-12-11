@@ -1,18 +1,14 @@
 //! Working with sticky notes as a group: lining them up, hiding and showing them all, collapsing
 //! one to its title strip, and finding which notes are open (for copying them all at once).
-//! Sticky note windows are labeled `note-<hash>` and load `index.html?note=<path>`.
+//! Opening, placing and remembering sticky windows is in stickies.rs.
 
 use crate::library::Res;
 use tauri::{AppHandle, Manager, PhysicalPosition, WebviewWindow};
 
-fn stickies(app: &AppHandle) -> Vec<WebviewWindow> {
-    app.webview_windows().into_iter().filter(|(l, _)| l.starts_with("note-")).map(|(_, w)| w).collect()
-}
+use crate::stickies::{is_sticky, path_of};
 
-/// The note path a sticky note window shows.
-fn path_of(w: &WebviewWindow) -> Option<String> {
-    let url = w.url().ok()?;
-    url.query_pairs().find(|(k, _)| k == "note").map(|(_, v)| v.into_owned())
+fn stickies(app: &AppHandle) -> Vec<WebviewWindow> {
+    app.webview_windows().into_iter().filter(|(l, _)| is_sticky(l)).map(|(_, w)| w).collect()
 }
 
 /// Open sticky notes in reading order: top to bottom, then left to right.
@@ -95,14 +91,17 @@ pub fn any_visible(app: &AppHandle) -> bool {
 /// Collapses a sticky note to its title strip, or opens it back to `height` (logical pixels).
 #[tauri::command]
 pub fn collapse_note(window: WebviewWindow, collapsed: bool, height: f64) -> Res<()> {
-    if !window.label().starts_with("note-") { return Err("Only sticky notes can be collapsed.".into()); }
+    if !is_sticky(window.label()) { return Err("Only sticky notes can be collapsed.".into()); }
+    let open_h = window.inner_size().map_err(|e| e.to_string())?.height;
     let width = window.inner_size().map_err(|e| e.to_string())?.to_logical::<f64>(window.scale_factor().unwrap_or(1.0)).width;
     let e = |e: tauri::Error| e.to_string();
     if collapsed {
         window.set_min_size(Some(tauri::LogicalSize::new(240.0, height))).map_err(e)?;
         window.set_size(tauri::LogicalSize::new(width, height)).map_err(e)?;
         window.set_resizable(false).map_err(e)?;
+        crate::stickies::set_collapsed(&window, Some(open_h));
     } else {
+        crate::stickies::set_collapsed(&window, None);
         window.set_resizable(true).map_err(e)?;
         window.set_min_size(Some(tauri::LogicalSize::new(240.0, 180.0))).map_err(e)?;
         window.set_size(tauri::LogicalSize::new(width, height.max(180.0))).map_err(e)?;

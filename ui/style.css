@@ -300,6 +300,10 @@ body.no-sidebar #sidebar { display: none; }
 .sticky-note header, .sticky-note #sidebar, .sticky-note #list-pane, .sticky-note #notice, .sticky-note #backlinks, .sticky-note #props, .sticky-note #no-note { display: none !important; }
 #note-handle { position: relative; height: 24px; flex: none; cursor: grab; background: color-mix(in srgb, var(--accent) 8%, transparent); }
 #note-handle:active { cursor: grabbing; }
+#new-sticky { position: absolute; top: 2px; left: 4px; width: 20px; height: 20px; border-radius: 0; opacity: .4; }
+#new-sticky svg { width: 14px; height: 14px; }
+.sticky-note:hover #new-sticky { opacity: 1; }
+.sticky-note.collapsed #new-sticky { top: 4px; }
 #note-handle .handle-tools { position: absolute; top: 2px; right: 4px; display: flex; gap: 2px; }
 #note-handle .handle-tools .icon { width: 20px; height: 20px; border-radius: 0; opacity: .4; }
 #note-handle .handle-tools svg { width: 14px; height: 14px; }
@@ -312,7 +316,7 @@ body.no-sidebar #sidebar { display: none; }
 /* Collapsed: only the strip, with the note's title in it. */
 .sticky-note.collapsed { overflow: hidden; }
 .sticky-note.collapsed #note-handle { height: 28px; display: flex; align-items: center; }
-.sticky-note.collapsed #handle-title { display: block; padding: 0 76px 0 10px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); pointer-events: none; }
+.sticky-note.collapsed #handle-title { display: block; padding: 0 76px 0 30px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); pointer-events: none; }
 .sticky-note.collapsed #note-handle .handle-tools { top: 4px; }
 .sticky-note.collapsed #note-handle ~ :not(#note-handle) { display: none !important; }
 .sticky-note #note { padding: 10px 16px 16px; }

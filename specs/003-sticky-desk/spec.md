@@ -1,6 +1,6 @@
 # Feature Specification: Sticky notes on the desk, then into OneNote
 
-**Feature Branch**: `002-sticky-desk`
+**Feature Branch**: `003-sticky-desk`
 
 **Created**: 2026-12-11
 
@@ -16,8 +16,8 @@ someone can have both apps' sticky notes on their desktop, tell them apart, and 
 functionality."
 
 The + button on a sticky note, placing new notes beside it, and reopening sticky notes after a restart
-are a sibling feature (Windows Sticky Notes parity) built separately. This spec builds on it and must
-not duplicate it.
+are `specs/002-sticky-new-note` (PR 4). This spec builds on it: `src/stickies.rs` owns sticky windows
+and `stickies.json`; this feature adds a `collapsed` flag to each remembered entry.
 
 ## User Scenarios & Testing
 
@@ -63,7 +63,7 @@ bottom, left to right), each under its own title, ready to paste into one OneNot
 Drag a sticky note onto another to stack them: one window with the top note's strip showing a count
 (for example "3"); clicking the count fans the stack into a short list of titles to switch between, and
 dragging a title out unstacks it. A stack copies as all of its notes. Stacks are saved with the open
-sticky notes (sibling feature's `stickies.json`, a `stack` id per entry), never in the notes themselves.
+sticky notes (`stickies.json`, a `stack` id per entry), never in the notes themselves.
 
 ### User Story 5 - Both apps on one desk (Priority: P4, proposed)
 
@@ -95,6 +95,6 @@ Arrange works per app; arranging both apps' notes together is out of scope.
 
 1. Should Copy All also close or hide the sticky notes after copying (a "move to OneNote" feel), or is
    copying enough? Current answer: copying only; nothing is closed.
-2. Collapsed state is not yet remembered across restarts; it should go into the sibling feature's
-   `stickies.json` entry as an optional `collapsed` field once that lands.
+2. A rolled-up note is remembered rolled up (`collapsed` in its `stickies.json` entry, with its open
+   height kept as `h`) and comes back that way after a restart.
 3. Stacks (P3): worth building now, or after people use collapse and arrange?

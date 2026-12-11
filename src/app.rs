@@ -3,7 +3,7 @@
 //! computer through a synced folder, and tells every window when something changed.
 
 use crate::library::{self, Library, Organize, Res};
-use crate::{launch, links, notify, search};
+use crate::{launch, links, notify, search, stickies};
 use std::collections::HashSet;
 use serde_json::{json, Value};
 use std::sync::Mutex;
@@ -52,7 +52,7 @@ pub fn run(background: bool) {
         .invoke_handler(tauri::generate_handler![
             library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
-            create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
+            create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
             open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app,
             crate::clipboard::copy_rich, crate::clipboard::image_data,
             crate::arrange::sticky_paths, crate::arrange::arrange_stickies, crate::arrange::set_stickies_visible, crate::arrange::collapse_note
@@ -95,16 +95,31 @@ pub fn run(background: bool) {
             if let Some(w) = app.get_webview_window("main") { let _ = w.set_decorations(false); }
             if let Some(r) = library::root() { crate::menu::set_folder(app.handle(), &r.to_string_lossy()); }
             if !background { show(app.handle()); }
+            // Bring back the sticky notes that were open when TinyNotes last quit.
+            let handle = app.handle().clone();
+            let titles = app.state::<Shared>().with(|l| Ok(l.notes.iter().map(|n| (n.path.clone(), n.title.clone())).collect::<std::collections::HashMap<_, _>>())).unwrap_or_default();
+            stickies::restore(&handle, |p| titles.get(p).cloned());
             watch(app.handle().clone(), identity_just_registered);
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the main window tucks it away; quit from the tray menu.
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" {
+            let quitting = QUIT_FLUSHED.load(std::sync::atomic::Ordering::SeqCst);
+            match event {
+                // Closing the main window tucks it away; quit from the tray menu.
+                WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
                     api.prevent_close();
                     let _ = window.hide();
                 }
+                // Closing a sticky note (X, Cmd+W, Alt+F4) means it shouldn't come back after a
+                // restart. Quitting keeps them, like Windows Sticky Notes.
+                WindowEvent::CloseRequested { .. } if stickies::is_sticky(window.label()) && !quitting => {
+                    if let Some(w) = window.app_handle().get_webview_window(window.label()) { stickies::forget_window(&w); }
+                }
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) if stickies::is_sticky(window.label()) && !quitting => {
+                    if let Some(w) = window.app_handle().get_webview_window(window.label()) { stickies::remember(&w); }
+                }
+                WindowEvent::Destroyed if stickies::is_sticky(window.label()) => stickies::closed(window.label()),
+                _ => {}
             }
         })
         .build(tauri::generate_context!())
@@ -232,9 +247,9 @@ async fn pick_library(app: AppHandle, window: tauri::WebviewWindow, state: State
     library::set_root(&dir)?;
     crate::menu::set_folder(&app, &dir.to_string_lossy());
     if let Ok(mut g) = state.0.lock() { *g = Some(Library::load(&dir)); }
-    // Sticky notes belong to the old library.
+    // Sticky notes belong to the old library; they come back when it's chosen again.
     for (label, window) in app.webview_windows() {
-        if label.starts_with("note-") { let _ = window.close(); }
+        if stickies::is_sticky(&label) { let _ = window.destroy(); }
     }
     changed(&app);
     let _ = app.emit_to("main", "library-switched", ());
@@ -314,7 +329,9 @@ fn save_note(app: AppHandle, state: State<Shared>, path: String, raw: String, ex
 
 #[tauri::command]
 fn set_title(app: AppHandle, state: State<Shared>, path: String, title: String) -> Res<Value> {
+    let old = path.clone();
     let (path, modified) = state.with(|l| { let p = l.set_title(&path, &title)?; let m = l.modified_of(&p); Ok((p, m)) })?;
+    stickies::renamed(&old, &path);
     changed(&app);
     Ok(json!({"path": path, "modified": modified}))
 }
@@ -336,7 +353,7 @@ fn set_starred(app: AppHandle, state: State<Shared>, path: String, starred: bool
 #[tauri::command]
 fn trash_note(app: AppHandle, state: State<Shared>, path: String) -> Res<()> {
     state.with(|l| l.trash(&path))?;
-    if let Some(w) = app.get_webview_window(&sticky_label(&path)) { let _ = w.close(); }
+    if let Some(w) = stickies::window_for(&app, &path) { let _ = w.close(); }
     changed(&app);
     Ok(())
 }
@@ -371,37 +388,19 @@ fn remove_topic(app: AppHandle, state: State<Shared>, name: String) -> Res<Vec<l
 
 // ---- windows ----
 
-fn sticky_label(path: &str) -> String {
-    let h = path.bytes().fold(1469598103934665603u64, |h, b| (h ^ b as u64).wrapping_mul(1099511628211));
-    format!("note-{h:016x}")
-}
-
-fn encode(s: &str) -> String {
-    s.bytes().map(|b| match b {
-        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-        _ => format!("%{b:02X}"),
-    }).collect()
-}
-
 #[tauri::command]
 async fn open_sticky(app: AppHandle, state: State<'_, Shared>, path: String) -> Res<()> {
     let title = state.with(|l| { library::check_rel(&path)?; Ok(l.get(&path).ok_or("That note is gone.")?.title.clone()) })?;
-    let label = sticky_label(&path);
-    if let Some(window) = app.get_webview_window(&label) {
-        window.unminimize().map_err(|e| e.to_string())?;
-        window.show().map_err(|e| e.to_string())?;
-        return window.set_focus().map_err(|e| e.to_string());
-    }
-    tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(format!("index.html?note={}", encode(&path)).into()))
-        .title(format!("{title} — TinyNotes"))
-        .inner_size(340.0, 360.0)
-        .min_inner_size(240.0, 180.0)
-        .decorations(false)
-        .shadow(true)
-        .disable_drag_drop_handler()
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    stickies::open(&app, &path, &title, stickies::Place::Default)
+}
+
+/// The + on a sticky note: a new note, in the same topics, as a sticky note beside this one.
+#[tauri::command]
+async fn new_sticky(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, Shared>, topics: Vec<String>) -> Res<()> {
+    if !stickies::is_sticky(window.label()) { return Err("Only sticky notes can do this.".into()); }
+    let (path, title) = state.with(|l| { let p = l.create("Untitled", "", &topics, None)?; let t = l.get(&p).map(|n| n.title.clone()).unwrap_or_default(); Ok((p, t)) })?;
+    changed(&app);
+    stickies::open(&app, &path, &title, stickies::Place::Beside(window))
 }
 
 #[tauri::command]

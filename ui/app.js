@@ -546,6 +546,7 @@ async function retitle() {
   try {
     const r = await invoke('set_title', { path: note.path, title });
     state.selected = r.path;
+    if (stickyPath && r.path !== note.path) history.replaceState(null, '', '?note=' + encodeURIComponent(r.path));
     const data = await invoke('read_note', { path: r.path });
     const focused = document.activeElement === $('title');
     if (state.note === note) showNote(data);
@@ -1029,6 +1030,7 @@ document.addEventListener('keydown', e => {
   const key = e.key.toLowerCase();
   if (document.body.classList.contains('no-folder') && mod && (key === 'k' || key === 'n')) { e.preventDefault(); return; }
   if (mod && key === 'k' && !($('editor').contains(document.activeElement) && !getSelection().isCollapsed)) { e.preventDefault(); openSearch(); }
+  else if (mod && key === 'n' && !e.shiftKey && stickyPath) { e.preventDefault(); newSticky(); }
   else if (mod && key === 'n' && !e.shiftKey && !stickyPath) { e.preventDefault(); runMenu('new-note'); }
   else if (mod && key === ',') { e.preventDefault(); runMenu('settings'); }
   else if (mod && key === 'w' && stickyPath) { e.preventDefault(); editor.flush(); state.saving.then(() => invoke('close_note')); }
@@ -1047,8 +1049,18 @@ if (stickyPath) {
     invoke('drag_note');
   });
   $('close-note').onclick = () => { editor.flush(); state.saving.then(() => invoke('close_note')); };
+  $('new-sticky').onclick = newSticky;
   $('collapse-note').onclick = () => toggleCollapsed();
   $('copy-sticky').onclick = () => copyNote();
+}
+// A sticky note that was rolled up when the app quit comes back rolled up.
+const startCollapsed = new URLSearchParams(location.search).has('collapsed');
+
+/** The + on a sticky note: a new note in the same topics, as a sticky note beside this one. */
+async function newSticky() {
+  editor.flush();
+  await state.saving;
+  try { await call('new_sticky', { topics: state.note?.ownTopics || [] }); } catch {}
 }
 
 // Collapsing keeps only the strip at the top, with the note's title in it, like a rolled-up
@@ -1135,7 +1147,10 @@ document.addEventListener('keydown', e => {
 (async () => {
   await refresh();
   if (stickyPath) {
-    await selectNote(stickyPath);
+    await selectNote(stickyPath, { fresh: new URLSearchParams(location.search).has('fresh') });
+    if (startCollapsed) toggleCollapsed(true);
+    // Reloading shows the note as it is now, not as a new note.
+    history.replaceState(null, '', '?note=' + encodeURIComponent(stickyPath));
     return;
   }
   showOnboarding(false);

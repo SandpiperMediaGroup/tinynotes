@@ -1,4 +1,4 @@
-# Tasks: 002-sticky-desk
+# Tasks: 003-sticky-desk
 
 - [x] T001 `ui/clipboard.js`: Markdown → portable HTML (headings, lists, ☐/☑, tables, callouts, code, links, images)
 - [x] T002 Editor copy and cut write HTML plus Markdown (`ui/cm-editor.js`); images upgraded after reading
@@ -11,6 +11,6 @@
 - [x] T009 README, Basics, Settings shortcut, AGENTS.md
 - [ ] T010 Manual: paste into OneNote for Windows and Mac (formatting, checklist, table, image)
 - [ ] T011 Manual: resize from edges, collapse, arrange and hide/show on Windows and macOS
-- [ ] T012 Remember collapsed state in `stickies.json` (after the sibling feature merges)
+- [x] T012 Remember collapsed state in `stickies.json` (`collapsed`, open height kept in `h`)
 - [ ] T013 Stacks (P3), if approved
 - [ ] T014 Port to TinyTasks with a per-app strip mark (P4)
