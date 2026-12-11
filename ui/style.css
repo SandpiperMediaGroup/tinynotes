@@ -107,11 +107,14 @@ body.no-sidebar #sidebar { display: none; }
 }
 .sub-mark { font-size: 13px; color: var(--muted); }
 /* The chevron takes the icon's place on hover; there's no separate chevron column. */
-.nav-row .chevron { display: none; width: 16px; height: 16px; place-items: center; color: var(--muted); border-radius: 4px; }
-.nav-row .chevron svg { width: 14px; height: 14px; transition: transform .12s; }
+/* Both sit in the same 16px box at all times and only fade, so nothing reflows or turns on hover;
+   the turn plays only when the topic is opened or closed (.just-toggled). */
+.nav-icon:has(.chevron) { position: relative; }
+.nav-row .chevron { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; color: var(--muted); border-radius: 4px; }
+.nav-row .chevron svg { width: 14px; height: 14px; }
 .nav-row[data-open="true"] .chevron svg { transform: rotate(90deg); }
-.nav-row.has-children:hover .chevron, .nav-row.has-children:focus-within .chevron { display: grid; }
-.nav-row.has-children:hover .topic-icon, .nav-row.has-children:focus-within .topic-icon { display: none; }
+.nav-row.has-children:hover .chevron, .nav-row.has-children:focus-within .chevron { opacity: 1; }
+.nav-row.has-children:hover .topic-icon, .nav-row.has-children:focus-within .topic-icon { visibility: hidden; }
 .nav-row .more { display: none; width: 20px; height: 20px; place-items: center; border-radius: 5px; color: var(--muted); }
 .nav-row .more svg { width: 14px; height: 14px; }
 /* The ⋯ takes the count's place on hover, so counts line up with the counts and + above. */
@@ -142,7 +145,8 @@ body.no-sidebar #sidebar { display: none; }
 .group-head .n { font-weight: 500; opacity: .8; }
 .group-head .topic-symbol svg { width: 14px; height: 14px; }
 .group-head .agent-badge { width: 13px; height: 13px; }
-.group-chevron { margin-left: auto; font-size: 17px; line-height: 14px; width: 10px; transform: rotate(90deg); }
+.group-chevron { display: grid; place-items: center; margin-left: auto; width: 14px; height: 14px; flex: none; transform: rotate(90deg); }
+.group-chevron svg { width: 14px; height: 14px; }
 .group-head[aria-expanded="false"] .group-chevron { transform: none; }
 @media (hover: hover) and (pointer: fine) {
   .group-chevron { opacity: 0; }

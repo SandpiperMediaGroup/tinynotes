@@ -52,7 +52,12 @@ fs.mkdirSync(out, { recursive: true });
     // Topics: subtopic hidden until expanded; chevron replaces the icon on hover.
     const projects = page.locator('.topic-row[data-topic="Projects"]');
     assert.equal(await page.locator('.topic-row[data-topic="Projects/Website refresh"]').count(), 0);
+    const chevBox = () => projects.locator('.chevron svg').evaluate(e => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height, getComputedStyle(e).transitionProperty]; });
+    const restingChev = await chevBox();
+    assert.equal(await projects.locator('.chevron').evaluate(e => getComputedStyle(e).opacity), '0');
     await projects.hover();
+    assert.equal(await projects.locator('.chevron').evaluate(e => getComputedStyle(e).opacity), '1', 'chevron on hover');
+    assert.deepEqual(await chevBox(), restingChev, 'the chevron doesn\u2019t move or turn on hover');
     assert.equal(await projects.locator('.chevron').isVisible(), true, 'chevron on hover');
     assert.equal(await projects.locator('.topic-icon').isVisible(), false, 'icon hidden on hover');
     await projects.locator('.chevron').click();
