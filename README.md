@@ -8,9 +8,7 @@ Point it at a folder of Markdown, including an existing Obsidian vault, and just
 as you type. Your AI agents can search, read, and write notes over MCP, and you get a desktop
 notification when one adds a note.
 
-Built with Rust + [Tauri](https://tauri.app), like TinyTasks. Runs on macOS and Windows. The app has
-been built and tested on Linux in CI and in a browser with a mocked desktop bridge; native macOS and
-Windows windows still need a hands-on pass before the first release.
+Built with Rust + [Tauri](https://tauri.app), like TinyTasks. Runs on macOS and Windows.
 
 ## Set it up with your agent
 
@@ -30,11 +28,17 @@ its local copy of that folder.
 
 ## Download
 
-There is no published release yet. When there is, the Windows setup executable, a portable ZIP, and a
-signed, notarized universal Mac DMG will be on the
-[latest release](https://github.com/SandpiperMediaGroup/tinynotes/releases/latest) page, the same way
-TinyTasks ships. Until then, [build it from source](#build). Release maintainers can follow
-[the release guide](docs/RELEASING.md).
+Download from the [latest release](https://github.com/SandpiperMediaGroup/tinynotes/releases/latest).
+
+**Mac:** open the universal DMG (Apple silicon and Intel) and drag **TinyNotes.app** to
+**Applications** before launching it. A ZIP download is also available. Both the app and DMG are
+Developer ID signed, notarized by Apple, and carry their notarization tickets.
+
+**Windows x64:** run the setup executable, or extract the portable ZIP and run `tinynotes.exe`. The
+installer adds WebView2 when needed; the portable ZIP needs it already installed. Windows binaries are
+unsigned.
+
+Or [build it from source](#build). Release maintainers can follow [the release guide](docs/RELEASING.md).
 
 For MCP setup, the installed Mac executable will be `/Applications/TinyNotes.app/Contents/MacOS/tinynotes`.
 
