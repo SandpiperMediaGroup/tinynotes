@@ -698,6 +698,11 @@ html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidde
 .cm-drop-col { width: 2px; } .cm-drop-row { height: 2px; }
 .cm-table-menu { min-width: 180px; z-index: 40; }
 .cm-table-menu.no-checks button::after { display: none; }
+.cm-insert-menu { min-width: 180px; max-height: 320px; overflow-y: auto; z-index: 40; }
+.cm-insert-menu button::after { display: none; }
+.cm-insert-menu button:hover { background: none; }
+.cm-insert-menu button[aria-selected="true"] { background: var(--bg-hover); }
+.cm-insert-menu .glyph { width: 16px; flex: none; text-align: center; font-weight: 700; color: var(--muted); }
 /* In a table cell, the toolbar offers only what a cell can hold. */
 .format-bar.in-table [data-cmd="heading"], .format-bar.in-table [data-cmd="bullets"], .format-bar.in-table [data-cmd="checklist"],
 .format-bar.in-table [data-cmd="quote"], .format-bar.in-table .sep:nth-of-type(1) { display: none; }
