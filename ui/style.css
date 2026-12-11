@@ -310,13 +310,11 @@ body.no-sidebar #sidebar { display: none; }
 .sticky-note:hover #note-handle .handle-tools .icon { opacity: 1; }
 #copy-sticky .ok, #copy-sticky.done svg:not(.ok) { display: none; }
 #copy-sticky.done .ok { display: block; }
-#collapse-note .down, .sticky-note.collapsed #collapse-note .up { display: none; }
-.sticky-note.collapsed #collapse-note .down { display: block; }
 #handle-title { display: none; }
 /* Collapsed: only the strip, with the note's title in it. */
 .sticky-note.collapsed { overflow: hidden; }
 .sticky-note.collapsed #note-handle { height: 28px; display: flex; align-items: center; }
-.sticky-note.collapsed #handle-title { display: block; padding: 0 76px 0 30px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); pointer-events: none; }
+.sticky-note.collapsed #handle-title { display: block; padding: 0 54px 0 30px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); pointer-events: none; }
 .sticky-note.collapsed #note-handle .handle-tools { top: 4px; }
 .sticky-note.collapsed #note-handle ~ :not(#note-handle) { display: none !important; }
 .sticky-note #note { padding: 10px 16px 16px; }

@@ -1050,7 +1050,6 @@ if (stickyPath) {
   });
   $('close-note').onclick = () => { editor.flush(); state.saving.then(() => invoke('close_note')); };
   $('new-sticky').onclick = newSticky;
-  $('collapse-note').onclick = () => toggleCollapsed();
   $('copy-sticky').onclick = () => copyNote();
 }
 // A sticky note that was rolled up when the app quit comes back rolled up.
@@ -1073,8 +1072,6 @@ function toggleCollapsed(force) {
   if (collapse) { editor.flush(); openHeight = window.innerHeight; }
   $('handle-title').textContent = state.note?.title || '';
   document.body.classList.toggle('collapsed', collapse);
-  $('collapse-note').setAttribute('aria-label', collapse ? 'Expand note' : 'Collapse note');
-  $('collapse-note').title = collapse ? 'Expand note' : 'Collapse note';
   invoke('collapse_note', { collapsed: collapse, height: collapse ? STRIP : (openHeight || 360) }).catch(() => {});
 }
 

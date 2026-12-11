@@ -6,7 +6,7 @@
 - [x] T004 Copy Note: ⋯ menu, row menu, sticky strip button, Edit › Copy Note (⇧⌘C), to the window in front
 - [x] T005 `src/arrange.rs`: `sticky_paths`, `arrange_stickies` (grid in the work area), `set_stickies_visible`, `collapse_note`
 - [x] T006 File › Sticky Notes submenu and tray items: Copy All, Arrange, Hide or Show
-- [x] T007 Collapse to a titled strip (arrow or double-click), restore height
+- [x] T007 Collapse to a titled strip (double-click the strip), restore height
 - [x] T008 `scripts/copy-smoke.cjs`; Rust tests for the grid and image types
 - [x] T009 README, Basics, Settings shortcut, AGENTS.md
 - [ ] T010 Manual: paste into OneNote for Windows and Mac (formatting, checklist, table, image)

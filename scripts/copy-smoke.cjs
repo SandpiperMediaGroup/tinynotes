@@ -105,7 +105,7 @@ const url = q => pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).h
     await sticky.locator('#copy-sticky').click();
     await sticky.waitForFunction(() => window.testState.rich && document.querySelector('#copy-sticky').classList.contains('done'));
     assert.match(await sticky.evaluate(() => testState.rich.html), /^<h1>Launch day notes<\/h1>/);
-    await sticky.locator('#collapse-note').click();
+    await sticky.locator('#note-handle').dblclick({ position: { x: 60, y: 10 } });
     assert.ok(await sticky.evaluate(() => document.body.classList.contains('collapsed')));
     const call = await sticky.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').pop().a);
     assert.deepEqual(call, { collapsed: true, height: 28 });

@@ -48,7 +48,7 @@ bottom, left to right), each under its own title, ready to paste into one OneNot
 
 ### User Story 3 - Keep a crowded desk tidy (Priority: P2)
 
-1. **Collapse**: the arrow in a sticky note's strip, or a double-click on the strip, rolls the note up
+1. **Collapse**: a double-click on a sticky note's strip rolls the note up
    to a 28 px strip showing its title. The same again opens it to its earlier height. A collapsed note
    can't be resized.
 2. **Arrange**: Arrange Sticky Notes lines every sticky note up in rows from the top left of the
