@@ -254,13 +254,13 @@ function groupsFor(notes) {
     else if (L.group === 'agent') n.agent ? add('a' + agentName(n.agent).toLowerCase(), agentName(n.agent), n) : add('', 'You', n);
     else if (L.group === 'topic' && inside) {
       const t = subtopicOf(n);
-      if (!t) add('', topicByName(inside)?.name.split('/').pop() || topicLabel(inside), n, { topic: topicByName(inside) });
-      else add(t.toLowerCase(), topicLabel(t), n, { topic: topicByName(t) });
+      if (!t) add('', topicByName(inside)?.name.split('/').pop() || topicLabel(inside), n, { topic: topicByName(inside), says: inside });
+      else add(t.toLowerCase(), topicLabel(t), n, { topic: topicByName(t), says: t });
     }
     else if (L.group === 'topic') {
       const t = n.topics[0];
       if (!t) add('', 'No topic', n);
-      else add(t.toLowerCase(), t.split('/').join(' › '), n, { topic: topicByName(t) });
+      else add(t.toLowerCase(), t.split('/').join(' › '), n, { topic: topicByName(t), says: t });
     }
   }
   const list = [...groups.values()];
@@ -270,12 +270,15 @@ function groupsFor(notes) {
   return list;
 }
 
-function rowHtml(n, hit) {
+// A row leaves out whatever its group header already says, as in TinyTasks: the group's topic
+// (and the topics above it), or the agent. A note's other topics still show.
+function rowHtml(n, hit, group) {
   const P = state.properties;
+  const shown = group?.says ? n.topics.filter(t => !under(group.says, t)) : n.topics;
   const pre = hit ? `${esc(hit.snippet.pre)}<mark>${esc(hit.snippet.hit)}</mark>${esc(hit.snippet.post)}` : esc(n.preview);
-  const where = P.topics && n.topics.length
-    ? n.topics.map(t => `<span class="row-topic">${topicIcon(topicByName(t))}<span>${esc(t.split('/').join(' › '))}</span></span>`).join('') : '';
-  const agent = P.agent && n.agent ? agentBadge(n.agent) : '';
+  const where = P.topics && shown.length
+    ? shown.map(t => `<span class="row-topic">${topicIcon(topicByName(t))}<span>${esc(t.split('/').join(' › '))}</span></span>`).join('') : '';
+  const agent = P.agent && n.agent && !(group && state.layout.group === 'agent') ? agentBadge(n.agent) : '';
   const time = P.updated ? esc(when(n.modified)) : '';
   const meta = (where ? `<span class="where">${where}</span>` : '') + agent + (time ? `<span class="time-sub">${time}</span>` : '');
   return `<div class="row" role="listitem" tabindex="0" data-path="${esc(n.path)}" aria-selected="${n.path === state.selected}">
@@ -307,7 +310,7 @@ function renderList() {
           : state.layout.group === 'agent' && g.key ? agentBadge(g.rows[0].agent) : '';
         html += `<button class="group-head" data-fold="${esc(fold)}" aria-expanded="${!shut}" aria-label="${esc(g.label)}, ${g.rows.length} notes">${icon}<span class="group-label">${esc(g.label)}</span><span class="n">${g.rows.length}</span><span class="group-chevron" aria-hidden="true">›</span></button>`;
       }
-      if (!shut) html += g.rows.map(n => rowHtml(n)).join('');
+      if (!shut) html += g.rows.map(n => rowHtml(n, null, g.label ? g : null)).join('');
     }
     $('empty').textContent = state.view.kind === 'starred' ? 'Star notes to keep them here.'
       : state.view.kind === 'agents' ? 'Notes your agents write will show up here.'

@@ -167,6 +167,9 @@ fs.mkdirSync(out, { recursive: true });
     const heads = () => page.locator('.group-head .group-label').allTextContents();
     assert.deepEqual(await heads(), ['Projects › Website refresh', 'Reading', 'No topic']);
     assert.equal(await page.locator('.row').count(), 4, 'no note shows twice');
+    // A row leaves out the topic its group already names, but keeps its other topics.
+    assert.deepEqual(await page.locator('.row', { hasText: 'Launch day notes' }).locator('.row-topic').allTextContents(), ['Launches']);
+    assert.equal(await page.locator('.row', { has: page.locator('.row-title', { hasText: 'Redirect map' }) }).locator('.row-topic').count(), 0);
     await page.click('#group'); await page.click('#group-direction'); await page.keyboard.press('Escape');
     assert.deepEqual(await heads(), ['Reading', 'Projects › Website refresh', 'No topic']);
     await page.click('#group'); await page.click('#group-direction'); await page.keyboard.press('Escape');
