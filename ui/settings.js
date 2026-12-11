@@ -26,31 +26,8 @@ for (const key of settings.querySelectorAll("[data-key]")) {
   key.setAttribute("aria-label", primary ? (macKeyboard ? "Command" : "Control") : (macKeyboard ? "Option" : "Alt"));
 }
 
-for (const input of $("appearance-modes").querySelectorAll("input")) {
-  input.onchange = () => { if (input.checked) tinyThemes.setMode(input.value); };
-}
-for (const theme of tinyThemes.catalog) {
-  const card = document.createElement("label");
-  card.className = "theme-card";
-  card.innerHTML = '<input type="radio" name="theme"><span class="theme-preview" aria-hidden="true"><span class="theme-selected">✓</span><span class="theme-sample"><i></i><b></b></span><span class="theme-sample"><i></i><b></b></span></span><span class="theme-name"></span><span class="theme-description"></span>';
-  const input = card.querySelector("input");
-  input.value = theme.id;
-  input.setAttribute("aria-label", theme.name);
-  input.onchange = () => { if (input.checked) tinyThemes.select(theme.id); };
-  card.querySelector(".theme-name").textContent = theme.name;
-  card.querySelector(".theme-description").textContent = theme.description;
-  $("themes").appendChild(card);
-}
-function updateThemes() {
-  for (const input of $("appearance-modes").querySelectorAll("input")) input.checked = input.value === tinyThemes.mode;
-  for (const card of $("themes").children) {
-    const input = card.querySelector("input");
-    input.checked = input.value === tinyThemes.current;
-    tinyThemes.paint(card.querySelector(".theme-preview"), tinyThemes.catalog.find(t => t.id === input.value));
-  }
-}
-window.addEventListener("themechange", updateThemes);
-updateThemes();
+tinyThemeCards($("appearance-modes"), $("themes"));
+tinyAssistants.render($("assistants"), $("assistants-status"));
 
 let mcpConfiguration = "";
 invoke("app_info").then(info => {

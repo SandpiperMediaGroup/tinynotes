@@ -10,7 +10,7 @@ vaults. It is the sibling of [TinyTasks](https://github.com/SandpiperMediaGroup/
 look and behave like it: same themes, header menu, sizes, sticky notes and agent setup.
 
 - **Rust + Tauri 2** in `src/`: `app.rs` (window, tray and commands), `menu.rs` (the menu bar on macOS, the header's menu button on Windows and Linux; items send a `menu` event to the main window), `library.rs` (reading and writing
-  notes), `clipboard.rs` (rich copy), `arrange.rs` (sticky notes as a group), `stacks.rs` (sticky note stacks), `layers.rs` (keeps sticky notes back when the main window comes forward on macOS), `frontmatter.rs`, `images.rs` (finding and saving images), `links.rs` (wikilinks and backlinks), `search.rs`, `mcp.rs` (the
+  notes), `clipboard.rs` (rich copy), `arrange.rs` (sticky notes as a group), `stacks.rs` (sticky note stacks), `layers.rs` (keeps sticky notes back when the main window comes forward on macOS), `frontmatter.rs`, `images.rs` (finding and saving images), `links.rs` (wikilinks and backlinks), `assistants.rs` (connects AI apps' MCP settings), `appicon.rs` (the app icon per theme), `search.rs`, `mcp.rs` (the
   `tinynotes mcp` stdio server), `launch.rs`, `notify.rs`, `updates.rs`.
 - **Vanilla JavaScript UI** in `ui/` with no build step. `app.js` runs the main window, `cm-editor.js` is
   the editor (CodeMirror drawn as rich text), `markdown.js` renders Markdown, and `clipboard.js` turns it into HTML for copying.
@@ -50,6 +50,7 @@ node scripts/copy-smoke.cjs                  # copying as rich text, sticky note
 node scripts/stack-smoke.cjs                 # sticky note stacks: strips, bring forward, unstack, copy
 node scripts/settings-smoke.cjs              # Settings sections sidebar
 node scripts/touches-smoke.cjs               # [[ list, find in note, word count, all commands, create from search
+node scripts/welcome-smoke.cjs               # first start (folder, look, AI apps), theme cards, theme contrast
 ```
 
 The UI scripts need Playwright. Browser checks use a mocked backend, so they don't prove native

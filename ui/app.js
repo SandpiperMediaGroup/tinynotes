@@ -137,6 +137,12 @@ function splitRaw(raw) {
 
 async function loadAll() {
   state.lib = await invoke('library_state');
+  // Someone who already has a folder when the app starts has been through the first start
+  // (or set up before it asked about looks and AI apps), so it won't ask again.
+  if (!loadAll.seen) {
+    loadAll.seen = true;
+    try { if (state.lib.chosen && !stickyPath && localStorage.getItem('onboarded') == null) localStorage.setItem('onboarded', '1'); } catch {}
+  }
   if (!state.lib.chosen || state.lib.missing) { state.notes = []; state.topics = []; }
   else {
     [state.notes, state.topics] = await Promise.all([invoke('list_notes'), invoke('list_topics')]);

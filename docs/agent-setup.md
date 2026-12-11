@@ -51,6 +51,10 @@ Show the plan, wait for approval, then edit only the `topics` property (directly
 
 ## 4. Connect your agents
 
+For Claude (desktop), Cursor and Windsurf the user can do this themselves: the welcome window's last
+step, or **Settings › Agents**, has a **Connect** button per app that adds the entry below to that
+app's settings file (keeping everything else and leaving a `.bak` copy). Otherwise, or for any other client:
+
 Add a stdio MCP server named `tinynotes` with the executable and the argument `mcp`:
 
 ```json
