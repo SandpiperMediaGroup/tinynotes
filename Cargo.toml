@@ -10,7 +10,7 @@ repository = "https://github.com/SandpiperMediaGroup/tinynotes"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "custom-protocol", "protocol-asset"] }
+tauri = { version = "2", features = ["tray-icon", "image-png", "custom-protocol", "protocol-asset"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-dialog = "2"
 # Windows 11 snap layouts on the main window's own maximize button (does nothing elsewhere).
