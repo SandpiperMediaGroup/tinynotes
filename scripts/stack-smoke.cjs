@@ -78,12 +78,31 @@ const BOOKS = 'Reading/Books.md';
     const html = await page.evaluate(() => testState.rich.html);
     assert.ok(html.indexOf('<h1>Redirect map</h1>') < html.indexOf('<h1>Launch day notes</h1>') && html.indexOf('<h1>Launch day notes</h1>') < html.indexOf('<h1>Books</h1>'));
 
+    // Dragging any strip moves the whole stack and doesn't bring that note forward.
+    await page.evaluate(() => { testState.calls.length = 0; });
+    const strip = await page.locator('.stack-tab', { hasText: 'Redirect map' }).boundingBox();
+    await page.mouse.move(strip.x + 60, strip.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(strip.x + 120, strip.y + 60, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForFunction(() => testState.calls.some(c => c.cmd === 'drag_end'));
+    assert.equal(await page.evaluate(() => testState.calls.find(c => c.cmd.startsWith('drag_')).cmd), 'drag_start');
+    assert.equal(await page.locator('#title').textContent(), 'Books', 'dragging a strip leaves the front note in front');
+    assert.ok(!(await page.evaluate(() => testState.calls.some(c => c.cmd === 'stack_front'))));
+
+    // Right-click a strip, Unstack: only that note leaves the stack.
+    await page.locator('.stack-tab', { hasText: 'Redirect map' }).click({ button: 'right' });
+    await page.locator('#stack-menu [data-action="unstack"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.stack-tab').length === 1);
+    assert.deepEqual(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'unstack').map(c => c.a.path)), [MAP]);
+    assert.deepEqual(await page.locator('.stack-tab').allTextContents(), ['Launch day notes']);
+
     // Unstack all: each note behind leaves the stack and the window shrinks back.
     await page.locator('#note-handle').click({ button: 'right', position: { x: 120, y: 10 } });
     await page.locator('#stack-menu [data-action="unstack-all"]').click();
     await page.waitForFunction(() => document.querySelectorAll('.stack-tab').length === 0);
     const calls = await page.evaluate(() => testState.calls.filter(c => c.cmd === 'unstack').map(c => c.a.path));
-    assert.deepEqual(calls, [MAP, NOTE]);
+    assert.deepEqual(calls, [MAP, NOTE], 'Unstack, then Unstack all');
     assert.ok(await page.locator('#stack-tabs').isHidden());
 
     // Dragging the strip moves the window through the app (so a drop can stack).

@@ -113,16 +113,23 @@ pub fn stack_front(window: WebviewWindow, path: String) -> Res<()> {
     Ok(())
 }
 
-/// Takes a note out of the stack as its own sticky note: at a screen point (logical pixels)
-/// when dragged out, otherwise beside the stack.
+/// Takes a note (in front or behind) out of the stack as its own sticky note: at a screen point
+/// (logical pixels) when one is given, otherwise beside the stack.
 #[tauri::command]
 pub fn unstack(app: AppHandle, window: WebviewWindow, path: String, title: String, x: Option<f64>, y: Option<f64>) -> Res<()> {
     sticky(&window)?;
-    let Some(front) = path_of(&window) else { return Ok(()) };
+    let Some(mut front) = path_of(&window) else { return Ok(()) };
     let mut behind = stickies::behind(window.label());
-    if !behind.contains(&path) { return Ok(()); }
+    if front == path {
+        // The front note leaves: the nearest note behind comes forward.
+        let Some(next) = behind.pop() else { return Ok(()) };
+        front = next;
+    } else if !behind.contains(&path) {
+        return Ok(());
+    }
     behind.retain(|p| *p != path);
     stickies::set_stack(&window, &front, behind);
+    let _ = app.emit("stack-changed", window.label());
     let scale = window.scale_factor().unwrap_or(1.0);
     let place = match (x, y) {
         (Some(x), Some(y)) => Place::At((x * scale).round() as i32, (y * scale).round() as i32),

@@ -70,8 +70,8 @@ carried) goes in front, in the target's window. The notes behind the front one s
 strips above it, furthest first, so every title is readable; the window grows one strip per note.
 Click a strip to bring that note to the front (the old front goes nearest behind, the others keep
 their order); the new front note slides up into place. Resting on a strip for one second
-fades in a preview of that note's text over the front note, until the pointer leaves. Drag a strip out of the window to make that note its own sticky note where it was
-dropped. Right-click a strip for Copy stack (every note, top to bottom, each under its title) and
+fades in a preview of that note's text over the front note, until the pointer leaves. Dragging any strip moves the whole stack; there is no drag-out. Right-click a strip for Unstack
+(that note opens as its own sticky note beside the stack), Copy stack (every note, top to bottom, each under its title) and
 Unstack all (each note behind opens as its own sticky note beside the stack). Rolling up keeps the
 strips. Close closes the whole stack. Arrange, Hide or show, Copy all and restarting treat a stack
 as one window. Stacks are saved in `stickies.json` (`stack`: paths behind the front note), never in
@@ -112,3 +112,10 @@ Arrange works per app; arranging both apps' notes together is out of scope.
 2. A rolled-up note is remembered rolled up (`collapsed` in its `stickies.json` entry, with its open
    height kept as `h`) and comes back that way after a restart.
 3. Stacks: approved and built (see User Story 4).
+
+### Sticky notes stay separate from the main window (added Dec 11)
+
+Bringing the main window forward (clicking it, the Dock icon, Cmd+Tab or Show TinyNotes) brings only
+the main window forward. Sticky notes stay where they were among other apps' windows. Clicking a
+sticky note brings only that note forward. On macOS this needs `src/layers.rs`, because activating
+an app raises all of its windows; Windows and Linux already raise only the clicked window.

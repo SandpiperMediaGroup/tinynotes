@@ -62,6 +62,7 @@ pub fn run(background: bool) {
             launch::clear_quiet_request();
             launch::heartbeat();
             let identity_just_registered = notify::init(app.handle());
+            crate::layers::init(app.handle());
             let menu = Menu::with_items(app, &[
                 &MenuItem::with_id(app, "show", "Show TinyNotes", true, None::<&str>)?,
                 &MenuItem::with_id(app, "new", "New note", true, None::<&str>)?,
@@ -120,6 +121,7 @@ pub fn run(background: bool) {
                     if let Some(w) = window.app_handle().get_webview_window(window.label()) { stickies::remember(&w); }
                 }
                 WindowEvent::Destroyed if stickies::is_sticky(window.label()) => stickies::closed(window.label()),
+                WindowEvent::Focused(true) => crate::layers::focused(window.app_handle(), window.label()),
                 _ => {}
             }
         })

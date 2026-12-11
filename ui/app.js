@@ -1069,10 +1069,13 @@ if (stickyPath) {
     const extra = state.stack.length * TAB;
     invoke('collapse_note', { collapsed: false, height: 360 + extra, min: 180 + extra, width: 340 }).catch(() => {});
   });
+  // Right-click a strip (the front note's or one behind) to unstack that note, copy the stack, or
+  // unstack all of it.
   for (const el of [$('note-handle'), $('stack-tabs')]) el.addEventListener('contextmenu', e => {
     if (!state.stack.length) return;
     e.preventDefault();
     closeMenus();
+    $('stack-menu').dataset.path = e.target.closest('.stack-tab')?.dataset.path || state.note?.path || '';
     $('stack-menu').hidden = false;
     placeFloating($('stack-menu'), e.clientX, e.clientY);
   });
@@ -1080,6 +1083,7 @@ if (stickyPath) {
     const b = e.target.closest('button');
     if (!b) return;
     $('stack-menu').hidden = true;
+    if (b.dataset.action === 'unstack') unstackNote($('stack-menu').dataset.path);
     if (b.dataset.action === 'copy-stack') copyStack();
     if (b.dataset.action === 'unstack-all') unstackAll();
   };
@@ -1138,7 +1142,7 @@ function renderStack() {
     b.className = 'stack-tab';
     b.dataset.path = path;
     b.textContent = titleOf(path);
-    b.title = 'Bring to front, or drag out to unstack';
+    b.title = 'Click to bring to front. Right-click to unstack.';
     b.style.zIndex = String(i + 1);
     b.addEventListener('pointerdown', tabDown);
     b.addEventListener('mouseenter', () => previewSoon(path));
@@ -1161,25 +1165,15 @@ function fitStack(before) {
   }
 }
 
+/** A strip: a click brings that note forward; a drag moves the whole stack, like the front strip. */
 function tabDown(e) {
   if (e.button !== 0) return;
-  const tab = e.currentTarget, path = tab.dataset.path, x0 = e.clientX, y0 = e.clientY;
-  tab.setPointerCapture(e.pointerId);
-  let out = false;
-  const move = ev => {
-    if (!out && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 6) { out = true; endPreview(); document.body.classList.add('unstacking'); tab.classList.add('dragging'); }
-  };
-  const up = ev => {
-    tab.removeEventListener('pointermove', move);
-    tab.removeEventListener('pointerup', up);
-    document.body.classList.remove('unstacking');
-    tab.classList.remove('dragging');
-    const outside = ev.clientX < 0 || ev.clientY < 0 || ev.clientX > innerWidth || ev.clientY > innerHeight;
-    if (!out) bringForward(path);
-    else if (outside) unstackNote(path, ev.screenX - 40, ev.screenY - 12);
-  };
+  const tab = e.currentTarget, path = tab.dataset.path, x0 = e.screenX, y0 = e.screenY;
+  let moved = false;
+  const move = ev => { if (!moved && Math.hypot(ev.screenX - x0, ev.screenY - y0) > 4) { moved = true; endPreview(); } };
   tab.addEventListener('pointermove', move);
-  tab.addEventListener('pointerup', up);
+  tab.addEventListener('pointerup', () => { tab.removeEventListener('pointermove', move); if (!moved) bringForward(path); }, { once: true });
+  dragWindow(e);
 }
 
 async function bringForward(path) {
@@ -1195,7 +1189,7 @@ async function bringForward(path) {
 let previewTimer = 0, previewFor = '';
 function previewSoon(path) {
   clearTimeout(previewTimer);
-  if (document.body.classList.contains('collapsed') || document.body.classList.contains('unstacking')) return;
+  if (document.body.classList.contains('collapsed')) return;
   previewTimer = setTimeout(() => showPreview(path), 1000);
 }
 async function showPreview(path) {

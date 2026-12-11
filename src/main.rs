@@ -7,6 +7,7 @@ mod clipboard;
 mod frontmatter;
 mod images;
 mod launch;
+mod layers;
 mod library;
 mod links;
 mod mcp;
