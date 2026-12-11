@@ -409,8 +409,12 @@ async fn new_sticky(app: AppHandle, window: tauri::WebviewWindow, state: State<'
 }
 
 #[tauri::command]
-fn close_note(window: tauri::WebviewWindow) -> Res<()> {
+fn close_note(app: AppHandle, window: tauri::WebviewWindow) -> Res<()> {
     if !window.label().starts_with("note-") { return Err("Only sticky notes can be closed here.".into()); }
+    // In a stack, X closes only the front note; the nearest note behind comes forward.
+    if let Some(front) = stickies::path_of(&window) {
+        if !stickies::behind(window.label()).is_empty() && crate::stacks::let_go(&app, &front) { return Ok(()); }
+    }
     window.close().map_err(|e| e.to_string())
 }
 

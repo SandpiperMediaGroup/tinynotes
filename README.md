@@ -79,8 +79,8 @@ you close them.
 Roll a sticky note up to its title strip, line them all up with **Arrange Sticky Notes**, or hide
 and show them together from **File › Sticky Notes** or the tray icon. Drag one sticky note onto
 another to **stack** them in one window, with every title showing in a strip; rest on a title to
-preview that note, click it to bring the note forward. Drag any strip to move the whole stack, and right-click a
-strip to unstack that note. Double-click a
+preview that note, click it to bring the note forward. Drag any strip to move the whole stack, right-click a
+strip to unstack that note, and X closes only the front note. Double-click a
 sticky note's bottom-right corner to set it back to the default size.
 
 **Copying keeps formatting.** Copy text, click a sticky note's copy button, or use **Copy Note**

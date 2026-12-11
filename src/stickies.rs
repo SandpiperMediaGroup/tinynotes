@@ -257,6 +257,7 @@ pub fn open(app: &AppHandle, path: &str, title: &str, place: Place) -> Res<()> {
             if on_screen { let _ = window.set_position(PhysicalPosition::new(e.x, e.y)); }
         }
     }
+    crate::layers::round(&window);
     window.show().map_err(|e| e.to_string())?;
     if !restoring { let _ = window.set_focus(); }
     remember(&window);
