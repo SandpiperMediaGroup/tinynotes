@@ -52,7 +52,12 @@ fs.mkdirSync(out, { recursive: true });
     // Topics: subtopic hidden until expanded; chevron replaces the icon on hover.
     const projects = page.locator('.topic-row[data-topic="Projects"]');
     assert.equal(await page.locator('.topic-row[data-topic="Projects/Website refresh"]').count(), 0);
+    const chevBox = () => projects.locator('.chevron svg').evaluate(e => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height, getComputedStyle(e).transitionProperty]; });
+    const restingChev = await chevBox();
+    assert.equal(await projects.locator('.chevron').evaluate(e => getComputedStyle(e).opacity), '0');
     await projects.hover();
+    assert.equal(await projects.locator('.chevron').evaluate(e => getComputedStyle(e).opacity), '1', 'chevron on hover');
+    assert.deepEqual(await chevBox(), restingChev, 'the chevron doesn\u2019t move or turn on hover');
     assert.equal(await projects.locator('.chevron').isVisible(), true, 'chevron on hover');
     assert.equal(await projects.locator('.topic-icon').isVisible(), false, 'icon hidden on hover');
     await projects.locator('.chevron').click();
@@ -61,6 +66,20 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(await page.locator('.row').count(), 2);
     await page.locator('.topic-row[data-topic="Projects"]').click();
     assert.equal(await page.locator('.row').count(), 2, 'topic shows its subtopics’ notes');
+    // Clicking the open topic again folds its subtopics; it stays the open view.
+    const sub = page.locator('.topic-row[data-topic="Projects/Website refresh"]');
+    assert.equal(await sub.count(), 1);
+    await page.locator('.topic-row[data-topic="Projects"] .label').click();
+    assert.equal(await sub.count(), 0, 'second click folds the subtopics');
+    assert.equal(await page.textContent('#heading'), 'Projects');
+    await page.locator('.topic-row[data-topic="Projects"] .label').click();
+    assert.equal(await sub.count(), 1, 'third click shows them again');
+    // Clicking a folded topic from another view opens it and shows its subtopics.
+    await page.locator('.topic-row[data-topic="Projects"] .label').click();
+    await page.locator('.topic-row[data-topic="Reading"]').click();
+    await page.locator('.topic-row[data-topic="Projects"] .label').click();
+    assert.equal(await page.textContent('#heading'), 'Projects');
+    assert.equal(await sub.count(), 1, 'opening a topic shows its subtopics');
 
     // Search with ⌘K.
     await page.keyboard.press('Control+k');
@@ -86,7 +105,11 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(await page.locator('.topic-row[data-topic="Launches"] .topic-symbol path').getAttribute('d'), await page.evaluate(() => LIST_ICON_PATHS.folder.match(/d="([^"]+)"/)[1]));
     await page.evaluate(() => testState.menu('view:recent'));
     const meta = page.locator('.row', { hasText: 'Launch day notes' }).locator('.row-topic');
-    assert.deepEqual(await meta.allTextContents(), ['Projects › Website refresh', 'Launches']);
+    // Rows show a topic's own name, with the full path on hover, and skip a parent its subtopic implies.
+    assert.deepEqual(await meta.allTextContents(), ['Website refresh', 'Launches']);
+    assert.equal(await meta.first().getAttribute('title'), 'Projects › Website refresh');
+    assert.deepEqual(await page.evaluate(() => rowTopics(['Library', 'Library/VTM & Admin Tooling', 'library/Payments', 'Lib', 'Ideas'])),
+      ['Library/VTM & Admin Tooling', 'library/Payments', 'Lib', 'Ideas']);
     assert.equal(await meta.locator('.topic-symbol').count(), 2);
     assert.equal(await page.locator('.topic-dot').count(), 0, 'no letter avatars');
     await page.screenshot({ path: path.join(out, '02c-row-topics.png') });
@@ -167,6 +190,9 @@ fs.mkdirSync(out, { recursive: true });
     const heads = () => page.locator('.group-head .group-label').allTextContents();
     assert.deepEqual(await heads(), ['Projects › Website refresh', 'Reading', 'No topic']);
     assert.equal(await page.locator('.row').count(), 4, 'no note shows twice');
+    // A row leaves out the topic its group already names, but keeps its other topics.
+    assert.deepEqual(await page.locator('.row', { hasText: 'Launch day notes' }).locator('.row-topic').allTextContents(), ['Launches']);
+    assert.equal(await page.locator('.row', { has: page.locator('.row-title', { hasText: 'Redirect map' }) }).locator('.row-topic').count(), 0);
     await page.click('#group'); await page.click('#group-direction'); await page.keyboard.press('Escape');
     assert.deepEqual(await heads(), ['Reading', 'Projects › Website refresh', 'No topic']);
     await page.click('#group'); await page.click('#group-direction'); await page.keyboard.press('Escape');
@@ -176,6 +202,16 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(await page.locator('.group-head', { hasText: 'Reading' }).getAttribute('aria-expanded'), 'false');
     await page.locator('.group-head', { hasText: 'Reading' }).click();
     assert.equal(await page.locator('.row').count(), 4);
+    // Inside a topic, grouping by topic groups by its subtopics, not one flat list.
+    await page.locator('.topic-row[data-topic="Projects"]').click();
+    assert.deepEqual(await heads(), ['Website refresh']);
+    assert.equal(await page.locator('.row').count(), 2);
+    // A topic with no subtopics groups its notes by their other topics, and the row leaves out
+    // both the topic you're in and the group's topic.
+    await page.locator('.topic-row[data-topic="Launches"]').click();
+    assert.deepEqual(await heads(), ['Website refresh']);
+    assert.equal(await page.locator('.row .row-topic').count(), 0);
+    await page.locator('.nav-row[data-view="recent"]').click();
 
     // Display properties hide parts of each row.
     await page.click('#display');

@@ -110,8 +110,9 @@ sticky notes moves into a OneNote page in one paste.
   Obsidian finds them. Paste or drop an image into a note to save it in an `attachments/` folder next to
   the note.
 - **Double-click** empty space in the note list to start a note, or in the sidebar to add a topic.
-- **Topics** live in the sidebar. A topic shows its own notes plus its subtopics' notes. Hover a topic
-  to swap its icon for a chevron that expands its subtopics. Right-click a topic to add a subtopic,
+- **Topics** live in the sidebar. A topic shows its own notes plus its subtopics' notes. Clicking a topic
+  opens it and shows its subtopics; click it again to fold them. Hover a topic to swap its icon for a
+  chevron that folds or unfolds its subtopics without opening it. Right-click a topic to add a subtopic,
   rename it, or remove it; removing a topic never deletes notes. Add a note to more topics with the
   chips under its title.
 - **Grouping and ordering** work as in TinyTasks: group by Updated, Topic (a note's first topic) or
