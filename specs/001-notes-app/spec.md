@@ -278,6 +278,8 @@ Topic and order by Title; open a note as a sticky note and edit it there.
 - **FR-029**: The window MUST have one header bar as described in Story 6, scenario 4.
 - **FR-030**: TinyNotes MUST keep running in the tray or menu bar when its window is closed, and a
   second launch MUST focus the running app.
+- **FR-031**: Settings MUST show a sidebar of sections (Notes folder, Appearance, Keyboard shortcuts,
+  Agents, About) with only the chosen section beside it, like Obsidian, and reopen at the last section.
 
 ### Key Entities
 

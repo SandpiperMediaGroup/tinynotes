@@ -46,6 +46,7 @@ node scripts/cm-smoke.cjs                    # the editor and editing styles
 node scripts/panes-smoke.cjs                 # sidebar/list toggling, resizing, narrow windows
 node scripts/images-smoke.cjs                # image embeds, pasting images
 node scripts/titlebar-smoke.cjs              # Windows/Linux title bar: menu button, window buttons
+node scripts/settings-smoke.cjs              # Settings sections sidebar
 ```
 
 The UI scripts need Playwright. Browser checks use a mocked backend, so they don't prove native

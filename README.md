@@ -70,9 +70,9 @@ Group and order the list like TinyTasks, and find the less-used actions in **⋯
 ### Themes, Settings, and sticky notes
 
 Choose **Parchment, Solarized, Paper, Forest, or Midnight**, then choose **Auto, Light, or Dark**
-independently, the same palettes as TinyTasks. Settings opens in its own window with a keyboard
-shortcut guide, the MCP configuration to copy, update checks, and links to this repository,
-TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with the main window.
+independently, the same palettes as TinyTasks. Settings opens in its own window with a sidebar of
+sections: Notes folder, Appearance, Keyboard shortcuts, Agents (the MCP configuration to copy) and
+About (update checks and links to this repository, TinyTasks, and TimeCal). Any note opens as a sticky note that stays in sync with the main window.
 
 | Settings | Solarized sticky note |
 | --- | --- |
@@ -126,8 +126,8 @@ TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with 
   `.trash/` in your notes folder.
 - **The editor** is CodeMirror, drawn to look like rich text. It edits the Markdown text itself, so
   anything you don't touch is saved byte-for-byte.
-- **Settings** opens in its own window (⌘, on Mac; Ctrl+, elsewhere). Expand **Keyboard shortcuts**
-  for the full list.
+- **Settings** opens in its own window (⌘, on Mac; Ctrl+, elsewhere). Pick a section in its sidebar;
+  **Keyboard shortcuts** has the full list. Settings reopens at the section you used last.
 - **Closing the window** tucks TinyNotes into the tray; quit from the tray menu. The tray menu can also
   start a new note.
 

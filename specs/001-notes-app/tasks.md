@@ -77,3 +77,4 @@
 - [x] T031 ui/basics.html "TinyNotes basics" window from the title menu
 - [x] T032 .github/workflows/windows-release.yml and docs/RELEASING.md
 - [x] T033 scripts/docs-screenshots.cjs and README previews in docs/screenshots/
+- [x] T034 Settings sections sidebar (ui/settings-nav.js, shared with TinyTasks later) and scripts/settings-smoke.cjs

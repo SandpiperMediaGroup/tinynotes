@@ -12,9 +12,37 @@
     <div class="settings-header" data-tauri-drag-region="deep">
       <h1 id="settings-title">Settings</h1>
     </div>
-    <div class="settings-body">
-      <details id="shortcut-guide" class="shortcut-guide">
-        <summary><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M7 15h10"/></svg><span>Keyboard shortcuts</span><svg class="guide-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
+    <div class="settings-layout">
+      <nav id="settings-nav" class="settings-nav" aria-label="Settings sections">
+        <button type="button" class="nav-row" data-section="folder" aria-controls="folder-page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h7l2 2h9v11H3z"/></svg></span><span class="label">Notes folder</span></button>
+        <button type="button" class="nav-row" data-section="appearance" aria-controls="appearance-page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></span><span class="label">Appearance</span></button>
+        <button type="button" class="nav-row" data-section="shortcuts" aria-controls="shortcuts-page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M7 15h10"/></svg></span><span class="label">Keyboard shortcuts</span></button>
+        <button type="button" class="nav-row" data-section="agents" aria-controls="agents-page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c.6 4.5 2.5 6.4 7 7-4.5.6-6.4 2.5-7 7-.6-4.5-2.5-6.4-7-7 4.5-.6 6.4-2.5 7-7z"/></svg></span><span class="label">Agents</span></button>
+        <button type="button" class="nav-row" data-section="about" aria-controls="about-page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></span><span class="label">About</span></button>
+      </nav>
+    <div class="settings-body" id="settings-body">
+      <section id="folder-page" class="settings-page" aria-labelledby="folder-heading" hidden>
+        <h2 id="folder-heading">Notes folder</h2>
+        <p class="settings-description">TinyNotes reads and saves plain Markdown files in this folder.</p>
+        <p id="folder-path" class="folder-path">No folder chosen</p>
+        <div class="settings-actions"><button id="change-folder">Change folder…</button><button id="reveal-folder">Show in Finder</button></div>
+      </section>
+      <section id="appearance-page" class="settings-page" aria-labelledby="appearance-heading" hidden>
+        <h2 id="appearance-heading">Appearance</h2>
+        <h3 id="mode-heading">Mode</h3>
+        <p class="settings-description">Follow your computer or choose a mode.</p>
+        <div id="appearance-modes" role="radiogroup" aria-labelledby="mode-heading">
+        <label class="appearance-mode"><input type="radio" name="appearance" value="auto" aria-label="Auto"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>Auto</span></label>
+        <label class="appearance-mode"><input type="radio" name="appearance" value="light" aria-label="Light"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>Light</span></label>
+        <label class="appearance-mode"><input type="radio" name="appearance" value="dark" aria-label="Dark"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14a8 8 0 0 1-10-10 8 8 0 1 0 10 10z"/></svg>Dark</span></label>
+        </div>
+        <h3 id="theme-heading">Theme colors</h3>
+        <p class="settings-description">The same palettes as TinyTasks.</p>
+        <div id="themes" role="radiogroup" aria-labelledby="theme-heading"></div>
+        <p class="settings-footnote">Applies to your notes and sticky notes on this computer. Saved automatically.</p>
+      </section>
+      <section id="shortcuts-page" class="settings-page" aria-labelledby="shortcuts-heading" hidden>
+        <h2 id="shortcuts-heading">Keyboard shortcuts</h2>
         <div class="shortcut-content">
           <h3>Getting around</h3>
           <dl class="shortcut-list">
@@ -46,32 +74,16 @@
           </dl>
           <p>At the start of a line, type <code>#</code>, <code>-</code>, <code>1.</code>, <code>[]</code> or <code>&gt;</code> and a space for a heading, list, numbered list, checklist or quote. Type <code>```</code> and Enter for code.</p>
         </div>
-      </details>
-      <section id="folder" class="settings-section settings-folder" aria-labelledby="folder-heading">
-        <h2 id="folder-heading">Notes folder</h2>
-        <p class="settings-description">TinyNotes reads and saves plain Markdown files in this folder.</p>
-        <p id="folder-path" class="folder-path">No folder chosen</p>
-        <div class="settings-actions"><button id="change-folder">Change folder…</button><button id="reveal-folder">Show in Finder</button></div>
       </section>
-      <h2 id="appearance-heading">Appearance</h2>
-      <p class="settings-description">Follow your computer or choose a mode.</p>
-      <div id="appearance-modes" role="radiogroup" aria-labelledby="appearance-heading">
-        <label class="appearance-mode"><input type="radio" name="appearance" value="auto" aria-label="Auto"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>Auto</span></label>
-        <label class="appearance-mode"><input type="radio" name="appearance" value="light" aria-label="Light"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>Light</span></label>
-        <label class="appearance-mode"><input type="radio" name="appearance" value="dark" aria-label="Dark"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14a8 8 0 0 1-10-10 8 8 0 1 0 10 10z"/></svg>Dark</span></label>
-      </div>
-      <h2 id="theme-heading">Theme colors</h2>
-      <p class="settings-description">The same palettes as TinyTasks.</p>
-      <div id="themes" role="radiogroup" aria-labelledby="theme-heading"></div>
-      <p class="settings-footnote">Applies to your notes and sticky notes on this computer. Saved automatically.</p>
-      <section id="agents" class="settings-section" aria-labelledby="mcp-heading">
-        <h2 id="mcp-heading">MCP server</h2>
+      <section id="agents-page" class="settings-page" aria-labelledby="agents-heading" hidden>
+        <h2 id="agents-heading">Agents</h2>
+        <h3 id="mcp-heading">MCP server</h3>
         <p class="settings-description">Connect your agent using stdio and this installation of TinyNotes. Agents can search, read, create and update your notes.</p>
         <pre id="mcp-config" tabindex="0" aria-label="MCP server configuration">Loading configuration…</pre>
         <div class="settings-actions"><button id="copy-mcp" disabled>Copy configuration</button><a href="https://github.com/SandpiperMediaGroup/tinynotes/blob/main/docs/agent-setup.md" data-about-link="agent-setup">Setup guide ↗</a></div>
         <p id="mcp-status" role="status" hidden></p>
       </section>
-      <section id="about" class="settings-about" aria-labelledby="about-heading">
+      <section id="about-page" class="settings-page" aria-labelledby="about-heading" hidden>
         <h2 id="about-heading">About TinyNotes</h2>
         <p id="installed-version">Loading version…</p>
         <div class="settings-actions"><button id="check-updates">Check for updates</button><button id="settings-download" hidden>View download ↗</button></div>
@@ -86,7 +98,9 @@
         <p id="about-error" role="status" hidden></p>
       </section>
     </div>
+    </div>
 
+<script src="settings-nav.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

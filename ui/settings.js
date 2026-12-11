@@ -111,10 +111,7 @@ $("reveal-folder").onclick = () => invoke("reveal_library").catch(() => {});
 
 // The app and Help menus open Settings at a section.
 function showSection(section) {
-  if (section === "shortcuts") $("shortcut-guide").open = true;
-  const target = $(section === "updates" ? "about" : section === "shortcuts" ? "shortcut-guide" : section);
-  if (!target) return;
-  target.scrollIntoView({ block: "start" });
+  settingsNav.show(section === "updates" ? "about" : section);
   if (section === "updates") checkUpdates(true);
 }
 if (location.hash) showSection(location.hash.slice(1));
