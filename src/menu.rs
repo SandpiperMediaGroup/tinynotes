@@ -10,6 +10,7 @@ pub struct MenuState {
     pub folder: MenuItem<Wry>,
     pub sidebar: CheckMenuItem<Wry>,
     pub props: CheckMenuItem<Wry>,
+    pub wide: CheckMenuItem<Wry>,
     pub views: Vec<(String, CheckMenuItem<Wry>)>,
     pub modes: Vec<(String, CheckMenuItem<Wry>)>,
     pub groups: Vec<(String, CheckMenuItem<Wry>)>,
@@ -82,6 +83,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .iter().map(|(id, t, k)| Ok((id.to_string(), check(app, &format!("view:{id}"), t, Some(k))?))).collect::<tauri::Result<_>>()?;
     let sidebar = check(app, "toggle-sidebar", "Show Sidebar", Some(SIDEBAR_KEY))?;
     let props = check(app, "toggle-props", "Show Properties", Some("CmdOrCtrl+Alt+P"))?;
+    let wide = check(app, "toggle-wide", "Wide Width", None)?;
     let modes: Vec<(String, CheckMenuItem<Wry>)> = [("rich", "Rich Text"), ("markdown", "Markdown"), ("code", "Code")]
         .iter().map(|(id, t)| Ok((id.to_string(), check(app, &format!("mode:{id}"), t, None)?))).collect::<tauri::Result<_>>()?;
     let groups: Vec<(String, CheckMenuItem<Wry>)> = [("updated", "Updated"), ("topic", "Topic"), ("agent", "Agent"), ("none", "None")]
@@ -96,6 +98,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     view.append(&sep()?)?;
     view.append(&sidebar)?;
     view.append(&props)?;
+    view.append(&wide)?;
     let style = Submenu::new(app, "Editing Style", true)?;
     for (_, m) in &modes { style.append(m)?; }
     style.append(&sep()?)?;
@@ -139,7 +142,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         &item(app, "github", "TinyNotes on GitHub", None)?,
     ])?)?;
 
-    app.manage(MenuState { folder, sidebar, props, views, modes, groups, orders, sizes });
+    app.manage(MenuState { folder, sidebar, props, wide, views, modes, groups, orders, sizes });
     Ok(menu)
 }
 
@@ -182,10 +185,11 @@ pub fn set_folder(app: &AppHandle, label: &str) {
 
 /// Puts check marks where the main window's state says.
 #[tauri::command]
-pub fn sync_menu(app: AppHandle, view: String, sidebar: bool, props: bool, mode: String, group: String, order: String, size: String) {
+pub fn sync_menu(app: AppHandle, view: String, sidebar: bool, props: bool, wide: bool, mode: String, group: String, order: String, size: String) {
     let Some(m) = app.try_state::<MenuState>() else { return };
     let _ = m.sidebar.set_checked(sidebar);
     let _ = m.props.set_checked(props);
+    let _ = m.wide.set_checked(wide);
     for (list, cur) in [(&m.views, &view), (&m.modes, &mode), (&m.groups, &group), (&m.orders, &order), (&m.sizes, &size)] {
         for (id, item) in list.iter() { let _ = item.set_checked(id == cur); }
     }
