@@ -50,7 +50,8 @@ sample notes.
 ### Writing feels like rich text
 
 Headings, lists, checklists, quotes, and code look formatted while you type; the file stays clean
-Markdown. Select text for the floating format toolbar. The ⋯ menu at the top right of a note
+Markdown. Select text for the floating format toolbar. Type `/` on a new line to insert a table, list,
+heading, quote, code block or divider. The ⋯ menu at the top right of a note
 picks one of three editing styles: **Rich text** (no Markdown symbols at all), **Markdown** (symbols show on
 the line you're editing), or **Code** (the whole file as plain text). ⌘/ or ⌘⇧M cycles through them.
 

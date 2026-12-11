@@ -212,6 +212,18 @@ fs.mkdirSync(out, { recursive: true });
     await page.keyboard.type('Read');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => testState.files['Groceries.md'].raw.includes('topics: [Ideas, Reading]'));
+    // Hovering a chip shows its x without moving or restyling anything, and the x removes the topic.
+    const chipBoxes = () => page.$$eval('#chips > *', els => els.map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }));
+    const chipLook = () => page.$eval('.chip', c => { const s = getComputedStyle(c.querySelector('.open')); return [s.color, s.fontWeight]; });
+    const restBoxes = await chipBoxes(), restLook = await chipLook();
+    await page.locator('.chip').first().hover();
+    await page.waitForTimeout(250);
+    assert.deepEqual(await chipBoxes(), restBoxes, 'hovering a topic chip moves nothing');
+    assert.deepEqual(await chipLook(), restLook, 'hovering a topic chip keeps its text style');
+    assert.equal(await page.locator('.chip .x').first().evaluate(x => getComputedStyle(x).opacity), '1');
+    await page.screenshot({ path: path.join(out, '05b-chip-hover.png'), clip: await page.locator('#chips').boundingBox().then(b => ({ x: b.x - 8, y: b.y - 8, width: b.width + 16, height: b.height + 16 })) });
+    await page.locator('.chip .x').first().click();
+    await page.waitForFunction(() => testState.files['Groceries.md'].raw.includes('topics: [Reading]'));
 
     // Double-clicking empty list space starts a note, and empty sidebar space a topic.
     const notesBefore = Object.keys(await page.evaluate(() => testState.files)).length;
