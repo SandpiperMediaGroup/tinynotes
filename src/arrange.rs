@@ -14,12 +14,18 @@ fn stickies(app: &AppHandle) -> Vec<WebviewWindow> {
 /// Open sticky notes in reading order: top to bottom, then left to right.
 #[tauri::command]
 pub fn sticky_paths(app: AppHandle) -> Vec<String> {
-    let mut ws: Vec<(i32, i32, String)> = stickies(&app).iter()
+    // A stack copies top to bottom as it shows: the notes behind, then the one in front.
+    let mut ws: Vec<(i32, i32, Vec<String>)> = stickies(&app).iter()
         .filter(|w| w.is_visible().unwrap_or(true))
-        .filter_map(|w| { let p = w.outer_position().ok()?; Some((p.y, p.x, path_of(w)?)) })
+        .filter_map(|w| {
+            let p = w.outer_position().ok()?;
+            let mut notes = crate::stickies::behind(w.label());
+            notes.push(path_of(w)?);
+            Some((p.y, p.x, notes))
+        })
         .collect();
     ws.sort();
-    ws.into_iter().map(|(_, _, p)| p).collect()
+    ws.into_iter().flat_map(|(_, _, p)| p).collect()
 }
 
 /// Lines the sticky notes up in rows from the top left of the screen most of them are on,
@@ -88,23 +94,27 @@ pub fn any_visible(app: &AppHandle) -> bool {
     stickies(app).iter().any(|w| w.is_visible().unwrap_or(false))
 }
 
-/// Collapses a sticky note to its title strip, or opens it back to `height` (logical pixels).
+/// Rolls a sticky note up to `height` (logical pixels), keeping `open_height` to come back to,
+/// or opens it to `height`, no smaller than `min` (taller for a stack's title strips).
 #[tauri::command]
-pub fn collapse_note(window: WebviewWindow, collapsed: bool, height: f64) -> Res<()> {
+pub fn collapse_note(window: WebviewWindow, collapsed: bool, height: f64, min: Option<f64>, open_height: Option<f64>) -> Res<()> {
     if !is_sticky(window.label()) { return Err("Only sticky notes can be collapsed.".into()); }
-    let open_h = window.inner_size().map_err(|e| e.to_string())?.height;
-    let width = window.inner_size().map_err(|e| e.to_string())?.to_logical::<f64>(window.scale_factor().unwrap_or(1.0)).width;
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let inner = window.inner_size().map_err(|e| e.to_string())?;
+    let width = inner.to_logical::<f64>(scale).width;
     let e = |e: tauri::Error| e.to_string();
     if collapsed {
+        let open_h = open_height.map(|h| (h * scale).round() as u32).unwrap_or(inner.height);
         window.set_min_size(Some(tauri::LogicalSize::new(240.0, height))).map_err(e)?;
         window.set_size(tauri::LogicalSize::new(width, height)).map_err(e)?;
         window.set_resizable(false).map_err(e)?;
         crate::stickies::set_collapsed(&window, Some(open_h));
     } else {
+        let min = min.unwrap_or(180.0);
         crate::stickies::set_collapsed(&window, None);
         window.set_resizable(true).map_err(e)?;
-        window.set_min_size(Some(tauri::LogicalSize::new(240.0, 180.0))).map_err(e)?;
-        window.set_size(tauri::LogicalSize::new(width, height.max(180.0))).map_err(e)?;
+        window.set_min_size(Some(tauri::LogicalSize::new(240.0, min))).map_err(e)?;
+        window.set_size(tauri::LogicalSize::new(width, height.max(min))).map_err(e)?;
     }
     Ok(())
 }

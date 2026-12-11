@@ -76,7 +76,9 @@ The **+** on a sticky note (or ⌘N / Ctrl+N in it) starts a new note in the sam
 right beside it. Sticky notes stay where you left them and come back when TinyNotes starts again, until
 you close them.
 Roll a sticky note up to its title strip, line them all up with **Arrange Sticky Notes**, or hide
-and show them together from **File › Sticky Notes** or the tray icon.
+and show them together from **File › Sticky Notes** or the tray icon. Drag one sticky note onto
+another to **stack** them in one window, with every title showing in a strip; click a title to
+bring that note forward or drag it out to unstack it.
 
 **Copying keeps formatting.** Copy text, click a sticky note's copy button, or use **Copy Note**
 (⇧⌘C) and it pastes into OneNote, Word, Outlook or email as formatted text: headings, lists,

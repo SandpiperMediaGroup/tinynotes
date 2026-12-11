@@ -55,7 +55,8 @@ pub fn run(background: bool) {
             create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
             open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app,
             crate::clipboard::copy_rich, crate::clipboard::image_data,
-            crate::arrange::sticky_paths, crate::arrange::arrange_stickies, crate::arrange::set_stickies_visible, crate::arrange::collapse_note
+            crate::arrange::sticky_paths, crate::arrange::arrange_stickies, crate::arrange::set_stickies_visible, crate::arrange::collapse_note,
+            crate::stacks::stack_state, crate::stacks::drag_start, crate::stacks::drag_to, crate::stacks::drag_end, crate::stacks::stack_front, crate::stacks::unstack
         ])
         .setup(move |app| {
             launch::clear_quiet_request();
@@ -353,7 +354,9 @@ fn set_starred(app: AppHandle, state: State<Shared>, path: String, starred: bool
 #[tauri::command]
 fn trash_note(app: AppHandle, state: State<Shared>, path: String) -> Res<()> {
     state.with(|l| l.trash(&path))?;
-    if let Some(w) = stickies::window_for(&app, &path) { let _ = w.close(); }
+    if !crate::stacks::let_go(&app, &path) {
+        if let Some(w) = stickies::window_for(&app, &path) { let _ = w.close(); }
+    }
     changed(&app);
     Ok(())
 }

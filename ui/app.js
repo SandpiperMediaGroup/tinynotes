@@ -667,7 +667,7 @@ $('search-kbd').textContent = mac ? '⌘K' : 'Ctrl K';
 // ---- menus ----
 
 function closeMenus(except) {
-  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'topic-icon-menu', 'row-menu', 'layout-options', 'picker']) {
+  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'topic-icon-menu', 'row-menu', 'stack-menu', 'layout-options', 'picker']) {
     if (id !== except && !$(id).hidden) $(id).hidden = true;
   }
   for (const [button, menu] of [['group', 'group-menu'], ['display', 'display-menu'], ['note-actions', 'note-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
@@ -1042,15 +1042,153 @@ document.addEventListener('keydown', e => {
 
 if (stickyPath) {
   $('note-handle').hidden = false;
-  $('note-handle').addEventListener('mousedown', e => {
-    if (e.target.closest('button')) return;
-    // A double-click collapses the note to its title strip; a press and drag moves it.
-    if (e.detail === 2) { e.preventDefault(); toggleCollapsed(); return; }
-    invoke('drag_note');
+  $('note-handle').addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    // A press and drag moves it, and letting go over another sticky note stacks them.
+    dragWindow(e);
   });
+  // A double-click collapses the note to its title strip.
+  $('note-handle').addEventListener('dblclick', e => { if (!e.target.closest('button')) toggleCollapsed(); });
   $('close-note').onclick = () => { editor.flush(); state.saving.then(() => invoke('close_note')); };
   $('new-sticky').onclick = newSticky;
   $('copy-sticky').onclick = () => copyNote();
+  for (const el of [$('note-handle'), $('stack-tabs')]) el.addEventListener('contextmenu', e => {
+    if (!state.stack.length) return;
+    e.preventDefault();
+    closeMenus();
+    $('stack-menu').hidden = false;
+    placeFloating($('stack-menu'), e.clientX, e.clientY);
+  });
+  $('stack-menu').onclick = e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    $('stack-menu').hidden = true;
+    if (b.dataset.action === 'copy-stack') copyStack();
+    if (b.dataset.action === 'unstack-all') unstackAll();
+  };
+  listen('stack-hover', e => document.body.classList.toggle('stack-target', !!e.payload && e.payload === myLabel));
+  listen('stack-changed', e => { if (e.payload === myLabel) loadStack(true); });
+}
+
+/** Moves the sticky window with the pointer (our own drag, so dropping on another note can stack). */
+function dragWindow(e) {
+  const el = e.currentTarget, x0 = e.screenX, y0 = e.screenY;
+  el.setPointerCapture(e.pointerId);
+  let frame = 0, last = null, started = invoke('drag_start').catch(() => {});
+  const move = ev => {
+    last = { dx: ev.screenX - x0, dy: ev.screenY - y0 };
+    if (frame) return;
+    frame = requestAnimationFrame(() => { frame = 0; const d = last; started.then(() => invoke('drag_to', d)).catch(() => {}); });
+  };
+  const up = () => {
+    el.removeEventListener('pointermove', move);
+    el.removeEventListener('pointerup', up);
+    el.removeEventListener('pointercancel', up);
+    cancelAnimationFrame(frame);
+    const d = last;
+    started.then(() => d && invoke('drag_to', d)).then(() => invoke('drag_end')).catch(() => {});
+  };
+  el.addEventListener('pointermove', move);
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+}
+
+// ---- stacks ----
+// Several notes in one sticky window. The notes behind the front one show as title strips above
+// it, furthest first. Click a strip to bring that note forward; drag it out of the window to
+// take it out of the stack.
+const TAB = 30;
+state.stack = [];
+const titleOf = path => state.notes.find(n => n.path === path)?.title || path.split('/').pop().replace(/\.md$/, '');
+
+async function loadStack(changed) {
+  if (!stickyPath) return;
+  let s = null;
+  try { s = await invoke('stack_state'); } catch {}
+  const before = state.stack.length;
+  state.stack = s?.behind || [];
+  if (changed && s?.front && s.front !== state.note?.path) { await selectNote(s.front); }
+  renderStack();
+  // A restored stack's window already has room for its strips; it only needs its minimum size.
+  if (!changed) { if (state.stack.length && !startCollapsed) fitStack(state.stack.length); }
+  else if (state.stack.length !== before) fitStack(before);
+}
+
+function renderStack() {
+  const box = $('stack-tabs');
+  box.replaceChildren(...state.stack.map((path, i) => {
+    const b = document.createElement('button');
+    b.className = 'stack-tab';
+    b.dataset.path = path;
+    b.textContent = titleOf(path);
+    b.title = 'Bring to front, or drag out to unstack';
+    b.style.zIndex = String(i + 1);
+    b.addEventListener('pointerdown', tabDown);
+    return b;
+  }));
+  box.hidden = !state.stack.length;
+  document.body.style.setProperty('--stack-h', state.stack.length * TAB + 'px');
+}
+
+/** The window grows or shrinks by one strip per note added to or taken from the stack. */
+function fitStack(before) {
+  const delta = (state.stack.length - before) * TAB, extra = state.stack.length * TAB;
+  if (document.body.classList.contains('collapsed')) {
+    openHeight = (openHeight || 360) + delta;
+    invoke('collapse_note', { collapsed: true, height: STRIP + extra, openHeight }).catch(() => {});
+  } else {
+    invoke('collapse_note', { collapsed: false, height: window.innerHeight + delta, min: 180 + extra }).catch(() => {});
+  }
+}
+
+function tabDown(e) {
+  if (e.button !== 0) return;
+  const tab = e.currentTarget, path = tab.dataset.path, x0 = e.clientX, y0 = e.clientY;
+  tab.setPointerCapture(e.pointerId);
+  let out = false;
+  const move = ev => {
+    if (!out && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 6) { out = true; document.body.classList.add('unstacking'); tab.classList.add('dragging'); }
+  };
+  const up = ev => {
+    tab.removeEventListener('pointermove', move);
+    tab.removeEventListener('pointerup', up);
+    document.body.classList.remove('unstacking');
+    tab.classList.remove('dragging');
+    const outside = ev.clientX < 0 || ev.clientY < 0 || ev.clientX > innerWidth || ev.clientY > innerHeight;
+    if (!out) bringForward(path);
+    else if (outside) unstackNote(path, ev.screenX - 40, ev.screenY - 12);
+  };
+  tab.addEventListener('pointermove', move);
+  tab.addEventListener('pointerup', up);
+}
+
+async function bringForward(path) {
+  editor.flush();
+  await state.saving;
+  try { await invoke('stack_front', { path }); } catch { return; }
+  await loadStack(true);
+}
+
+async function unstackNote(path, x, y) {
+  try { await invoke('unstack', { path, title: titleOf(path), x: x ?? null, y: y ?? null }); } catch {}
+  await loadStack(true);
+}
+
+async function unstackAll() {
+  for (const path of [...state.stack]) {
+    try { await invoke('unstack', { path, title: titleOf(path), x: null, y: null }); } catch {}
+  }
+  await loadStack(true);
+}
+
+/** Every note in the stack, as it shows top to bottom, each under its title. */
+async function copyStack() {
+  try {
+    const notes = [];
+    for (const p of [...state.stack, state.note?.path].filter(Boolean)) notes.push(await noteForCopy(p));
+    await invoke('copy_rich', { html: notes.map(n => n.html).join(''), text: notes.map(n => n.text).join('\n') });
+    copied('Stack copied.');
+  } catch (err) { notice(`Couldn’t copy the stack: ${err}`); }
 }
 // A sticky note that was rolled up when the app quit comes back rolled up.
 const startCollapsed = new URLSearchParams(location.search).has('collapsed');
@@ -1072,7 +1210,9 @@ function toggleCollapsed(force) {
   if (collapse) { editor.flush(); openHeight = window.innerHeight; }
   $('handle-title').textContent = state.note?.title || '';
   document.body.classList.toggle('collapsed', collapse);
-  invoke('collapse_note', { collapsed: collapse, height: collapse ? STRIP : (openHeight || 360) }).catch(() => {});
+  const extra = state.stack.length * TAB;
+  invoke('collapse_note', collapse ? { collapsed: true, height: STRIP + extra, openHeight }
+    : { collapsed: false, height: openHeight || 360 + extra, min: 180 + extra }).catch(() => {});
 }
 
 // ---- copy as rich text ----
@@ -1145,6 +1285,7 @@ document.addEventListener('keydown', e => {
   await refresh();
   if (stickyPath) {
     await selectNote(stickyPath, { fresh: new URLSearchParams(location.search).has('fresh') });
+    await loadStack(false);
     if (startCollapsed) toggleCollapsed(true);
     // Reloading shows the note as it is now, not as a new note.
     history.replaceState(null, '', '?note=' + encodeURIComponent(stickyPath));

@@ -108,7 +108,7 @@ const url = q => pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).h
     await sticky.locator('#note-handle').dblclick({ position: { x: 60, y: 10 } });
     assert.ok(await sticky.evaluate(() => document.body.classList.contains('collapsed')));
     const call = await sticky.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').pop().a);
-    assert.deepEqual(call, { collapsed: true, height: 28 });
+    assert.deepEqual(call, { collapsed: true, height: 28, openHeight: 360 });
     assert.equal(await sticky.locator('#handle-title').textContent(), 'Launch day notes');
     assert.ok(!(await sticky.locator('#note-pane').isVisible()));
     await sticky.setViewportSize({ width: 340, height: 28 });
@@ -116,7 +116,7 @@ const url = q => pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).h
     await sticky.setViewportSize({ width: 340, height: 360 });
     await sticky.locator('#note-handle').dblclick({ position: { x: 60, y: 10 } });
     assert.ok(!(await sticky.evaluate(() => document.body.classList.contains('collapsed'))));
-    assert.deepEqual(await sticky.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').pop().a), { collapsed: false, height: 360 });
+    assert.deepEqual(await sticky.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').pop().a), { collapsed: false, height: 360, min: 180 });
 
     assert.deepEqual(errors, []);
     console.log('copy smoke passed');

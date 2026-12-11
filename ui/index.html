@@ -8,6 +8,11 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div id="stack-tabs" hidden></div>
+  <div id="stack-menu" class="menu floating" role="menu" aria-label="Stack actions" hidden>
+    <button data-action="copy-stack" role="menuitem">Copy stack</button>
+    <button data-action="unstack-all" role="menuitem">Unstack all</button>
+  </div>
   <div id="note-handle" hidden title="Drag to move note">
     <button id="new-sticky" class="icon" aria-label="New sticky note" title="New note"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button>
     <span id="handle-title"></span>

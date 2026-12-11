@@ -64,6 +64,9 @@ function installMock(sample) {
         case 'copy_rich': testState.rich = { html: a.html, text: a.text }; return null;
         case 'image_data': return /missing/.test(a.target) ? null : 'data:image/png;base64,iVBORw0KGgo=';
         case 'sticky_paths': return testState.stickies || [];
+        case 'stack_state': return testState.stack || null;
+        case 'stack_front': { const s = testState.stack; s.behind = s.behind.filter(p => p !== a.path).concat(s.front); s.front = a.path; return null; }
+        case 'unstack': { const s = testState.stack; s.behind = s.behind.filter(p => p !== a.path); return null; }
         case 'list_topics': return topicList();
         case 'agent_prompt': return 'Organize my notes in /Users/you/Notes for TinyNotes. … Don\'t move or rename files.';
         case 'set_organize': saved.organize = a.mode; return { chosen: true, missing: false, root: '/Users/you/Notes', short: 'you › Notes', noteCount: 4, organize: a.mode, isVault: true };

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-11
 
-**Status**: Draft (P1 and P2 built; P3 and P4 proposed)
+**Status**: Draft (P1 to P3 built; P4 proposed)
 
 **Input**: Evan, from a conversation with a prospective user: "Someone's user flow is that they create a
 bunch of sticky notes, have a whole bunch of things on their desktop, and then eventually they save
@@ -58,12 +58,24 @@ bottom, left to right), each under its own title, ready to paste into one OneNot
 4. **Resize**: sticky notes resize from their edges (minimum 240 × 180), and the sibling feature
    remembers the size.
 
-### User Story 4 - Stacks (Priority: P3, proposed)
+### User Story 4 - Stacks (Priority: P3, built after Evan approved the mockups)
 
-Drag a sticky note onto another to stack them: one window with the top note's strip showing a count
-(for example "3"); clicking the count fans the stack into a short list of titles to switch between, and
-dragging a title out unstacks it. A stack copies as all of its notes. Stacks are saved with the open
-sticky notes (`stickies.json`, a `stack` id per entry), never in the notes themselves.
+Mockups: https://claude.ai/artifact/2ArB3ULifaR15sZ7NnRSVz (Evan asked that every title show, not a count).
+
+
+Drag a sticky note by its strip and let go with the middle of its strip over another sticky note: the
+target gets an outline while it would stack, and on release the dragged note (and any stack it
+carried) goes in front, in the target's window. The notes behind the front one show as 30 px title
+strips above it, furthest first, so every title is readable; the window grows one strip per note.
+Click a strip to bring that note to the front (the old front goes nearest behind, the others keep
+their order). Drag a strip out of the window to make that note its own sticky note where it was
+dropped. Right-click a strip for Copy stack (every note, top to bottom, each under its title) and
+Unstack all (each note behind opens as its own sticky note beside the stack). Rolling up keeps the
+strips. Close closes the whole stack. Arrange, Hide or show, Copy all and restarting treat a stack
+as one window. Stacks are saved in `stickies.json` (`stack`: paths behind the front note), never in
+the notes. Trashing a stacked note takes it out of its stack (the nearest note comes forward if it
+was in front). Sticky notes move by the app's own drag (`drag_start`, `drag_to`, `drag_end`) so the
+drop can be seen; system snapping doesn't apply to them.
 
 ### User Story 5 - Both apps on one desk (Priority: P4, proposed)
 
@@ -97,4 +109,4 @@ Arrange works per app; arranging both apps' notes together is out of scope.
    copying enough? Current answer: copying only; nothing is closed.
 2. A rolled-up note is remembered rolled up (`collapsed` in its `stickies.json` entry, with its open
    height kept as `h`) and comes back that way after a restart.
-3. Stacks (P3): worth building now, or after people use collapse and arrange?
+3. Stacks: approved and built (see User Story 4).

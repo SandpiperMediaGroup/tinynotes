@@ -12,5 +12,6 @@
 - [ ] T010 Manual: paste into OneNote for Windows and Mac (formatting, checklist, table, image)
 - [ ] T011 Manual: resize from edges, collapse, arrange and hide/show on Windows and macOS
 - [x] T012 Remember collapsed state in `stickies.json` (`collapsed`, open height kept in `h`)
-- [ ] T013 Stacks (P3), if approved
+- [x] T013 Stacks (P3): `src/stacks.rs`, title strips, bring forward, drag out, Copy stack, Unstack all, `scripts/stack-smoke.cjs`
+- [ ] T015 Manual: drag-to-stack and drag-out on Windows and macOS (own window drag, outline, drop)
 - [ ] T014 Port to TinyTasks with a per-app strip mark (P4)

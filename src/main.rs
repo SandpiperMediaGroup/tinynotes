@@ -13,6 +13,7 @@ mod mcp;
 mod menu;
 mod notify;
 mod search;
+mod stacks;
 mod stickies;
 mod updates;
 
