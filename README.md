@@ -75,14 +75,14 @@ Group and order the list like TinyTasks, and find the less-used actions in **⋯
 
 Choose **Parchment, Solarized, Paper, Forest, or Midnight**, then choose **Auto, Light, or Dark**
 independently, the same palettes as TinyTasks. The app icon, a folded sticky note like TinyTasks', takes
-the theme's color in the Dock, taskbar and tray while TinyNotes runs. Settings opens in its own window with a sidebar of
+the theme's color in the Dock, taskbar and tray (Windows and Linux) while TinyNotes runs. Settings opens in its own window with a sidebar of
 sections: Notes folder, Appearance, Keyboard shortcuts, Agents (the MCP configuration to copy) and
 About (update checks and links to this repository, TinyTasks, and TimeCal). Any note opens as a sticky note that stays in sync with the main window.
 The **+** on a sticky note (or ⌘N / Ctrl+N in it) starts a new note in the same topics as a sticky note
 right beside it. Sticky notes stay where you left them and come back when TinyNotes starts again, until
 you close them.
 Roll a sticky note up to its title strip, line them all up with **Arrange Sticky Notes**, or hide
-and show them together from **File › Sticky Notes** or the tray icon. Drag one sticky note onto
+and show them together from **File › Sticky Notes** (or the tray icon on Windows and Linux). Drag one sticky note onto
 another to **stack** them in one window, with every title showing in a strip; rest on a title to
 preview that note, click it to bring the note forward. Drag any strip to move the whole stack, right-click a
 strip to unstack that note, and X closes only the front note. Double-click a
@@ -157,8 +157,9 @@ sticky notes moves into a OneNote page in one paste.
   anything you don't touch is saved byte-for-byte.
 - **Settings** opens in its own window (⌘, on Mac; Ctrl+, elsewhere). Pick a section in its sidebar;
   **Keyboard shortcuts** has the full list. Settings reopens at the section you used last.
-- **Closing the window** tucks TinyNotes into the tray; quit from the tray menu. The tray menu can also
-  start a new note.
+- **Closing the window** keeps TinyNotes running. On a Mac, click it in the Dock to bring the window
+  back, and quit with ⌘Q; TinyNotes adds no menu bar icon. On Windows and Linux it goes to the tray,
+  whose menu brings it back, starts a new note or quits.
 
 ## Connect your agents
 
