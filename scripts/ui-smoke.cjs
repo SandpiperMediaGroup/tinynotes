@@ -206,6 +206,11 @@ fs.mkdirSync(out, { recursive: true });
     await page.locator('.topic-row[data-topic="Projects"]').click();
     assert.deepEqual(await heads(), ['Website refresh']);
     assert.equal(await page.locator('.row').count(), 2);
+    // A topic with no subtopics groups its notes by their other topics, and the row leaves out
+    // both the topic you're in and the group's topic.
+    await page.locator('.topic-row[data-topic="Launches"]').click();
+    assert.deepEqual(await heads(), ['Website refresh']);
+    assert.equal(await page.locator('.row .row-topic').count(), 0);
     await page.locator('.nav-row[data-view="recent"]').click();
 
     // Display properties hide parts of each row.

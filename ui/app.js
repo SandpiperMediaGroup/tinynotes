@@ -248,16 +248,20 @@ function groupsFor(notes) {
     return L.orderDesc ? -r : r;
   });
   if (L.group === 'none') return [{ key: '', label: '', rows: sorted }];
-  // Inside a topic, grouping by topic groups by its subtopics. A note filed deeper sits under
-  // the subtopic it is in (Notes/Spec/Draft goes under Spec), and notes filed on the topic
-  // itself come last under the topic's own name.
+  // Inside a topic, grouping by topic groups by the notes' other topics. A note filed in a
+  // subtopic sits under that subtopic (Notes/Spec/Draft goes under Spec); otherwise it sits under
+  // each topic it has outside this one. A note with several sits in each of their groups, as in
+  // Notion and Linear. Subtopics come first, then other topics, and notes with nothing else last
+  // under the topic's own name.
   const inside = state.view.kind === 'topic' ? state.view.topic : null;
-  const subtopicOf = n => {
+  const canon = path => topicByName(path)?.name || path;
+  const groupTopicsOf = n => {
     const base = inside.split('/').length;
-    const deeper = n.topics.find(t => under(t, inside) && t.split('/').length > base);
-    if (!deeper) return null;
-    const path = deeper.split('/').slice(0, base + 1).join('/');
-    return topicByName(path)?.name || path;
+    const subs = [...new Set(n.topics.filter(t => under(t, inside) && t.split('/').length > base)
+      .map(t => canon(t.split('/').slice(0, base + 1).join('/'))))];
+    if (subs.length) return { rank: 0, topics: subs };
+    const others = n.topics.filter(t => !under(t, inside) && !under(inside, t));
+    return { rank: 1, topics: [...new Set(rowTopics(others).map(canon))] };
   };
   const groups = new Map();
   const add = (key, label, n, extra) => { if (!groups.has(key)) groups.set(key, { key, label, rows: [], ...extra }); groups.get(key).rows.push(n); };
@@ -265,19 +269,19 @@ function groupsFor(notes) {
     if (L.group === 'updated') { const [k, label] = bucket(n.modified); add(-k, label, n); } // newest first when descending
     else if (L.group === 'agent') n.agent ? add('a' + agentName(n.agent).toLowerCase(), agentName(n.agent), n) : add('', 'You', n);
     else if (L.group === 'topic' && inside) {
-      const t = subtopicOf(n);
-      if (!t) add('', topicByName(inside)?.name.split('/').pop() || topicLabel(inside), n, { topic: topicByName(inside), says: inside });
-      else add(t.toLowerCase(), topicLabel(t), n, { topic: topicByName(t), says: t });
+      const { rank, topics } = groupTopicsOf(n);
+      if (!topics.length) add('', topicByName(inside)?.name.split('/').pop() || topicLabel(inside), n, { topic: topicByName(inside), says: [inside] });
+      for (const t of topics) add(t.toLowerCase(), topicLabel(t), n, { topic: topicByName(t), says: [t, inside], rank });
     }
     else if (L.group === 'topic') {
       const t = n.topics[0];
       if (!t) add('', 'No topic', n);
-      else add(t.toLowerCase(), t.split('/').join(' › '), n, { topic: topicByName(t), says: t });
+      else add(t.toLowerCase(), t.split('/').join(' › '), n, { topic: topicByName(t), says: [t] });
     }
   }
   const list = [...groups.values()];
   const missing = g => g.key === '';
-  list.sort((a, b) => Number(missing(a)) - Number(missing(b)) ||
+  list.sort((a, b) => Number(missing(a)) - Number(missing(b)) || (a.rank || 0) - (b.rank || 0) ||
     (typeof a.key === 'number' ? a.key - b.key : a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true })) * (L.groupDesc ? -1 : 1));
   return list;
 }
@@ -290,7 +294,7 @@ const rowTopics = topics => topics.filter(t => !topics.some(o => o.toLowerCase()
 // (and the topics above it), or the agent. A note's other topics still show.
 function rowHtml(n, hit, group) {
   const P = state.properties;
-  const shown = rowTopics(n.topics).filter(t => !group?.says || !under(group.says, t));
+  const shown = rowTopics(n.topics).filter(t => !group?.says?.some(said => under(said, t)));
   const pre = hit ? `${esc(hit.snippet.pre)}<mark>${esc(hit.snippet.hit)}</mark>${esc(hit.snippet.post)}` : esc(n.preview);
   const where = P.topics && shown.length
     ? shown.map(t => `<span class="row-topic" title="${esc(t.split('/').join(' › '))}">${topicIcon(topicByName(t))}<span>${esc(t.split('/').pop())}</span></span>`).join('') : '';
@@ -358,8 +362,15 @@ function renderList() {
 function moveSelection(step, focus) {
   const rows = [...$('list').querySelectorAll('.row')];
   if (!rows.length) return;
-  let i = rows.findIndex(r => r.dataset.path === state.selected);
-  i = i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + step));
+  // A note can sit in more than one group, so start from the focused row and skip its copies.
+  let i = rows.indexOf(document.activeElement?.closest?.('.row'));
+  if (i < 0 || rows[i].dataset.path !== state.selected) i = rows.findIndex(r => r.dataset.path === state.selected);
+  if (i < 0) i = 0;
+  else {
+    let j = i + step;
+    while (j >= 0 && j < rows.length && rows[j].dataset.path === state.selected) j += step;
+    i = j < 0 || j >= rows.length ? i : j;
+  }
   selectNote(rows[i].dataset.path);
   rows[i].scrollIntoView({ block: 'nearest' });
   if (focus) rows[i].focus();
