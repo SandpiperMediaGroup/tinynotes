@@ -303,7 +303,7 @@ pub fn open_sticky_notes() -> Vec<String> {
     paths
 }
 
-/// Tells the main window which notes are open as sticky notes changed (its Open as Stickies view).
+/// Tells the main window which notes are open as sticky notes changed (its All Stickies view).
 pub fn changed(app: &AppHandle) {
     let _ = app.emit_to("main", "stickies-changed", ());
 }

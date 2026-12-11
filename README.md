@@ -121,7 +121,7 @@ sticky notes moves into a OneNote page in one paste.
   time. In a narrow list the time moves under the title, as in TinyTasks.
 - **All Notes, Starred, and From Agents** are the fixed views above Topics (⌘1, ⌘2, ⌘3). Starred
   and From Agents appear once they have notes.
-- **Open as Stickies** sits under All Notes while any note is open as a sticky note, including notes
+- **All Stickies** sits under All Notes while any note is open as a sticky note, including notes
   stacked behind another, and lists just those notes.
 - **The menu bar** holds everything else. **File** has New Note, New Topic, Open as Sticky Note, Sticky Notes (copy all, arrange, hide or show), your
   notes folder with Change Folder… and Reveal in Finder, and Organize Topics…. **View** has the views,

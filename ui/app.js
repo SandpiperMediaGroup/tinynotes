@@ -22,7 +22,7 @@ const ICON = {
   x: '<svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg>',
   spark: '<svg viewBox="0 0 24 24"><path d="M12 3c.6 4.5 2.5 6.4 7 7-4.5.6-6.4 2.5-7 7-.6-4.5-2.5-6.4-7-7 4.5-.6 6.4-2.5 7-7z"/></svg>',
 };
-const VIEWS = { recent: 'All Notes', stickies: 'Open as Stickies', starred: 'Starred', agents: 'From Agents' };
+const VIEWS = { recent: 'All Notes', stickies: 'All Stickies', starred: 'Starred', agents: 'From Agents' };
 
 const store = {
   get(key, fallback) { try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; } },
@@ -161,7 +161,7 @@ function viewTitle() {
 
 function renderSidebar() {
   const counts = { recent: state.notes.length, stickies: state.notes.filter(n => state.stickies.has(n.path)).length, starred: state.notes.filter(n => n.starred).length, agents: state.notes.filter(n => n.agent).length };
-  // Open as Stickies, Starred and From Agents only show once they have notes (or are the open view).
+  // All Stickies, Starred and From Agents only show once they have notes (or are the open view).
   const shown = id => id === 'recent' || counts[id] > 0 || state.view.kind === id;
   $('primary-nav').innerHTML = Object.entries(VIEWS).filter(([id]) => shown(id)).map(([id, label]) =>
     `<button class="nav-row" data-view="${id}"${state.view.kind === id ? ' aria-current="page"' : ''}><span class="nav-icon">${ICON[id]}</span><span class="label">${label}</span><span class="n">${counts[id].toLocaleString()}</span></button>`).join('');
@@ -1079,7 +1079,7 @@ async function onLibraryChanged() {
   }
 }
 listen('notes-changed', () => onLibraryChanged());
-// A sticky note opened, closed or joined a stack: update Open as Stickies.
+// A sticky note opened, closed or joined a stack: update All Stickies.
 if (!stickyPath) listen('stickies-changed', async () => {
   state.stickies = new Set(await invoke('open_sticky_notes').catch(() => []));
   renderSidebar(); if (state.view.kind === 'stickies') renderList();
