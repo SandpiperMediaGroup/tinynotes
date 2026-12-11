@@ -370,12 +370,12 @@ fs.mkdirSync(out, { recursive: true });
     await sticky.click('#title');
     await sticky.keyboard.press((process.platform === 'darwin' ? 'Meta' : 'Control') + '+n');
     await sticky.waitForFunction(() => testState.calls.filter(c => c.cmd === 'new_sticky').length === 2);
-    // All Stickies: only shows while a note is open as a sticky note, and lists those notes.
+    // Stickies: only shows while a note is open as a sticky note, and lists those notes.
     assert.equal(await page.locator('.nav-row[data-view="stickies"]').count(), 0, 'hidden with no sticky notes open');
     const [stuckPath, stuckTitle] = await page.evaluate(() => { const r = document.querySelector('.row'); return [r.dataset.path, r.querySelector('.row-title').textContent]; });
     await page.evaluate(p => { testState.openStickies = [p]; testState.fire('stickies-changed'); }, stuckPath);
     await page.waitForSelector('.nav-row[data-view="stickies"]');
-    assert.deepEqual(await page.locator('#primary-nav .label').allTextContents().then(l => l.slice(0, 2)), ['All Notes', 'All Stickies']);
+    assert.deepEqual(await page.locator('#primary-nav .label').allTextContents().then(l => l.slice(0, 2)), ['All Notes', 'Stickies']);
     assert.equal(await page.locator('.nav-row[data-view="stickies"] .n').textContent(), '1');
     await page.locator('.nav-row[data-view="stickies"]').click();
     assert.deepEqual(await page.locator('.row .row-title').allTextContents(), [stuckTitle]);

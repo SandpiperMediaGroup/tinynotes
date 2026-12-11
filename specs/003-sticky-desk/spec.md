@@ -122,7 +122,7 @@ sticky note brings only that note forward. On macOS this needs `src/layers.rs`, 
 an app raises all of its windows; Windows and Linux already raise only the clicked window.
 Sticky notes have square corners everywhere, stacks and their strips included.
 
-### All Stickies view (added Dec 11)
+### Stickies view (added Dec 11)
 
 A view under All Notes lists every note open as a sticky note, in front or stacked behind, hidden
 or not. It shows only while at least one sticky note is open (or while it is the open view) and
