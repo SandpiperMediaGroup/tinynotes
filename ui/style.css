@@ -24,7 +24,7 @@ kbd { font: 11px system-ui, sans-serif; color: var(--muted); border: 1px solid v
 header { display: flex; align-items: center; height: var(--header-h); flex: none; }
 .head-left {
   width: calc(var(--sidebar-width) + var(--list-width)); flex: none; display: flex; align-items: center; gap: 6px;
-  padding: 0 8px 0 16px; min-width: 0;
+  --head-pad: 16px; padding: 0 8px 0 var(--head-pad); min-width: 0;
 }
 .head-left > .menu-wrap { flex: 1; min-width: 0; }
 /* A rule after the list's tools lines up with the list's edge and sets the open note apart. */
@@ -40,7 +40,7 @@ h1 { font-size: 15px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
 .icon[aria-pressed="true"] { color: var(--accent); }
 #star-toggle[aria-pressed="true"] svg { fill: currentColor; }
 .mac-titlebar { --header-h: 44px; }
-.mac-titlebar .head-left { padding-left: 94px; }
+.mac-titlebar .head-left { --head-pad: 94px; }
 body:not(.has-note) .head-right > :not(.spacer) { visibility: hidden; }
 
 /* ---- Menus (as TinyTasks) ---- */
@@ -90,13 +90,20 @@ body:not(.has-note) .head-right > :not(.spacer) { visibility: hidden; }
 /* The sidebar has its own surface, so a theme can be bicolor. Its rules keep using --ink,
    --muted and the rest, re-pointed here to the sidebar's colors. */
 :root { --page-ink: var(--ink); }
-#sidebar {
+#sidebar, body:not(.no-sidebar) .head-side {
   --ink: var(--side-ink); --soft: var(--side-muted); --muted: var(--side-muted); --bg-hover: var(--side-hover);
   --accent: var(--side-accent); --line: color-mix(in srgb, var(--side-ink) 12%, transparent);
   background: var(--side-surface); color: var(--ink); border-right: 1px solid var(--line);
 }
 #sidebar input { color: var(--page-ink); }
 body.no-sidebar #sidebar { display: none; }
+/* The sidebar's color runs up through the title bar: the header's first stretch is the sidebar's
+   own top, with the window buttons and the sidebar button on it. The view title starts over the list. */
+.head-side { display: contents; }
+body:not(.no-sidebar) .head-side {
+  display: flex; align-items: center; gap: 6px; flex: none; align-self: stretch;
+  width: var(--sidebar-width); margin: 0 10px -1px calc(-1 * var(--head-pad)); padding-left: var(--head-pad);
+}
 #sidebar nav { display: grid; gap: 2px; }
 .nav-row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 7px 8px; border-radius: 6px; }
 .nav-row:hover, .nav-row[aria-current="page"] { background: var(--bg-hover); }
@@ -665,7 +672,7 @@ body.no-list #display-wrap { display: none; }
 
 /* ---- Windows and Linux: the header is the title bar (no system bar or menu row) ---- */
 .own-titlebar { --header-h: 44px; }
-.own-titlebar .head-left { padding-left: 8px; }
+.own-titlebar .head-left { --head-pad: 8px; }
 .own-titlebar #app-menu { margin-right: -2px; }
 /* The app's own icon opens the menu, as in other frameless apps. */
 #app-menu img { width: 18px; height: 18px; display: block; pointer-events: none; }
