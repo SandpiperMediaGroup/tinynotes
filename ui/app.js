@@ -15,13 +15,14 @@ else document.body.classList.add('own-titlebar');
 const ICON = {
   recent: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg>',
   starred: '<svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>',
+  stickies: '<svg viewBox="0 0 24 24"><path d="M5 4h14v10l-6 6H5zM13 20v-6h6"/></svg>',
   agents: '<svg viewBox="0 0 24 24"><path d="M12 3c.6 4.5 2.5 6.4 7 7-4.5.6-6.4 2.5-7 7-.6-4.5-2.5-6.4-7-7 4.5-.6 6.4-2.5 7-7z"/></svg>',
   chevron: '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
   more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg>',
   spark: '<svg viewBox="0 0 24 24"><path d="M12 3c.6 4.5 2.5 6.4 7 7-4.5.6-6.4 2.5-7 7-.6-4.5-2.5-6.4-7-7 4.5-.6 6.4-2.5 7-7z"/></svg>',
 };
-const VIEWS = { recent: 'All Notes', starred: 'Starred', agents: 'From Agents' };
+const VIEWS = { recent: 'All Notes', stickies: 'Stickies', starred: 'Starred', agents: 'From Agents' };
 
 const store = {
   get(key, fallback) { try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; } },
@@ -33,6 +34,7 @@ const state = {
   notes: [],
   topics: [],
   view: store.get('view', { kind: 'recent' }),
+  stickies: new Set(), // notes open as sticky notes
   query: '',
   hits: null,
   selected: null,
@@ -139,6 +141,7 @@ async function loadAll() {
   else {
     [state.notes, state.topics] = await Promise.all([invoke('list_notes'), invoke('list_topics')]);
   }
+  if (!stickyPath) state.stickies = new Set(await invoke('open_sticky_notes').catch(() => []));
   if (state.view.kind === 'topic' && !state.topics.some(t => t.name.toLowerCase() === state.view.topic.toLowerCase())) state.view = { kind: 'recent' };
   if (state.query) state.hits = await invoke('search', { query: state.query }).catch(() => []);
 }
@@ -146,6 +149,7 @@ async function loadAll() {
 function viewNotes() {
   const v = state.view;
   return state.notes.filter(n => v.kind === 'starred' ? n.starred : v.kind === 'agents' ? !!n.agent
+    : v.kind === 'stickies' ? state.stickies.has(n.path)
     : v.kind === 'topic' ? n.topics.some(t => under(t, v.topic)) : true);
 }
 
@@ -156,8 +160,8 @@ function viewTitle() {
 // ---- rendering: sidebar ----
 
 function renderSidebar() {
-  const counts = { recent: state.notes.length, starred: state.notes.filter(n => n.starred).length, agents: state.notes.filter(n => n.agent).length };
-  // Starred and From Agents only show once they have notes (or are the open view).
+  const counts = { recent: state.notes.length, stickies: state.notes.filter(n => state.stickies.has(n.path)).length, starred: state.notes.filter(n => n.starred).length, agents: state.notes.filter(n => n.agent).length };
+  // Stickies, Starred and From Agents only show once they have notes (or are the open view).
   const shown = id => id === 'recent' || counts[id] > 0 || state.view.kind === id;
   $('primary-nav').innerHTML = Object.entries(VIEWS).filter(([id]) => shown(id)).map(([id, label]) =>
     `<button class="nav-row" data-view="${id}"${state.view.kind === id ? ' aria-current="page"' : ''}><span class="nav-icon">${ICON[id]}</span><span class="label">${label}</span><span class="n">${counts[id].toLocaleString()}</span></button>`).join('');
@@ -333,6 +337,7 @@ function renderList() {
       if (!shut) html += g.rows.map(n => rowHtml(n, null, g.label ? g : null)).join('');
     }
     $('empty').textContent = state.view.kind === 'starred' ? 'Star notes to keep them here.'
+      : state.view.kind === 'stickies' ? 'Notes you open as sticky notes show up here.'
       : state.view.kind === 'agents' ? 'Notes your agents write will show up here.'
       : state.view.kind === 'topic' ? 'No notes in this topic yet. Press + to write one.'
       : state.lib?.chosen ? 'No notes yet. Press + to write one.' : '';
@@ -1074,6 +1079,11 @@ async function onLibraryChanged() {
   }
 }
 listen('notes-changed', () => onLibraryChanged());
+// A sticky note opened, closed or joined a stack: update Stickies.
+if (!stickyPath) listen('stickies-changed', async () => {
+  state.stickies = new Set(await invoke('open_sticky_notes').catch(() => []));
+  renderSidebar(); if (state.view.kind === 'stickies') renderList();
+});
 listen('new-note', () => newNote());
 listen('flush-before-quit', () => editor.flush());
 window.addEventListener('blur', () => editor.flush());

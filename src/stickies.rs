@@ -11,7 +11,7 @@ use crate::library::{self, Res};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 /// Default size of a sticky note, in logical pixels.
 const WIDTH: f64 = 340.0;
@@ -66,6 +66,7 @@ pub fn set_stack(window: &WebviewWindow, front: &str, stack: Vec<String>) {
     // The saved entry is keyed by the front note, so a new front replaces the old entry.
     if let Some(old) = old.filter(|o| o != front) { forget(&old); }
     remember(window);
+    changed(window.app_handle());
 }
 
 /// Every open sticky window holding a note, in front or stacked behind.
@@ -260,6 +261,7 @@ pub fn open(app: &AppHandle, path: &str, title: &str, place: Place) -> Res<()> {
     window.show().map_err(|e| e.to_string())?;
     if !restoring { let _ = window.set_focus(); }
     remember(&window);
+    changed(app);
     Ok(())
 }
 
@@ -291,6 +293,21 @@ pub fn forget_window(window: &WebviewWindow) {
 }
 
 /// A sticky window is gone (closed by the user, or the app is quitting).
+/// Every note open as a sticky note, in front or stacked behind, hidden or not.
+#[tauri::command]
+pub fn open_sticky_notes() -> Vec<String> {
+    let mut paths: Vec<String> = OPEN.lock().map(|m| m.values().cloned().collect()).unwrap_or_default();
+    if let Ok(m) = STACKS.lock() { for v in m.values() { paths.extend(v.iter().cloned()); } }
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+/// Tells the main window which notes are open as sticky notes changed (its Stickies view).
+pub fn changed(app: &AppHandle) {
+    let _ = app.emit_to("main", "stickies-changed", ());
+}
+
 pub fn closed(label: &str) {
     if let Ok(mut m) = OPEN.lock() { m.remove(label); }
     if let Ok(mut m) = COLLAPSED.lock() { m.remove(label); }

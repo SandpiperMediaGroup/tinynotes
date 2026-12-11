@@ -50,6 +50,7 @@ pub fn run(background: bool) {
     builder
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
+            stickies::open_sticky_notes,
             library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
             create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
@@ -120,7 +121,10 @@ pub fn run(background: bool) {
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) if stickies::is_sticky(window.label()) && !quitting => {
                     if let Some(w) = window.app_handle().get_webview_window(window.label()) { stickies::remember(&w); }
                 }
-                WindowEvent::Destroyed if stickies::is_sticky(window.label()) => stickies::closed(window.label()),
+                WindowEvent::Destroyed if stickies::is_sticky(window.label()) => {
+                    stickies::closed(window.label());
+                    stickies::changed(window.app_handle());
+                }
                 WindowEvent::Focused(true) => crate::layers::focused(window.app_handle(), window.label()),
                 _ => {}
             }
