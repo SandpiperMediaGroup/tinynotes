@@ -34,9 +34,7 @@ Download from the [latest release](https://github.com/SandpiperMediaGroup/tinyno
 **Applications** before launching it. A ZIP download is also available. Both the app and DMG are
 Developer ID signed, notarized by Apple, and carry their notarization tickets.
 
-**Windows x64:** run the setup executable, or extract the portable ZIP and run `tinynotes.exe`. The
-installer adds WebView2 when needed; the portable ZIP needs it already installed. Windows binaries are
-unsigned.
+**Windows x64:** downloads are coming soon. Until then, build it from source.
 
 Or [build it from source](#build). Release maintainers can follow [the release guide](docs/RELEASING.md).
 
