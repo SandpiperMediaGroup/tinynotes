@@ -736,9 +736,10 @@
   function build(state) {
     const doc = state.doc;
     const text = doc.toString();
-    const caretLines = new Set();
+    const caretLines = new Set(), headLines = new Set();
     if (state.field(focused, false)) for (const r of state.selection.ranges) {
       for (let l = doc.lineAt(r.from).number; l <= doc.lineAt(r.to).number; l++) caretLines.add(l);
+      if (r.empty) headLines.add(doc.lineAt(r.head).number);
     }
     // Lines whose syntax shows. Tables, callouts and code fences still open as source under the caret
     // in rich text, because there is no other way to edit them.
@@ -889,7 +890,8 @@
       }
       // Blank lines between blocks are small gaps, like paragraph spacing. They stay that size with the
       // caret on them, so clicking one doesn't push the text below down; typing there makes a full line.
-      if (!s.trim() && !inCode(ln.from)) add(ln.from, ln.from, line(caretLines.has(l) ? 'cm-gap cm-gap-caret' : 'cm-gap'));
+      // The browser's caret would shrink to the gap, so a gap with the caret draws a full-size one.
+      if (!s.trim() && !inCode(ln.from)) add(ln.from, ln.from, line(!caretLines.has(l) ? 'cm-gap' : headLines.has(l) ? 'cm-gap cm-gap-caret cm-gap-head' : 'cm-gap cm-gap-caret'));
     }
 
     decos.sort((a, b) => a.from - b.from || a.value.startSide - b.value.startSide);
