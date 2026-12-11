@@ -279,6 +279,26 @@ fs.mkdirSync(out, { recursive: true });
     // Notices are a small toast at the bottom: nothing in the window moves.
     await page.evaluate(() => testState.menu('view:recent'));
     await page.locator('.row').first().click();
+
+    // Wide width is one switch for every note, from the ⋯ menu or View > Wide Width.
+    await page.setViewportSize({ width: 1700, height: 760 });
+    const regular = (await page.locator('#note').boundingBox()).width;
+    assert.ok(regular <= 760, 'notes keep the reading width by default');
+    await page.click('#note-actions');
+    await page.click('#wide-toggle');
+    const wide = (await page.locator('#note').boundingBox()).width;
+    assert.ok(wide > 900, 'wide width fills the pane');
+    await page.screenshot({ path: path.join(out, '06d-wide.png') });
+    await page.locator('.row').nth(1).click();
+    assert.equal((await page.locator('#note').boundingBox()).width, wide, 'every note opens wide');
+    await page.waitForFunction(() => testState.calls.some(c => c.cmd === 'sync_menu' && c.a.wide === true));
+    await page.click('#note-actions');
+    assert.equal(await page.getAttribute('#wide-toggle', 'aria-checked'), 'true');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => testState.menu('toggle-wide'));
+    assert.equal((await page.locator('#note').boundingBox()).width, regular, 'off again: regular width');
+    await page.setViewportSize({ width: 1200, height: 760 });
+    await page.locator('.row').first().click();
     const listTop = (await page.locator('#list-pane').boundingBox()).y;
     await page.click('#note-actions');
     await page.click('#trash-note');

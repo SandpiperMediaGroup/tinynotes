@@ -41,6 +41,7 @@ const state = {
   mode: 'rich',
   rawMode: false,
   showProps: store.get('showProps', false),
+  wide: store.get('wideNotes', false) === true,
   properties: { preview: true, topics: true, agent: true, updated: true, ...store.get('properties', {}) },
   collapsedGroups: new Set(store.get('collapsedGroups', [])),
   layout: { group: 'updated', groupDesc: true, order: 'updated', orderDesc: true, ...store.get('layout', {}) },
@@ -344,6 +345,7 @@ function renderHeader() {
     b.hidden = !MODES.includes(b.dataset.mode);
   }
   $('props-toggle').setAttribute('aria-checked', String(state.showProps));
+  $('wide-toggle').setAttribute('aria-checked', String(state.wide));
   $('search-toggle').setAttribute('aria-pressed', String(!$('search-box').hidden));
   syncMenu();
 }
@@ -591,6 +593,15 @@ async function toggleStar(path, on) {
 $('sticky-open').onclick = () => { closeMenus(); state.note && call('open_sticky', { path: state.note.path }).catch(() => {}); };
 $('add-topic-menu').onclick = () => { closeMenus(); $('add-chip')?.click(); };
 $('props-toggle').onclick = () => { state.showProps = !state.showProps; store.set('showProps', state.showProps); closeMenus(); if (state.note) renderProps(); renderHeader(); };
+// Wide width is one switch for the whole app: every note fills the pane, or every note keeps the reading width.
+function setWide(on) {
+  state.wide = !!on; store.set('wideNotes', state.wide);
+  document.body.classList.toggle('wide-notes', state.wide && !stickyPath);
+  editor.view?.requestMeasure?.();
+  renderHeader();
+}
+document.body.classList.toggle('wide-notes', state.wide && !stickyPath);
+$('wide-toggle').onclick = () => { closeMenus(); setWide(!state.wide); };
 $('reveal-note').onclick = () => { closeMenus(); state.note && call('reveal_note', { path: state.note.path }).catch(() => {}); };
 $('trash-note').onclick = () => { closeMenus(); state.note && trash(state.note.path); };
 async function trash(path) {
@@ -1254,7 +1265,7 @@ function syncMenu() {
     invoke('sync_menu', {
       view: state.view.kind === 'topic' ? '' : state.view.kind,
       sidebar: !document.body.classList.contains('no-sidebar') || !!state.drawer,
-      props: !!state.showProps, mode: state.mode, group: state.layout.group, order: state.layout.order, size: state.textSize || 'default',
+      props: !!state.showProps, wide: !!state.wide, mode: state.mode, group: state.layout.group, order: state.layout.order, size: state.textSize || 'default',
     }).catch(() => {});
   }, 50);
 }
@@ -1290,6 +1301,7 @@ function runMenu(id) {
     case 'insert-table': if (state.note && !state.rawMode) editor.cmd('table'); break;
     case 'toggle-sidebar': toggleSidebar(); break;
     case 'toggle-props': $('props-toggle').click(); break;
+    case 'toggle-wide': setWide(!state.wide); break;
     case 'change-folder': pickFolder(); break;
     case 'reveal-folder': call('reveal_library').catch(() => {}); break;
     case 'organize': if (ready) showOnboarding(true); break;
