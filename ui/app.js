@@ -270,14 +270,18 @@ function groupsFor(notes) {
   return list;
 }
 
-// A row leaves out whatever its group header already says, as in TinyTasks: the group's topic
+// Rows show each topic by its own name and leave out a parent topic when one of its subtopics is
+// also on the note ("Library" beside "Library/Payments"). The full path is in the hover and on the note.
+const rowTopics = topics => topics.filter(t => !topics.some(o => o.toLowerCase() !== t.toLowerCase() && under(o, t)));
+
+// A row also leaves out whatever its group header already says, as in TinyTasks: the group's topic
 // (and the topics above it), or the agent. A note's other topics still show.
 function rowHtml(n, hit, group) {
   const P = state.properties;
-  const shown = group?.says ? n.topics.filter(t => !under(group.says, t)) : n.topics;
+  const shown = rowTopics(n.topics).filter(t => !group?.says || !under(group.says, t));
   const pre = hit ? `${esc(hit.snippet.pre)}<mark>${esc(hit.snippet.hit)}</mark>${esc(hit.snippet.post)}` : esc(n.preview);
   const where = P.topics && shown.length
-    ? shown.map(t => `<span class="row-topic">${topicIcon(topicByName(t))}<span>${esc(t.split('/').join(' › '))}</span></span>`).join('') : '';
+    ? shown.map(t => `<span class="row-topic" title="${esc(t.split('/').join(' › '))}">${topicIcon(topicByName(t))}<span>${esc(t.split('/').pop())}</span></span>`).join('') : '';
   const agent = P.agent && n.agent && !(group && state.layout.group === 'agent') ? agentBadge(n.agent) : '';
   const time = P.updated ? esc(when(n.modified)) : '';
   const meta = (where ? `<span class="where">${where}</span>` : '') + agent + (time ? `<span class="time-sub">${time}</span>` : '');
@@ -308,7 +312,7 @@ function renderList() {
       if (g.label) {
         const icon = g.topic ? topicIcon(g.topic)
           : state.layout.group === 'agent' && g.key ? agentBadge(g.rows[0].agent) : '';
-        html += `<button class="group-head" data-fold="${esc(fold)}" aria-expanded="${!shut}" aria-label="${esc(g.label)}, ${g.rows.length} notes">${icon}<span class="group-label">${esc(g.label)}</span><span class="n">${g.rows.length}</span><span class="group-chevron" aria-hidden="true">›</span></button>`;
+        html += `<button class="group-head" data-fold="${esc(fold)}" aria-expanded="${!shut}" aria-label="${esc(g.label)}, ${g.rows.length} notes">${icon}<span class="group-label">${esc(g.label)}</span><span class="n">${g.rows.length}</span><span class="group-chevron" aria-hidden="true">${ICON.chevron}</span></button>`;
       }
       if (!shut) html += g.rows.map(n => rowHtml(n, null, g.label ? g : null)).join('');
     }

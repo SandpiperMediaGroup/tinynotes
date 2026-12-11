@@ -52,7 +52,12 @@ fs.mkdirSync(out, { recursive: true });
     // Topics: subtopic hidden until expanded; chevron replaces the icon on hover.
     const projects = page.locator('.topic-row[data-topic="Projects"]');
     assert.equal(await page.locator('.topic-row[data-topic="Projects/Website refresh"]').count(), 0);
+    const chevBox = () => projects.locator('.chevron svg').evaluate(e => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height, getComputedStyle(e).transitionProperty]; });
+    const restingChev = await chevBox();
+    assert.equal(await projects.locator('.chevron').evaluate(e => getComputedStyle(e).opacity), '0');
     await projects.hover();
+    assert.equal(await projects.locator('.chevron').evaluate(e => getComputedStyle(e).opacity), '1', 'chevron on hover');
+    assert.deepEqual(await chevBox(), restingChev, 'the chevron doesn\u2019t move or turn on hover');
     assert.equal(await projects.locator('.chevron').isVisible(), true, 'chevron on hover');
     assert.equal(await projects.locator('.topic-icon').isVisible(), false, 'icon hidden on hover');
     await projects.locator('.chevron').click();
@@ -86,7 +91,11 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(await page.locator('.topic-row[data-topic="Launches"] .topic-symbol path').getAttribute('d'), await page.evaluate(() => LIST_ICON_PATHS.folder.match(/d="([^"]+)"/)[1]));
     await page.evaluate(() => testState.menu('view:recent'));
     const meta = page.locator('.row', { hasText: 'Launch day notes' }).locator('.row-topic');
-    assert.deepEqual(await meta.allTextContents(), ['Projects › Website refresh', 'Launches']);
+    // Rows show a topic's own name, with the full path on hover, and skip a parent its subtopic implies.
+    assert.deepEqual(await meta.allTextContents(), ['Website refresh', 'Launches']);
+    assert.equal(await meta.first().getAttribute('title'), 'Projects › Website refresh');
+    assert.deepEqual(await page.evaluate(() => rowTopics(['Library', 'Library/VTM & Admin Tooling', 'library/Payments', 'Lib', 'Ideas'])),
+      ['Library/VTM & Admin Tooling', 'library/Payments', 'Lib', 'Ideas']);
     assert.equal(await meta.locator('.topic-symbol').count(), 2);
     assert.equal(await page.locator('.topic-dot').count(), 0, 'no letter avatars');
     await page.screenshot({ path: path.join(out, '02c-row-topics.png') });
