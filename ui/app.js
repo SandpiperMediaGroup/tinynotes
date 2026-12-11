@@ -1129,6 +1129,7 @@ function renderStack() {
     b.textContent = titleOf(path);
     b.title = 'Bring to front, or drag out to unstack';
     b.style.zIndex = String(i + 1);
+    b.style.setProperty('--depth', String(Math.min(state.stack.length - i, 4)));
     b.addEventListener('pointerdown', tabDown);
     b.addEventListener('mouseenter', () => previewSoon(path));
     b.addEventListener('mouseleave', endPreview);
