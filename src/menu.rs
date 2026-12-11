@@ -53,6 +53,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         &item(app, "new-note", "New Note", Some("CmdOrCtrl+N"))?,
         &item(app, "new-topic", "New Topic…", Some("CmdOrCtrl+Shift+N"))?,
         &item(app, "sticky", "Open as Sticky Note", Some("CmdOrCtrl+Alt+S"))?,
+        &Submenu::with_items(app, "Sticky Notes", true, &[
+            &item(app, "stickies-copy", "Copy All Sticky Notes", None)?,
+            &item(app, "stickies-arrange", "Arrange Sticky Notes", None)?,
+            &item(app, "stickies-toggle", "Hide or Show Sticky Notes", None)?,
+        ])?,
         &sep()?,
         &MenuItem::with_id(app, "folder-label", "Notes Folder", false, None::<&str>)?,
         &folder,
@@ -74,6 +79,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         &PredefinedMenuItem::undo(app, None)?, &PredefinedMenuItem::redo(app, None)?, &sep()?,
         &PredefinedMenuItem::cut(app, None)?, &PredefinedMenuItem::copy(app, None)?,
         &PredefinedMenuItem::paste(app, None)?, &PredefinedMenuItem::select_all(app, None)?, &sep()?,
+        &item(app, "copy-note", "Copy Note", Some("CmdOrCtrl+Shift+C"))?, &sep()?,
         &item(app, "insert-table", "Insert Table", None)?, &sep()?,
         &item(app, "find", "Search Notes…", None)?,
     ])?)?;
@@ -158,10 +164,30 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     app.on_menu_event(|app, e| {
         let id = e.id.as_ref().to_string();
         if id == "quit" { app.exit(0); return; }
+        // Sticky note items (from the menu or the tray, whose items also come here) work without
+        // bringing the main window forward.
+        if id.starts_with("stickies-") { stickies_menu(app, &id); return; }
+        if id == "copy-note" {
+            // Copies the note in the window in front: a sticky note, or the main window.
+            let front = app.webview_windows().into_values().find(|w| w.is_focused().unwrap_or(false))
+                .map(|w| w.label().to_string()).unwrap_or_else(|| "main".into());
+            let _ = app.emit("copy-note", front);
+            return;
+        }
         if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.set_focus(); }
         let _ = app.emit_to("main", "menu", id);
     });
     Ok(())
+}
+
+/// Sticky Notes items, from the menu or the tray.
+pub fn stickies_menu(app: &AppHandle, id: &str) {
+    match id {
+        "stickies-copy" => { let _ = app.emit_to("main", "menu", id); }
+        "stickies-arrange" => { let _ = crate::arrange::arrange_stickies(app.clone()); }
+        "stickies-toggle" => { let _ = crate::arrange::set_stickies_visible(app.clone(), !crate::arrange::any_visible(app)); }
+        _ => {}
+    }
 }
 
 /// Opens the menu under the header's menu button (Windows and Linux).

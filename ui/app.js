@@ -588,6 +588,7 @@ async function toggleStar(path, on) {
   if (state.note?.path === path) { editor.flush(); await state.saving; }
   try { await call('set_starred', { path, starred: on }); if (state.note?.path === path) await rereadCurrent(); await refresh(); } catch {}
 }
+$('copy-note').onclick = () => { closeMenus(); copyNote(); };
 $('sticky-open').onclick = () => { closeMenus(); state.note && call('open_sticky', { path: state.note.path }).catch(() => {}); };
 $('add-topic-menu').onclick = () => { closeMenus(); $('add-chip')?.click(); };
 $('props-toggle').onclick = () => { state.showProps = !state.showProps; store.set('showProps', state.showProps); closeMenus(); if (state.note) renderProps(); renderHeader(); };
@@ -903,6 +904,7 @@ $('row-menu').onclick = e => {
   if (b.dataset.action === 'trash') trash(path);
   if (b.dataset.action === 'reveal') call('reveal_note', { path }).catch(() => {});
   if (b.dataset.action === 'open-file') call('open_note_file', { path }).catch(() => {});
+  if (b.dataset.action === 'copy-note') copyNote(path);
   if (b.dataset.action === 'copy-path') call('note_file_path', { path }).then(p => navigator.clipboard.writeText(p)).catch(() => {});
 };
 
@@ -1038,9 +1040,95 @@ document.addEventListener('keydown', e => {
 
 if (stickyPath) {
   $('note-handle').hidden = false;
-  $('note-handle').addEventListener('mousedown', e => { if (!e.target.closest('button')) invoke('drag_note'); });
+  $('note-handle').addEventListener('mousedown', e => {
+    if (e.target.closest('button')) return;
+    // A double-click collapses the note to its title strip; a press and drag moves it.
+    if (e.detail === 2) { e.preventDefault(); toggleCollapsed(); return; }
+    invoke('drag_note');
+  });
   $('close-note').onclick = () => { editor.flush(); state.saving.then(() => invoke('close_note')); };
+  $('collapse-note').onclick = () => toggleCollapsed();
+  $('copy-sticky').onclick = () => copyNote();
 }
+
+// Collapsing keeps only the strip at the top, with the note's title in it, like a rolled-up
+// window; opening it again brings back the height it had.
+const STRIP = 28;
+let openHeight = 0;
+function toggleCollapsed(force) {
+  const collapse = force ?? !document.body.classList.contains('collapsed');
+  if (collapse === document.body.classList.contains('collapsed')) return;
+  if (collapse) { editor.flush(); openHeight = window.innerHeight; }
+  $('handle-title').textContent = state.note?.title || '';
+  document.body.classList.toggle('collapsed', collapse);
+  $('collapse-note').setAttribute('aria-label', collapse ? 'Expand note' : 'Collapse note');
+  $('collapse-note').title = collapse ? 'Expand note' : 'Collapse note';
+  invoke('collapse_note', { collapsed: collapse, height: collapse ? STRIP : (openHeight || 360) }).catch(() => {});
+}
+
+// ---- copy as rich text ----
+// Copy Note puts the whole note (title and text) on the clipboard as formatted text for OneNote,
+// Word or mail, with the Markdown beside it for plain-text places. Copy All Sticky Notes does the
+// same for every open sticky note, one after another.
+
+async function noteForCopy(path) {
+  if (path === state.note?.path) { editor.flush(); await state.saving; }
+  const data = await invoke('read_note', { path });
+  const { body } = splitRaw(data.raw);
+  const image = ref => invoke('image_data', { note: path, target: ref });
+  return { html: await TinyClipboard.noteHtml(data.title, body, { image }), text: TinyClipboard.noteText(data.title, body) };
+}
+
+async function copyNote(path = state.note?.path) {
+  if (!path) return;
+  try {
+    const { html, text } = await noteForCopy(path);
+    await invoke('copy_rich', { html, text });
+    copied('Note copied. Paste it into OneNote, Word or an email.');
+  } catch (err) { notice(`Couldn’t copy the note: ${err}`); }
+}
+
+async function copyAllStickies() {
+  try {
+    const paths = await invoke('sticky_paths');
+    if (!paths.length) { notice('No sticky notes are open.'); return; }
+    const notes = [];
+    for (const p of paths) { try { notes.push(await noteForCopy(p)); } catch {} }
+    await invoke('copy_rich', { html: notes.map(n => n.html).join(''), text: notes.map(n => n.text).join('\n') });
+    notice(notes.length === 1 ? '1 sticky note copied.' : `${notes.length} sticky notes copied, each under its title.`);
+  } catch (err) { notice(`Couldn’t copy the sticky notes: ${err}`); }
+}
+
+function copied(text) {
+  if (!stickyPath) { notice(text); return; }
+  const b = $('copy-sticky');
+  b.classList.add('done');
+  clearTimeout(copied.timer);
+  copied.timer = setTimeout(() => b.classList.remove('done'), 1200);
+}
+
+// A selection with images from the notes folder: copy again once the images are read.
+$('editor').addEventListener('tiny-rich-copy', async e => {
+  const md = e.detail, path = state.note?.path;
+  if (!path) return;
+  try {
+    const html = await TinyClipboard.html(md, { image: ref => invoke('image_data', { note: path, target: ref }) });
+    await invoke('copy_rich', { html, text: md });
+  } catch {}
+});
+
+// Copy Note from the menu acts on the window in front.
+const myLabel = window.__TAURI__.webviewWindow?.getCurrentWebviewWindow?.().label || (stickyPath ? '' : 'main');
+let lastCopyNote = 0;
+function copyNoteOnce() {
+  if (Date.now() - lastCopyNote < 250) return;
+  lastCopyNote = Date.now();
+  copyNote();
+}
+listen('copy-note', e => { if (String(e.payload) === myLabel) copyNoteOnce(); });
+document.addEventListener('keydown', e => {
+  if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c') { e.preventDefault(); copyNoteOnce(); }
+});
 
 // ---- start ----
 
@@ -1286,6 +1374,7 @@ function runMenu(id) {
     case 'new-note': if (ready) newNote(); break;
     case 'new-topic': if (ready) { if (document.body.classList.contains('no-sidebar')) { state.drawer = true; applyPanes(); } inlineTopicInput({}); } break;
     case 'sticky': $('sticky-open').click(); break;
+    case 'stickies-copy': if (!stickyPath) copyAllStickies(); break;
     case 'find': if (ready) openSearch(); break;
     case 'insert-table': if (state.note && !state.rawMode) editor.cmd('table'); break;
     case 'toggle-sidebar': toggleSidebar(); break;

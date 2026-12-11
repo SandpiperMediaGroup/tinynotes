@@ -896,6 +896,23 @@
     return true;
   }
 
+  function richCopy(e, view, cut) {
+    const C = window.TinyClipboard;
+    const ranges = view.state.selection.ranges.filter(r => !r.empty);
+    if (!C || !e.clipboardData || !ranges.length) return false;
+    const md = ranges.map(r => view.state.sliceDoc(r.from, r.to)).join(view.state.lineBreak);
+    let html = '';
+    try { html = C.htmlNow(md); } catch { return false; }
+    e.preventDefault();
+    e.clipboardData.clearData();
+    e.clipboardData.setData('text/plain', md);
+    e.clipboardData.setData('text/html', html);
+    if (cut && !view.state.readOnly) view.dispatch({ changes: ranges, scrollIntoView: true, userEvent: 'delete.cut' });
+    // Images from the notes folder go along once they're read (the app copies again with them).
+    if (C.hasLocalImages(md)) view.dom.dispatchEvent(new CustomEvent('tiny-rich-copy', { bubbles: true, detail: md }));
+    return true;
+  }
+
   class CMEditor {
     constructor(root, opts = {}) {
       this.root = root;
@@ -962,6 +979,11 @@
           }),
           // Rows copied from a spreadsheet paste as a table.
           EditorView.domEventHandlers({
+            // Copy puts formatted text (HTML) beside the Markdown, so the selection pastes into
+            // OneNote, Word or mail with its formatting. An empty selection is left to the
+            // editor, which copies the whole line.
+            copy: (e, view) => richCopy(e, view, false),
+            cut: (e, view) => richCopy(e, view, true),
             paste(e, view) {
               const text = e.clipboardData?.getData('text/plain') || '';
               if (!/\t/.test(text)) return false;
