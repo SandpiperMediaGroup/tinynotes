@@ -48,6 +48,7 @@ node scripts/images-smoke.cjs                # image embeds, pasting images
 node scripts/titlebar-smoke.cjs              # Windows/Linux title bar: menu button, window buttons
 node scripts/copy-smoke.cjs                  # copying as rich text, sticky note copy and collapse
 node scripts/stack-smoke.cjs                 # sticky note stacks: strips, bring forward, unstack, copy
+node scripts/settings-smoke.cjs              # Settings sections sidebar
 ```
 
 The UI scripts need Playwright. Browser checks use a mocked backend, so they don't prove native

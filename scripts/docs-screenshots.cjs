@@ -87,11 +87,12 @@ async function mainWindow(context, theme, mode) {
 
     // Settings window.
     const settings = await context.newPage();
-    await settings.setViewportSize({ width: 420, height: 760 });
+    await settings.setViewportSize({ width: 780, height: 600 });
     await settings.addInitScript(installMock, sample);
-    await settings.goto(ui('settings.html'));
+    await settings.goto(ui('settings.html') + '#appearance');
     await settings.evaluate(() => { tinyThemes.select('parchment'); tinyThemes.setMode('light'); });
     await settings.waitForFunction(() => document.querySelector('#installed-version').textContent.startsWith('Version'));
+    await settings.mouse.move(770, 590);
     await settings.screenshot({ path: path.join(out, 'settings.png'), fullPage: true });
     await settings.close();
 

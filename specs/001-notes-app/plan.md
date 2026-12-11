@@ -88,7 +88,7 @@ ui/
 ├── markdown.js    # block splitter, inline renderer, serializer (shared with tests)
 ├── themes.js      # copied from TinyTasks
 ├── style.css
-├── settings.html / settings.js
+├── settings.html / settings.js / settings-nav.js
 scripts/
 ├── mcp-smoke.py
 ├── ui-smoke.cjs

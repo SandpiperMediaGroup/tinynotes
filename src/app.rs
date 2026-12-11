@@ -606,8 +606,8 @@ async fn open_settings(app: AppHandle, section: Option<String>) -> Res<()> {
     let page = match &section { Some(s) => format!("settings.html#{s}"), None => "settings.html".into() };
     let builder = tauri::WebviewWindowBuilder::new(&app, "settings", tauri::WebviewUrl::App(page.into()))
         .title("Settings — TinyNotes")
-        .inner_size(520.0, 720.0)
-        .min_inner_size(380.0, 420.0)
+        .inner_size(780.0, 600.0)
+        .min_inner_size(460.0, 400.0)
         .center()
         .disable_drag_drop_handler();
     #[cfg(target_os = "macos")]
