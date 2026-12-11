@@ -324,6 +324,23 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(await sticky.locator('#note-handle').isVisible(), true);
     await sticky.screenshot({ path: path.join(out, '08-sticky.png') });
 
+    // The + beside the X (at the other end of the strip) makes a new sticky note in the same
+    // topics; so does Cmd/Ctrl+N. A new sticky note opens blank with the caret in the title.
+    assert.equal(await sticky.locator('#new-sticky').isVisible(), true);
+    await sticky.click('#new-sticky');
+    await sticky.waitForFunction(() => testState.calls.some(c => c.cmd === 'new_sticky'));
+    const made = await sticky.evaluate(() => testState.calls.find(c => c.cmd === 'new_sticky').a);
+    assert.ok(Array.isArray(made.topics) && made.topics.length > 0, 'new sticky keeps the topics');
+    await sticky.click('#title');
+    await sticky.keyboard.press((process.platform === 'darwin' ? 'Meta' : 'Control') + '+n');
+    await sticky.waitForFunction(() => testState.calls.filter(c => c.cmd === 'new_sticky').length === 2);
+    const fresh = await context.newPage();
+    await fresh.addInitScript(installMock);
+    await fresh.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + '?note=' + encodeURIComponent('Projects/Website refresh/Launch day notes.md') + '&fresh=1');
+    await fresh.waitForFunction(() => document.activeElement?.id === 'title' && document.querySelector('#title').textContent === '');
+    assert.equal(new URL(fresh.url()).searchParams.has('fresh'), false, 'reloading a new sticky shows it as it is');
+    await fresh.close();
+
     assert.deepEqual(errors, []);
     console.log('ui smoke: ok, screenshots in', out);
   } finally {
