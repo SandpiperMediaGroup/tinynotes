@@ -1,0 +1,632 @@
+//! The desktop windows and tray icon. Holds the library in memory (so search is instant),
+//! re-checks the folder every couple of seconds for changes from agents, other apps, or another
+//! computer through a synced folder, and tells every window when something changed.
+
+use crate::library::{self, Library, Organize, Res};
+use crate::{launch, links, notify, search, stickies};
+use std::collections::HashSet;
+use serde_json::{json, Value};
+use std::sync::Mutex;
+use std::time::Duration;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri_plugin_dialog::DialogExt;
+
+static QUIT_FLUSHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[derive(Default)]
+struct Shared(Mutex<Option<Library>>);
+
+impl Shared {
+    /// Runs `f` on the current library, loading it if needed (or if the chosen folder changed).
+    fn with<R>(&self, f: impl FnOnce(&mut Library) -> Res<R>) -> Res<R> {
+        let root = library::require_root()?;
+        let mut guard = self.0.lock().map_err(|_| "TinyNotes is busy. Try again.".to_string())?;
+        if guard.as_ref().is_none_or(|l| l.root != root) {
+            *guard = Some(Library::load(&root));
+        }
+        f(guard.as_mut().unwrap())
+    }
+}
+
+pub fn run(background: bool) {
+    notify::init_process();
+    let builder = tauri::Builder::default()
+        // Must be first: a second launch just focuses the running app (or does nothing
+        // when an agent's MCP server starts it quietly).
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if launch::quiet_requested() {
+                launch::clear_quiet_request();
+            } else if !args.iter().any(|a| a == "--background") {
+                show(app);
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        // Hovering the header's maximize button opens Windows 11's snap layouts, as with a system title bar.
+        .plugin(tauri_plugin_snap_layout::init().button_id("win-max").build());
+    #[cfg(not(windows))]
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    builder
+        .manage(Shared::default())
+        .invoke_handler(tauri::generate_handler![
+            stickies::open_sticky_notes,
+            library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
+            resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
+            create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
+            open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
+            crate::clipboard::copy_rich, crate::clipboard::image_data,
+            crate::arrange::sticky_paths, crate::arrange::arrange_stickies, crate::arrange::set_stickies_visible, crate::arrange::collapse_note,
+            crate::stacks::stack_state, crate::stacks::drag_start, crate::stacks::drag_to, crate::stacks::drag_end, crate::stacks::stack_front, crate::stacks::unstack
+        ])
+        .setup(move |app| {
+            launch::clear_quiet_request();
+            launch::heartbeat();
+            let identity_just_registered = notify::init(app.handle());
+            crate::layers::init(app.handle());
+            let menu = Menu::with_items(app, &[
+                &MenuItem::with_id(app, "show", "Show TinyNotes", true, None::<&str>)?,
+                &MenuItem::with_id(app, "new", "New note", true, None::<&str>)?,
+                &tauri::menu::PredefinedMenuItem::separator(app)?,
+                &MenuItem::with_id(app, "stickies-copy", "Copy all sticky notes", true, None::<&str>)?,
+                &MenuItem::with_id(app, "stickies-arrange", "Arrange sticky notes", true, None::<&str>)?,
+                &MenuItem::with_id(app, "stickies-toggle", "Hide or show sticky notes", true, None::<&str>)?,
+                &tauri::menu::PredefinedMenuItem::separator(app)?,
+                &MenuItem::with_id(app, "quit", "Quit TinyNotes", true, None::<&str>)?,
+            ])?;
+            let icon = app.default_window_icon().cloned();
+            let mut tray = TrayIconBuilder::with_id("main")
+                .tooltip("TinyNotes")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, e| match e.id.as_ref() {
+                    "show" => show(app),
+                    "new" => { show(app); let _ = app.emit_to("main", "new-note", ()); }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, e| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                        show(tray.app_handle());
+                    }
+                });
+            if let Some(icon) = icon { tray = tray.icon(icon); }
+            tray.build(app)?;
+            crate::menu::install(app.handle())?;
+            // Windows and Linux: the header is the title bar, with its own window buttons.
+            #[cfg(not(target_os = "macos"))]
+            if let Some(w) = app.get_webview_window("main") { let _ = w.set_decorations(false); }
+            if let Some(r) = library::root() { crate::menu::set_folder(app.handle(), &r.to_string_lossy()); }
+            if !background { show(app.handle()); }
+            // Bring back the sticky notes that were open when TinyNotes last quit.
+            let handle = app.handle().clone();
+            let titles = app.state::<Shared>().with(|l| Ok(l.notes.iter().map(|n| (n.path.clone(), n.title.clone())).collect::<std::collections::HashMap<_, _>>())).unwrap_or_default();
+            stickies::restore(&handle, |p| titles.get(p).cloned());
+            watch(app.handle().clone(), identity_just_registered);
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            let quitting = QUIT_FLUSHED.load(std::sync::atomic::Ordering::SeqCst);
+            match event {
+                // Closing the main window tucks it away; quit from the tray menu.
+                WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+                // Closing a sticky note (X, Cmd+W, Alt+F4) means it shouldn't come back after a
+                // restart. Quitting keeps them, like Windows Sticky Notes.
+                WindowEvent::CloseRequested { .. } if stickies::is_sticky(window.label()) && !quitting => {
+                    if let Some(w) = window.app_handle().get_webview_window(window.label()) { stickies::forget_window(&w); }
+                }
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) if stickies::is_sticky(window.label()) && !quitting => {
+                    if let Some(w) = window.app_handle().get_webview_window(window.label()) { stickies::remember(&w); }
+                }
+                WindowEvent::Destroyed if stickies::is_sticky(window.label()) => {
+                    stickies::closed(window.label());
+                    stickies::changed(window.app_handle());
+                }
+                WindowEvent::Focused(true) => crate::layers::focused(window.app_handle(), window.label()),
+                _ => {}
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building TinyNotes")
+        .run(|_app, event| match event {
+            // Before quitting (tray, Cmd+Q), give every window a moment to save what was typed in
+            // the last second, which is otherwise still waiting for its pause-in-typing save.
+            tauri::RunEvent::ExitRequested { api, .. } if !QUIT_FLUSHED.swap(true, std::sync::atomic::Ordering::SeqCst) => {
+                api.prevent_exit();
+                let _ = _app.emit("flush-before-quit", ());
+                let app = _app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(400));
+                    app.exit(0);
+                });
+            }
+            // However we exit (tray, Cmd+Q, logoff), tell agents we're gone so they relaunch us.
+            tauri::RunEvent::Exit => launch::stopped(),
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => show(_app),
+            _ => {}
+        });
+}
+
+pub fn show(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// Background thread: re-scans the folder's file times and sizes (works on synced and network
+/// drives where change notifications don't) and tells the windows when anything moved.
+fn watch(app: AppHandle, identity_just_registered: bool) {
+    std::thread::spawn(move || {
+        if identity_just_registered {
+            std::thread::sleep(Duration::from_secs(4)); // let Windows index the new shortcut
+        }
+        let mut ticks = 0u32;
+        loop {
+            ticks += 1;
+            if ticks % 3 == 0 {
+                launch::heartbeat(); // ~every 4.5s; lets agents know we're running
+            }
+            let state = app.state::<Shared>();
+            let mut fresh = Vec::new();
+            let changed = match library::root() {
+                Some(root) => {
+                    let Ok(mut guard) = state.0.lock() else { continue };
+                    let changed = match guard.as_mut() {
+                        Some(l) if l.root == root => l.refresh(),
+                        _ => { *guard = Some(Library::load(&root)); true }
+                    };
+                    if changed {
+                        if let Some(l) = guard.as_ref() { fresh = unseen(l); }
+                    }
+                    changed
+                }
+                None => false,
+            };
+            if !fresh.is_empty() { notify::new_notes(&app, &fresh); }
+            if changed { let _ = app.emit("notes-changed", ()); }
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+    });
+}
+
+/// Notes agents added that this computer hasn't announced yet. Remembered per computer (in
+/// `~/.tinynotes/notified`), so with a synced folder each machine notifies once.
+fn unseen(lib: &Library) -> Vec<library::Note> {
+    let state = library::data_dir().join("notified");
+    let folder = lib.root.to_string_lossy().into_owned();
+    let saved = std::fs::read_to_string(&state).unwrap_or_default();
+    let mut lines = saved.lines();
+    let from_agents: Vec<&library::Note> = lib.notes.iter().filter(|n| !n.agent.is_empty()).collect();
+    let seen: HashSet<String> = if lines.next() == Some(folder.as_str()) {
+        lines.map(String::from).collect()
+    } else {
+        // A new folder: don't announce its whole history, only what just arrived.
+        let recent = library::now_ms() - 120_000;
+        from_agents.iter().filter(|n| n.modified < recent).map(|n| n.path.clone()).collect()
+    };
+    let new: Vec<library::Note> = from_agents.iter().filter(|n| !seen.contains(&n.path)).map(|n| (*n).clone()).collect();
+    let all: Vec<String> = from_agents.iter().map(|n| n.path.clone()).collect();
+    let out = std::iter::once(folder).chain(all).collect::<Vec<_>>().join("\n");
+    if out != saved {
+        let _ = std::fs::write(&state, out);
+    }
+    new
+}
+
+fn changed(app: &AppHandle) {
+    let _ = app.emit("notes-changed", ());
+}
+
+// ---- library ----
+
+#[tauri::command]
+fn library_state(state: State<Shared>) -> Value {
+    let Some(root) = library::root() else {
+        return json!({"chosen": false});
+    };
+    let short: Vec<String> = root.components().rev().take(2).map(|c| c.as_os_str().to_string_lossy().trim_end_matches(['\\', '/']).to_string()).collect();
+    let short = short.into_iter().rev().collect::<Vec<_>>().join(" › ");
+    if !root.is_dir() {
+        return json!({"chosen": true, "missing": true, "root": root, "short": short});
+    }
+    let (count, organize) = state.with(|l| Ok((l.notes.len(), l.organize))).unwrap_or((0, None));
+    json!({
+        "chosen": true, "missing": false, "root": root, "short": short, "noteCount": count,
+        "organize": organize, "isVault": root.join(".obsidian").is_dir(),
+    })
+}
+
+#[tauri::command]
+async fn pick_library(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, Shared>) -> Res<Option<Value>> {
+    let mut dialog = app.dialog().file().set_title("Choose your notes folder");
+    // Attach the picker to the window that asked, as a sheet. A free-floating panel can
+    // open without keyboard focus on macOS, so its New Folder name can't be typed.
+    let _ = window.set_focus();
+    dialog = dialog.set_parent(&window);
+    if let Some(r) = library::root() { dialog = dialog.set_directory(r); }
+    let Some(dir) = dialog.blocking_pick_folder().and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    library::set_root(&dir)?;
+    crate::menu::set_folder(&app, &dir.to_string_lossy());
+    if let Ok(mut g) = state.0.lock() { *g = Some(Library::load(&dir)); }
+    // Sticky notes belong to the old library; they come back when it's chosen again.
+    for (label, window) in app.webview_windows() {
+        if stickies::is_sticky(&label) { let _ = window.destroy(); }
+    }
+    changed(&app);
+    let _ = app.emit_to("main", "library-switched", ());
+    Ok(Some(library_state(state)))
+}
+
+#[tauri::command]
+fn set_organize(app: AppHandle, state: State<Shared>, mode: Organize) -> Res<Value> {
+    state.with(|l| { library::set_organize(&l.root, mode)?; l.refresh(); Ok(()) })?;
+    changed(&app);
+    Ok(library_state(state))
+}
+
+#[tauri::command]
+fn agent_prompt() -> Res<String> {
+    Ok(library::agent_prompt(&library::require_root()?))
+}
+
+// ---- reading ----
+
+#[tauri::command]
+fn list_notes(state: State<Shared>) -> Res<Vec<Value>> {
+    state.with(|l| Ok(l.notes.iter().map(|n| json!({
+        "path": n.path, "title": n.title, "preview": n.preview, "topics": l.effective_topics(n),
+        "ownTopics": n.topics, "tags": n.tags, "starred": n.starred, "agent": n.agent, "modified": n.modified,
+    })).collect()))
+}
+
+#[tauri::command]
+fn list_topics(state: State<Shared>) -> Res<Vec<library::Topic>> {
+    state.with(|l| Ok(l.topics()))
+}
+
+#[tauri::command]
+fn search(state: State<Shared>, query: String) -> Res<Vec<search::Hit>> {
+    state.with(|l| Ok(search::search(l, &query, 200)))
+}
+
+#[tauri::command]
+fn read_note(state: State<Shared>, path: String) -> Res<Value> {
+    state.with(|l| {
+        library::check_rel(&path)?;
+        let raw = l.raw(&path)?;
+        let n = l.get(&path).ok_or("That note is gone.")?;
+        let props: Vec<(String, String)> = l.props(&path)?.into_iter().map(|p| (p.key, p.text)).collect();
+        Ok(json!({
+            "path": n.path, "title": n.title, "raw": raw, "props": props, "topics": l.effective_topics(n),
+            "ownTopics": n.topics, "starred": n.starred, "agent": n.agent, "modified": n.modified,
+            "backlinks": links::backlinks(l, &path),
+        }))
+    })
+}
+
+#[tauri::command]
+fn resolve_link(state: State<Shared>, target: String, from: String) -> Res<String> {
+    state.with(|l| links::resolve(l, &target, &from).ok_or_else(|| format!("There's no note called {target} yet.")))
+}
+
+// ---- writing ----
+
+#[tauri::command]
+fn create_note(app: AppHandle, state: State<Shared>, title: String, topics: Vec<String>, body: Option<String>) -> Res<Value> {
+    let path = state.with(|l| l.create(&title, body.as_deref().unwrap_or(""), &topics, None))?;
+    changed(&app);
+    read_note(state, path)
+}
+
+#[tauri::command]
+fn save_note(app: AppHandle, state: State<Shared>, path: String, raw: String, expected_modified: Option<i64>) -> Res<Value> {
+    let (notice, modified) = state.with(|l| {
+        let notice = l.save(&path, &raw, expected_modified, None)?;
+        Ok((notice, l.modified_of(&path)))
+    })?;
+    changed(&app);
+    Ok(json!({"path": path, "modified": modified, "notice": notice}))
+}
+
+#[tauri::command]
+fn set_title(app: AppHandle, state: State<Shared>, path: String, title: String) -> Res<Value> {
+    let old = path.clone();
+    let (path, modified) = state.with(|l| { let p = l.set_title(&path, &title)?; let m = l.modified_of(&p); Ok((p, m)) })?;
+    stickies::renamed(&old, &path);
+    changed(&app);
+    Ok(json!({"path": path, "modified": modified}))
+}
+
+#[tauri::command]
+fn set_note_topics(app: AppHandle, state: State<Shared>, path: String, topics: Vec<String>) -> Res<Value> {
+    let modified = state.with(|l| { l.set_topics(&path, &topics, None)?; Ok(l.modified_of(&path)) })?;
+    changed(&app);
+    Ok(json!({"path": path, "modified": modified}))
+}
+
+#[tauri::command]
+fn set_starred(app: AppHandle, state: State<Shared>, path: String, starred: bool) -> Res<Value> {
+    let modified = state.with(|l| { l.set_starred(&path, starred)?; Ok(l.modified_of(&path)) })?;
+    changed(&app);
+    Ok(json!({"path": path, "modified": modified}))
+}
+
+#[tauri::command]
+fn trash_note(app: AppHandle, state: State<Shared>, path: String) -> Res<()> {
+    state.with(|l| l.trash(&path))?;
+    if !crate::stacks::let_go(&app, &path) {
+        if let Some(w) = stickies::window_for(&app, &path) { let _ = w.close(); }
+    }
+    changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn create_topic(app: AppHandle, state: State<Shared>, name: String) -> Res<Vec<library::Topic>> {
+    let t = state.with(|l| { l.create_topic(&name)?; Ok(l.topics()) })?;
+    changed(&app);
+    Ok(t)
+}
+
+#[tauri::command]
+fn rename_topic(app: AppHandle, state: State<Shared>, name: String, new_name: String) -> Res<Vec<library::Topic>> {
+    let t = state.with(|l| { l.rename_topic(&name, &new_name)?; Ok(l.topics()) })?;
+    changed(&app);
+    Ok(t)
+}
+
+#[tauri::command]
+fn set_topic_icon(app: AppHandle, state: State<Shared>, name: String, icon: Option<String>) -> Res<Vec<library::Topic>> {
+    let t = state.with(|l| { l.set_topic_icon(&name, icon.as_deref())?; Ok(l.topics()) })?;
+    changed(&app);
+    Ok(t)
+}
+
+#[tauri::command]
+fn remove_topic(app: AppHandle, state: State<Shared>, name: String) -> Res<Vec<library::Topic>> {
+    let t = state.with(|l| { l.remove_topic(&name)?; Ok(l.topics()) })?;
+    changed(&app);
+    Ok(t)
+}
+
+// ---- windows ----
+
+#[tauri::command]
+async fn open_sticky(app: AppHandle, state: State<'_, Shared>, path: String) -> Res<()> {
+    let title = state.with(|l| { library::check_rel(&path)?; Ok(l.get(&path).ok_or("That note is gone.")?.title.clone()) })?;
+    stickies::open(&app, &path, &title, stickies::Place::Default)
+}
+
+/// The + on a sticky note: a new note, in the same topics, as a sticky note beside this one.
+#[tauri::command]
+async fn new_sticky(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, Shared>, topics: Vec<String>) -> Res<()> {
+    if !stickies::is_sticky(window.label()) { return Err("Only sticky notes can do this.".into()); }
+    let (path, title) = state.with(|l| { let p = l.create("Untitled", "", &topics, None)?; let t = l.get(&p).map(|n| n.title.clone()).unwrap_or_default(); Ok((p, t)) })?;
+    changed(&app);
+    stickies::open(&app, &path, &title, stickies::Place::Beside(window))
+}
+
+#[tauri::command]
+fn close_note(app: AppHandle, window: tauri::WebviewWindow) -> Res<()> {
+    if !window.label().starts_with("note-") { return Err("Only sticky notes can be closed here.".into()); }
+    // In a stack, X closes only the front note; the nearest note behind comes forward.
+    if let Some(front) = stickies::path_of(&window) {
+        if !stickies::behind(window.label()).is_empty() && crate::stacks::let_go(&app, &front) { return Ok(()); }
+    }
+    window.close().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn drag_note(window: tauri::WebviewWindow) -> Res<()> {
+    if !window.label().starts_with("note-") { return Err("Only sticky notes can be moved here.".into()); }
+    window.start_dragging().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn reveal_library() -> Res<()> {
+    let root = library::require_root()?;
+    open::that_detached(root).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn reveal_note(path: String) -> Res<()> {
+    let root = library::require_root()?;
+    library::check_rel(&path)?;
+    let file = root.join(&path);
+    // Select the note itself in Finder or File Explorer; elsewhere open its folder.
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg("-R").arg(&file).spawn().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(windows)]
+    {
+        let mut arg = std::ffi::OsString::from("/select,");
+        arg.push(&file);
+        std::process::Command::new("explorer").arg(arg).spawn().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[allow(unreachable_code)]
+    {
+        let dir = file.parent().map(|p| p.to_path_buf()).unwrap_or(root);
+        open::that_detached(dir).map_err(|e| e.to_string())
+    }
+}
+
+/// Where an image embed in a note points: a URL the webview can load, or None if not found.
+#[tauri::command]
+fn resolve_image(app: AppHandle, note: String, target: String) -> Res<Option<String>> {
+    let t = target.trim();
+    if t.starts_with("https://") || t.starts_with("http://") { return Ok(Some(t.to_string())); }
+    let root = library::require_root()?;
+    library::check_rel(&note)?;
+    let Some(path) = crate::images::resolve(&root, &note, t) else { return Ok(None) };
+    let _ = app.asset_protocol_scope().allow_file(&path);
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Saves a pasted or dropped image beside the note and returns the link to insert.
+#[tauri::command]
+fn save_image(note: String, name: String, data: String) -> Res<String> {
+    use base64::Engine;
+    let root = library::require_root()?;
+    library::check_rel(&note)?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(|e| e.to_string())?;
+    if bytes.len() > 50 * 1024 * 1024 { return Err("That image is over 50 MB.".into()); }
+    crate::images::save(&root, &note, &name, &bytes)
+}
+
+#[tauri::command]
+fn open_note_file(path: String) -> Res<()> {
+    let root = library::require_root()?;
+    library::check_rel(&path)?;
+    open::that_detached(root.join(&path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn note_file_path(path: String) -> Res<String> {
+    let root = library::require_root()?;
+    library::check_rel(&path)?;
+    Ok(root.join(&path).to_string_lossy().into_owned())
+}
+
+/// Links in notes may come from anywhere (agents, imported vaults), so only web links and deep
+/// links into everyday apps are opened, never arbitrary protocol handlers or files.
+const LINK_SCHEMES: &[&str] = &[
+    "https", "http", "mailto", "claude", "cursor", "vscode", "vscode-insiders", "windsurf",
+    "zed", "slack", "linear", "notion", "figma", "obsidian", "msteams", "discord",
+];
+
+#[tauri::command]
+fn open_link(url: String) -> Res<()> {
+    let scheme = url.split_once(':').map(|(s, _)| s.to_ascii_lowercase()).unwrap_or_default();
+    if !LINK_SCHEMES.contains(&scheme.as_str()) || url.chars().any(char::is_control) {
+        return Err(format!("Won't open {scheme}: links."));
+    }
+    open::that_detached(&url).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_about_link(destination: &str) -> Res<()> {
+    let url = match destination {
+        "source" => "https://github.com/SandpiperMediaGroup/tinynotes",
+        "tinytasks" => "https://github.com/SandpiperMediaGroup/tinytasks",
+        "timecal" => "https://trytimecal.com",
+        "releases" => crate::updates::RELEASES_URL,
+        "agent-setup" => "https://github.com/SandpiperMediaGroup/tinynotes/blob/main/docs/agent-setup.md",
+        _ => return Err("Unknown About link.".into()),
+    };
+    open::that_detached(url).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn app_info() -> Res<Value> {
+    let executable = std::env::current_exe().map_err(|_| "Could not locate the TinyNotes executable.".to_string())?;
+    Ok(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "library": library::root(),
+        "mcp": { "mcpServers": { "tinynotes": { "command": executable, "args": ["mcp"] } } }
+    }))
+}
+
+#[tauri::command]
+async fn check_for_updates(app: AppHandle, force: bool) -> Res<crate::updates::Status> {
+    let status = tauri::async_runtime::spawn_blocking(move || crate::updates::check(force))
+        .await.map_err(|_| "The update check could not finish.".to_string())??;
+    let _ = app.emit("updates-changed", &status);
+    Ok(status)
+}
+
+#[tauri::command]
+async fn open_basics(app: AppHandle) -> Res<()> {
+    if let Some(window) = app.get_webview_window("basics") {
+        window.unminimize().map_err(|e| e.to_string())?;
+        window.show().map_err(|e| e.to_string())?;
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    let builder = tauri::WebviewWindowBuilder::new(&app, "basics", tauri::WebviewUrl::App("basics.html".into()))
+        .title("TinyNotes basics").inner_size(440.0, 600.0).min_inner_size(320.0, 300.0)
+        .center().disable_drag_drop_handler();
+    // Windows and Linux: the page draws a slim title bar with its own close button.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+    builder.build().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// The first-start guide: choose a folder, then how to organize it. Its own window, like Settings.
+#[tauri::command]
+async fn open_welcome(app: AppHandle) -> Res<()> {
+    if let Some(window) = app.get_webview_window("welcome") {
+        let _ = window.emit("welcome-refresh", ());
+        window.unminimize().map_err(|e| e.to_string())?;
+        window.show().map_err(|e| e.to_string())?;
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    let builder = tauri::WebviewWindowBuilder::new(&app, "welcome", tauri::WebviewUrl::App("welcome.html".into()))
+        .title("Welcome to TinyNotes")
+        .inner_size(600.0, 720.0)
+        .min_inner_size(400.0, 460.0)
+        .center()
+        .disable_drag_drop_handler();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(16.0, 25.0));
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+    builder.build().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn close_welcome(window: tauri::WebviewWindow) -> Res<()> {
+    if window.label() != "welcome" { return Err("Only the welcome window can be closed here.".into()); }
+    window.close().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn close_basics(window: tauri::WebviewWindow) -> Res<()> {
+    if window.label() != "basics" { return Err("Only Basics can be closed here.".into()); }
+    window.close().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn open_settings(app: AppHandle, section: Option<String>) -> Res<()> {
+    let section = section.filter(|s| s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+    if let Some(window) = app.get_webview_window("settings") {
+        if let Some(section) = &section { let _ = window.emit("settings-section", section.clone()); }
+        window.unminimize().map_err(|e| e.to_string())?;
+        window.show().map_err(|e| e.to_string())?;
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    let page = match &section { Some(s) => format!("settings.html#{s}"), None => "settings.html".into() };
+    let builder = tauri::WebviewWindowBuilder::new(&app, "settings", tauri::WebviewUrl::App(page.into()))
+        .title("Settings — TinyNotes")
+        .inner_size(780.0, 600.0)
+        .min_inner_size(460.0, 400.0)
+        .center()
+        .disable_drag_drop_handler();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(16.0, 25.0));
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+    builder.build().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn close_settings(window: tauri::WebviewWindow) -> Res<()> {
+    if window.label() != "settings" { return Err("Only Settings can be closed here.".into()); }
+    window.close().map_err(|e| e.to_string())
+}

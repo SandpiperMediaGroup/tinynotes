@@ -1,0 +1,300 @@
+// Smoke test for the CodeMirror editor engine with the mocked backend.
+// Run with Playwright installed: node scripts/cm-smoke.cjs
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { installMock } = require('./ui-mock.cjs');
+
+const out = path.join(__dirname, '..', 'artifacts', 'cm-smoke');
+fs.mkdirSync(out, { recursive: true });
+const NOTE = 'Projects/Website refresh/Launch day notes.md';
+const raw = page => page.evaluate(p => testState.files[p].raw, NOTE);
+const saved = (page, re) => page.waitForFunction(([p, src]) => new RegExp(src).test(testState.files[p].raw), [NOTE, re.source], { timeout: 4000 });
+const lineOf = (page, text) => page.locator('.cm-line', { hasText: text }).first();
+
+(async () => {
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+  const errors = [];
+  try {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 760 }, deviceScaleFactor: 2 });
+    const page = await context.newPage();
+    page.on('pageerror', e => errors.push(String(e.stack)));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.addInitScript(installMock);
+    await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + '?engine=codemirror');
+    assert.equal(await page.evaluate(() => document.body.dataset.engine), 'codemirror');
+    await page.locator(`.row[data-path="${NOTE}"]`).click();
+    await page.waitForFunction(() => document.querySelector('#title').textContent === 'Launch day notes');
+
+    // Unfocused, no Markdown symbols show; blocks render as rich text.
+    const text = await page.locator('#editor .cm-content').textContent();
+    for (const s of ['[[', '##', '- [', '**', '| Who']) assert.ok(!text.includes(s), `hidden: ${s}`);
+    assert.equal(await page.locator('#editor .cm-wikilink').textContent(), 'Redirect map');
+    assert.equal(await page.locator('#editor .check[aria-checked="true"]').count(), 1);
+    assert.equal(await page.locator('#editor .cm-opaque table').count(), 1);
+    assert.equal(await page.locator('#editor .cm-opaque .callout-title').textContent(), 'Rollback');
+    await page.screenshot({ path: path.join(out, '01-preview.png') });
+    // The text stays in the note's column, and clicking a blank line doesn't push text down.
+    const widths = await page.evaluate(() => [document.querySelector('#editor').clientWidth, document.querySelector('#editor .cm-content').getBoundingClientRect().width]);
+    assert.ok(widths[1] <= widths[0] + 1, `content fits the column: ${widths}`);
+    const yOf = () => page.evaluate(() => [...document.querySelectorAll('.cm-line')].find(l => l.textContent === 'Order of events').getBoundingClientRect().top);
+    const y0 = await yOf();
+    const gapBox = await page.locator('#editor .cm-line.cm-gap').first().boundingBox();
+    await page.mouse.click(gapBox.x + 20, gapBox.y + gapBox.height / 2);
+    await page.waitForTimeout(200);
+    assert.equal(await yOf(), y0, 'blank line keeps its height with the caret on it');
+    // ...and the caret there is as tall as on a line of text, not squeezed into the gap.
+    const caretH = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.cm-gap-head'), '::before').height));
+    assert.ok(caretH >= 16, `full-size caret on a blank line: ${caretH}`);
+    await page.keyboard.press('Escape');
+
+    // Typing changes only what you typed; the rest of the file stays byte-for-byte.
+    const before = await raw(page);
+    await lineOf(page, 'Everything we decided').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Ship it.');
+    await saved(page, /Ship it\./);
+    assert.equal(await raw(page), before.replace('#launch\n', '#launch Ship it.\n'));
+    // Rich text (the default): no symbols even on the caret's line.
+    assert.ok(!(await lineOf(page, 'Everything we decided').textContent()).includes('[['));
+    await page.screenshot({ path: path.join(out, '02-rich.png') });
+    // Markdown style: the caret's line shows its syntax.
+    await page.click('#note-actions');
+    await page.click('#note-menu [data-mode="markdown"]');
+    await lineOf(page, 'Everything we decided').click();
+    assert.ok((await lineOf(page, 'Everything we decided').textContent()).includes('[[Redirect map]]'));
+    await page.screenshot({ path: path.join(out, '03-markdown.png') });
+    // Code style: the whole file, front matter included.
+    await page.click('#note-actions');
+    await page.click('#note-menu [data-mode="code"]');
+    assert.equal(await page.inputValue('#raw'), await raw(page));
+    await page.screenshot({ path: path.join(out, '04-code.png') });
+    await page.click('#note-actions');
+    await page.click('#note-menu [data-mode="rich"]');
+    await page.waitForSelector('#editor .cm-content');
+
+    // Checkboxes toggle the file's [ ] / [x].
+    await lineOf(page, 'Order of events').click();
+    await page.locator('#editor .check[aria-checked="false"]').click();
+    await saved(page, /- \[x\] Merge the release branch/);
+
+    // Enter continues a checklist.
+    await lineOf(page, 'Merge the release branch').click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Tag the release');
+    await saved(page, /- \[x\] Merge the release branch\n- \[ \] Tag the release\n/);
+
+    // Toolbar formats the selection.
+    await lineOf(page, 'Tag the release').click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Shift+Control+ArrowLeft');
+    await page.waitForSelector('.format-bar:not([hidden])');
+    await page.click('.format-bar [data-cmd="bold"]');
+    await saved(page, /Tag the \*\*release\*\*/);
+    await page.screenshot({ path: path.join(out, '05-toolbar.png') });
+
+    // Rich text: Markdown shortcuts turn into formatting as you type, and the symbols vanish.
+    await lineOf(page, 'Everything we decided').click({ position: { x: 4, y: 8 } });
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('## Next steps');
+    await page.waitForFunction(() => [...document.querySelectorAll('#editor .cm-line.cm-h2')].some(l => l.textContent === 'Next steps'));
+    await saved(page, /\n\n## Next steps\n/);
+    await page.click('#note-actions');
+    await page.screenshot({ path: path.join(out, '06-style-menu.png') });
+    await page.keyboard.press('Escape');
+
+    // Tables edit in place: clicking a cell keeps the grid, typing changes only that row's text.
+    const tableBefore = await raw(page);
+    await page.locator('#editor .cm-table td', { hasText: 'Redirects' }).click();
+    assert.ok(!(await page.locator('#editor .cm-content').textContent()).includes('| Who |'), 'no Markdown shown');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' and DNS');
+    await saved(page, /\| Jo \| Redirects and DNS \|/);
+    assert.equal(await raw(page), tableBefore.replace('| Jo | Redirects |', '| Jo | Redirects and DNS |'), 'only the edited row changes');
+    // Tab moves on; Tab in the last cell adds a row.
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Sam');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Rollback');
+    await saved(page, /\| Jo \| Redirects and DNS \|\n\| Sam \| Rollback \|/);
+    assert.equal(await page.locator('#editor .cm-table tr').count(), 3);
+    // Bold in a cell is written as Markdown.
+    await page.keyboard.press('Shift+Home');
+    await page.keyboard.press('Meta+b');
+    await saved(page, /\| Sam \| \*\*Rollback\*\* \|/);
+    // Right-click adds a column; delete it again.
+    await page.locator('#editor .cm-table th', { hasText: 'What' }).click({ button: 'right' });
+    await page.locator('.cm-table-menu button', { hasText: 'Add column right' }).click();
+    await saved(page, /\| Who \| What \|  \|\n\|---\|---\|---\|/);
+    await page.keyboard.type('When');
+    await saved(page, /\| Who \| What \| When \|/);
+    await page.screenshot({ path: path.join(out, '06b-table.png') });
+    await page.locator('#editor .cm-table th', { hasText: 'When' }).click({ button: 'right' });
+    await page.locator('.cm-table-menu button', { hasText: 'Delete column' }).click();
+    await saved(page, /\| Who \| What \|\n\|---\|---\|\n/);
+    // Column grip: align center writes :---: in the delimiter row only.
+    await page.locator('#editor .cm-table th', { hasText: 'What' }).hover();
+    await page.locator('#editor .cm-grip-col').click();
+    await page.locator('.cm-table-menu button', { hasText: 'Align center' }).click();
+    await saved(page, /\| Who \| What \|\n\|---\|:---:\|\n/);
+    assert.equal(await page.locator('#editor .cm-table td[align="center"]').count(), 2);
+    // Sort a column, Z to A: rows move whole, each keeping its own line.
+    await page.locator('#editor .cm-table th', { hasText: 'Who' }).hover();
+    await page.locator('#editor .cm-grip-col').click();
+    await page.locator('.cm-table-menu button', { hasText: 'Sort Z to A' }).click();
+    await saved(page, /\|:---:\|\n\| Sam \| \*\*Rollback\*\* \|\n\| Jo \| Redirects and DNS \|/);
+    // Drag a row by its grip to put it back on top.
+    await page.locator('#editor .cm-table td', { hasText: 'Jo' }).hover();
+    const grip = await page.locator('#editor .cm-grip-row').boundingBox();
+    const samRow = await page.locator('#editor .cm-table tr').nth(1).boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + 6, samRow.y + 10, { steps: 6 });
+    await page.mouse.move(grip.x + 6, samRow.y + 2, { steps: 2 });
+    assert.equal(await page.locator('#editor .cm-drop-row').count(), 1, 'drop line shows');
+    await page.mouse.up();
+    await saved(page, /\|:---:\|\n\| Jo \| Redirects and DNS \|\n\| Sam \| \*\*Rollback\*\* \|/);
+    // Undo inside a cell undoes the note's last change (the move).
+    await page.locator('#editor .cm-table td', { hasText: 'Jo' }).click();
+    await page.keyboard.press('Meta+z');
+    await saved(page, /\|:---:\|\n\| Sam \| \*\*Rollback\*\* \|\n\| Jo \| Redirects and DNS \|/);
+    await page.keyboard.press('Meta+Shift+z');
+    await saved(page, /\|:---:\|\n\| Jo \| Redirects and DNS \|\n\| Sam \| \*\*Rollback\*\* \|/);
+    // Shift+Enter is a line break inside a cell, stored as <br>.
+    await page.locator('#editor .cm-table td', { hasText: 'Redirects' }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('then cache');
+    await saved(page, /\| Jo \| Redirects and DNS<br>then cache \|/);
+    // Pasting spreadsheet cells fills the grid from the cell you're in, adding the rows it needs.
+    await page.locator('#editor .cm-table td', { hasText: 'Sam' }).click();
+    await page.evaluate(() => {
+      const dt = new DataTransfer(); dt.setData('text/plain', 'Ana\tComms\nLi\tStatus page\n');
+      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    await saved(page, /\| Ana \| Comms \|\n\| Li \| Status page \|/);
+    assert.equal(await page.locator('#editor .cm-table tr').count(), 4);
+    await page.screenshot({ path: path.join(out, '06c-table-grips.png') });
+    // The format toolbar works on text selected in a cell.
+    await page.locator('#editor .cm-table td', { hasText: 'Comms' }).click();
+    await page.keyboard.press('End'); await page.keyboard.press('Shift+Home');
+    await page.waitForSelector('.format-bar.in-table:not([hidden])');
+    await page.locator('.format-bar [data-cmd="italic"]').click();
+    await saved(page, /\| Ana \| \*Comms\* \|/);
+    await page.locator('#editor .cm-table td', { hasText: 'Status page' }).hover();
+    await page.locator('#editor .cm-grip-row').click();
+    assert.ok(await page.locator('.format-bar').isHidden(), 'toolbar hides when a menu opens');
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(out, '06d-row-menu.png') });
+    await page.locator('.cm-table-menu button', { hasText: 'Delete row' }).click();
+    await page.locator('#editor .cm-table td', { hasText: 'Ana' }).click({ button: 'right' });
+    await page.locator('.cm-table-menu button', { hasText: 'Delete row' }).click();
+    await saved(page, /\|:---:\|\n\| Jo \| Redirects and DNS<br>then cache \|\n\n/);
+    // Down from the last row leaves the table for the text below.
+    await page.locator('#editor .cm-table td', { hasText: 'Redirects' }).click();
+    await page.keyboard.press('ArrowDown');
+    assert.ok(await page.evaluate(() => document.activeElement?.classList.contains('cm-content')), 'caret back in the text');
+    // Typing a header row and Enter starts a table; the caret lands in its first cell.
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
+    await page.keyboard.type('| Step | Owner |');
+    await page.keyboard.press('Enter');
+    await saved(page, /\| Step \| Owner \|\n\| --- \| --- \|\n\|  \|  \|/);
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-table td'));
+    await page.keyboard.type('Freeze');
+    await saved(page, /\| Freeze \|  \|/);
+    // Delete table removes it and its Markdown.
+    await page.locator('#editor .cm-table td', { hasText: 'Freeze' }).click({ button: 'right' });
+    await page.locator('.cm-table-menu button', { hasText: 'Delete table' }).click();
+    await page.waitForFunction(() => !(document.querySelector('#editor').textContent.includes('StepOwner')));
+    // Insert Table from the menu, and spreadsheet rows pasted into text become a table.
+    await page.evaluate(() => testState.menu('insert-table'));
+    await saved(page, /\n\|  \|  \|  \|\n\| --- \| --- \| --- \|\n\|  \|  \|  \|\n\|  \|  \|  \|\n/);
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-table th'));
+    await page.keyboard.type('Name');
+    await saved(page, /\| Name \|  \|  \|\n\| --- \| --- \| --- \|/);
+    await page.locator('#editor .cm-table th', { hasText: 'Name' }).click({ button: 'right' });
+    await page.locator('.cm-table-menu button', { hasText: 'Delete table' }).click();
+    await page.waitForFunction(() => !document.querySelector('#editor .cm-table th[data-c="2"]'));
+    await page.evaluate(() => {
+      const dt = new DataTransfer(); dt.setData('text/plain', 'City\tVisits\nLisbon\t12\n');
+      document.querySelector('#editor .cm-content').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    await saved(page, /\| City \| Visits \|\n\| --- \| --- \|\n\| Lisbon \| 12 \|/);
+
+    // A wikilink opens its note when the caret is elsewhere.
+    await lineOf(page, 'Merge the release branch').click();
+    await page.locator('#editor .cm-wikilink').click();
+    await page.waitForFunction(() => document.querySelector('#title').textContent === 'Redirect map');
+
+    // A leading "# Title" stays hidden and saved.
+    await page.waitForSelector('#editor .cm-content');
+    assert.ok(!(await page.locator('#editor .cm-content').textContent()).includes('Redirect map'), 'title heading hidden');
+
+    // Clicking empty space below the text puts the caret at the end, even in an empty note.
+    await page.locator('#note-pane').click({ position: { x: 600, y: 700 } });
+    assert.ok(await page.evaluate(() => document.activeElement?.closest('.cm-content') != null), 'editor focused after clicking below');
+    await page.keyboard.type('Tail');
+    await page.waitForFunction(() => testState.files['Projects/Website refresh/Redirect map.md'].raw.trimEnd().endsWith('Tail'), null, { timeout: 4000 });
+    // Clicking the margin beside a line puts the caret on that line.
+    const box = await lineOf(page, 'Old blog paths').boundingBox();
+    await page.mouse.click(box.x - 20, box.y + box.height / 2);
+    await page.keyboard.press('End');
+    await page.keyboard.type('!');
+    await page.waitForFunction(() => testState.files['Projects/Website refresh/Redirect map.md'].raw.includes('/journal.!'), null, { timeout: 4000 });
+    await page.click('#new-note');
+    await page.waitForFunction(() => document.activeElement?.id === 'title');
+    await page.locator('#note-pane').click({ position: { x: 600, y: 500 } });
+    assert.ok(await page.evaluate(() => document.activeElement?.closest('.cm-content') != null), 'empty note: editor focused');
+
+    // "/" on an empty line opens the insert menu; typing filters it and Enter inserts the block.
+    const menu = page.locator('.cm-insert-menu');
+    await page.keyboard.type('/');
+    await menu.waitFor();
+    assert.equal(await menu.locator('button').count(), 8);
+    assert.equal(await menu.locator('button[aria-selected="true"]').textContent(), 'Table');
+    await page.keyboard.type('che');
+    assert.deepEqual(await menu.locator('button').allTextContents(), ['Checklist']);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    assert.ok((await page.locator('#editor .cm-content').textContent()).includes('/che'), 'Escape keeps the typed text');
+    await page.keyboard.press('Shift+Home'); await page.keyboard.press('Backspace');
+    // A slash inside a word (a path or a date) types normally.
+    await page.keyboard.type('and/or');
+    assert.equal(await menu.count(), 0);
+    await page.keyboard.press('Shift+Home'); await page.keyboard.press('Backspace');
+    await page.keyboard.type('/tab');
+    await menu.waitFor();
+    await page.screenshot({ path: path.join(out, '06d-insert-menu.png') });
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-table th'));
+    assert.equal(await page.locator('#editor .cm-table th').count(), 3);
+    assert.equal(await page.locator('#editor .cm-table tr').count(), 3);
+    assert.ok(!(await page.locator('#editor .cm-content').textContent()).includes('/tab'), 'the slash and query are gone');
+    await page.keyboard.type('Name');
+    await page.keyboard.press('Tab'); await page.keyboard.type('Role');
+    await page.screenshot({ path: path.join(out, '06e-new-table.png') });
+    // Clicking an item works too, and the other blocks insert their Markdown.
+    await page.locator('#editor .cm-table td').last().click();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('/');
+    await menu.locator('button', { hasText: 'Divider' }).click();
+    await page.waitForSelector('#editor .cm-hr');
+    await page.keyboard.type('/num');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('First');
+    await page.waitForFunction(() => [...document.querySelectorAll('#editor .cm-line')].some(l => /First/.test(l.textContent)));
+
+    assert.deepEqual(errors, []);
+    console.log('cm smoke: ok, screenshots in', out);
+  } finally {
+    await browser.close();
+  }
+})().catch(e => { console.error(e); process.exit(1); });

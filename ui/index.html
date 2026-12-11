@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinyNotes</title>
+<script src="themes.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="stack-tabs" hidden></div>
+  <div id="stack-preview" hidden aria-hidden="true"><h2></h2><div class="preview-body"></div></div>
+  <div id="size-reset" hidden title="Double-click for the default size"></div>
+  <div id="stack-menu" class="menu floating" role="menu" aria-label="Stack actions" hidden>
+    <button data-action="unstack" role="menuitem">Unstack</button>
+    <button data-action="copy-stack" role="menuitem">Copy stack</button>
+    <button data-action="unstack-all" role="menuitem">Unstack all</button>
+  </div>
+  <div id="note-handle" hidden title="Drag to move note">
+    <button id="new-sticky" class="icon" aria-label="New sticky note" title="New note"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button>
+    <span id="handle-title"></span>
+    <div class="handle-tools">
+      <button id="copy-sticky" class="icon" aria-label="Copy note" title="Copy note for OneNote, Word or email"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><svg class="ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
+      <button id="close-note" class="icon" aria-label="Close sticky note" title="Close note"><svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
+    </div>
+  </div>
+  <header data-tauri-drag-region="deep">
+    <div class="head-left" data-tauri-drag-region="deep">
+      <button id="app-menu" class="icon" title="Menu" aria-label="Menu" hidden><img class="app-icon" src="app-icon.png" alt="" draggable="false"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <button id="panes-toggle" class="icon" title="Hide sidebar (⌘\)" aria-label="Hide sidebar"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M9 4.5v15"/></svg></button>
+      <h1 id="title-label"><span id="heading">All Notes</span></h1>
+      <div class="tools">
+        <button id="new-note" class="icon" title="New note" aria-label="New note"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button id="search-toggle" class="icon" title="Search notes (⌘K)" aria-label="Search notes" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
+        <div class="menu-wrap" id="group-wrap">
+          <button id="group" class="icon" title="Grouping and ordering" aria-label="Grouping and ordering" aria-haspopup="dialog" aria-expanded="false">
+            <svg viewBox="0 0 24 24"><path d="M12 3 3 7.5l9 4.5 9-4.5L12 3zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></svg>
+          </button>
+          <div id="group-menu" data-tauri-drag-region="false" class="menu" role="dialog" aria-label="Grouping and ordering" hidden>
+            <div class="layout-setting">
+              <label for="group-field">Grouping</label>
+              <button id="group-direction" class="direction" aria-label="Reverse group order"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sort-arrow" d="M6 19V5m-3 3 3-3 3 3"/><path d="M13 6h3M13 12h5M13 18h8"/></svg></button>
+              <button id="group-field" class="layout-picker" aria-haspopup="menu" aria-expanded="false"><span class="choice-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+            </div>
+            <div class="layout-setting">
+              <label for="order-field">Ordering</label>
+              <button id="order-direction" class="direction" aria-label="Reverse note order"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sort-arrow" d="M6 19V5m-3 3 3-3 3 3"/><path d="M13 6h3M13 12h5M13 18h8"/></svg></button>
+              <button id="order-field" class="layout-picker" aria-haspopup="menu" aria-expanded="false"><span class="choice-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+            </div>
+            <div id="layout-options" class="menu floating" role="menu" hidden></div>
+          </div>
+        </div>
+        <div class="menu-wrap" id="display-wrap">
+          <button id="display" class="icon" title="Display properties" aria-label="Display properties" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 7h4M12 7h8M4 17h8M16 17h4M8 4v6M16 14v6"/></svg></button>
+          <div id="display-menu" data-tauri-drag-region="false" class="menu" role="dialog" aria-label="Display properties" hidden>
+            <div class="menu-label">Display properties</div>
+            <div class="property-options">
+              <button data-property="preview" aria-pressed="true">Preview</button>
+              <button data-property="topics" aria-pressed="true">Topics</button>
+              <button data-property="agent" aria-pressed="true">Agent</button>
+              <button data-property="updated" aria-pressed="true">Updated</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="head-right" data-tauri-drag-region="deep">
+      <span class="spacer" data-tauri-drag-region="deep"></span>
+      <div class="note-tools">
+        <button id="star-toggle" class="icon" aria-pressed="false" title="Star" aria-label="Star"><svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></button>
+      <div class="menu-wrap">
+        <button id="note-actions" class="icon" title="Note actions" aria-label="Note actions" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+        <div id="note-menu" data-tauri-drag-region="false" class="menu" role="menu" hidden>
+          <button id="sticky-open" role="menuitem"><svg viewBox="0 0 24 24"><path d="M16 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11z"/><path d="M16 21v-5h5"/></svg>Open as sticky note</button>
+          <button id="copy-note" role="menuitem"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>Copy note</button>
+          <button id="add-topic-menu" role="menuitem"><svg viewBox="0 0 24 24"><path d="M4 12V5a1 1 0 0 1 1-1h7l8 8-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1.2"/></svg>Add topic</button>
+          <button id="props-toggle" role="menuitemcheckbox" aria-checked="false"><svg viewBox="0 0 24 24"><path d="M4 7h4M12 7h8M4 17h8M16 17h4M8 4v6M16 14v6"/></svg>Show properties</button>
+          <button id="wide-toggle" role="menuitemcheckbox" aria-checked="false"><svg viewBox="0 0 24 24"><path d="M3 5v14M21 5v14M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3"/></svg>Wide width</button>
+          <button id="find-note" role="menuitem"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>Find in note</button>
+          <div class="menu-sep"></div>
+          <div class="menu-row" role="radiogroup" aria-label="Editing style"><span>Style</span><button class="icon" role="menuitemradio" data-mode="rich" aria-checked="false" title="Rich text" aria-label="Rich text"><svg viewBox="0 0 24 24"><path d="M4 18 9 6l5 12M5.8 14h6.4M15.5 11.5c.6-1 1.5-1.5 2.6-1.5 1.6 0 2.4.9 2.4 2.6V18m0-3.2c-.9-.5-1.7-.7-2.6-.7-1.5 0-2.5.8-2.5 2 0 1.1.8 1.9 2.1 1.9 1.4 0 2.4-.9 3-2"/></svg></button><button class="icon" role="menuitemradio" data-mode="markdown" aria-checked="false" title="Markdown" aria-label="Markdown"><svg viewBox="0 0 24 24"><path d="M9 4 7 20M17 4l-2 16M4 9h16M3 15h16"/></svg></button><button class="icon" role="menuitemradio" data-mode="code" aria-checked="false" title="Code" aria-label="Code"><svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></button></div>
+          <div class="menu-row text-size-row"><span>Text size</span><button id="size-down" class="icon" aria-label="Smaller text" title="Smaller (⌘−)"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button><button id="size-up" class="icon" aria-label="Bigger text" title="Bigger (⌘=)"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button></div>
+          <div class="menu-sep"></div>
+          <button id="reveal-note" role="menuitem"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="reveal-label">Show in folder</span></button>
+          <button id="trash-note" role="menuitem" class="danger"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>Move to trash</button>
+        </div>
+      </div>
+      </div>
+    </div>
+    <div id="win-controls" hidden>
+      <button id="win-min" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button>
+      <button id="win-max" title="Maximize" aria-label="Maximize"><svg viewBox="0 0 10 10"><rect class="max" x=".5" y=".5" width="9" height="9"/><path class="restore" d="M2.5 2.5V.5h7v7h-2M.5 2.5h7v7h-7z"/></svg></button>
+      <button id="win-close" title="Close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="m0 0 10 10M10 0 0 10"/></svg></button>
+    </div>
+  </header>
+
+  <p id="notice" role="status" hidden></p>
+  <div id="workspace">
+    <aside id="sidebar" aria-label="Navigation">
+      <nav id="primary-nav" aria-label="Views"></nav>
+      <div class="menu-sep"></div>
+      <div class="sidebar-heading"><span>Topics</span><button id="add-topic" class="icon" aria-label="New topic" title="New topic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
+      <form id="new-topic" hidden autocomplete="off"><input id="new-topic-name" maxlength="160" placeholder="Topic name" aria-label="New topic name"></form>
+      <nav id="topic-nav" aria-label="Topics"></nav>
+      <div id="sidebar-space"></div>
+    </aside>
+    <div id="sidebar-resizer" class="resizer" role="separator" aria-label="Sidebar width" aria-orientation="vertical" tabindex="0"></div>
+    <section id="list-pane" aria-label="Notes">
+      <div id="search-box" hidden>
+        <label class="search-field">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+          <input id="search" type="search" placeholder="Search notes" aria-label="Search every note" autocomplete="off" spellcheck="false">
+          <kbd id="search-kbd">⌘K</kbd>
+        </label>
+        <div id="result-label"></div>
+      </div>
+      <div id="list" role="list"></div>
+      <p id="empty" hidden></p>
+    </section>
+    <div id="list-resizer" class="resizer" role="separator" aria-label="Note list width" aria-orientation="vertical" tabindex="0"></div>
+    <main id="note-pane">
+      <article id="note" hidden>
+        <h1 id="title" contenteditable="true" spellcheck="true" aria-label="Note title"></h1>
+        <div class="note-meta"><div id="chips"></div></div>
+        <dl id="props" hidden></dl>
+        <div id="editor" class="editor"></div>
+        <textarea id="raw" hidden spellcheck="false" aria-label="Markdown"></textarea>
+        <section id="backlinks" aria-label="Linked mentions"></section>
+      </article>
+      <div id="no-note" hidden><p>Select a note, or press <kbd>⌘N</kbd> to write one.</p></div>
+    </main>
+    <form id="find-bar" role="search" aria-label="Find in note" autocomplete="off" hidden>
+      <div class="find-row">
+        <label class="find-field"><input id="find-input" placeholder="Find" aria-label="Find" spellcheck="false"><span id="find-count" aria-live="polite"></span></label>
+        <button type="button" id="find-prev" class="icon" aria-label="Previous match" title="Previous match"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
+        <button type="button" id="find-next" class="icon" aria-label="Next match" title="Next match"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <button type="button" id="find-case" class="icon case" aria-pressed="false" aria-label="Match case" title="Match case">Aa</button>
+        <button type="button" id="find-close" class="icon" aria-label="Close find" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="find-row">
+        <label class="find-field"><input id="replace-input" placeholder="Replace with" aria-label="Replace with" spellcheck="false"></label>
+        <button type="button" id="replace-one" class="text-btn">Replace</button>
+        <button type="button" id="replace-all" class="text-btn">All</button>
+      </div>
+    </form>
+    <div id="note-status" hidden></div>
+  </div>
+
+  <div id="onboard" hidden>
+    <div class="onboard-empty">
+      <p id="onboard-title">Choose a folder of Markdown notes to start.</p>
+      <button id="open-welcome" class="primary">Open your notes…</button>
+    </div>
+  </div>
+
+  <div id="topic-menu" class="menu floating" role="menu" aria-label="Topic actions" hidden>
+    <button data-action="sub" role="menuitem">New subtopic</button>
+    <button data-action="rename" role="menuitem">Rename…</button>
+    <button data-action="icon" role="menuitem">Change icon…</button>
+    <div class="menu-sep"></div>
+    <button data-action="remove" role="menuitem" class="danger">Remove topic</button>
+  </div>
+  <div id="topic-icon-menu" class="menu floating" role="dialog" aria-label="Topic icon" hidden>
+    <div class="menu-label">Topic icon</div>
+    <div id="topic-icon-options" role="group" aria-label="Topic symbols"></div>
+  </div>
+  <div id="row-menu" class="menu floating" role="menu" aria-label="Note actions" hidden>
+    <button data-action="sticky" role="menuitem">Open as sticky note</button>
+    <button data-action="copy-note" role="menuitem">Copy note</button>
+    <button data-action="star" role="menuitem">Star</button>
+    <div class="menu-sep"></div>
+    <button data-action="reveal" role="menuitem" class="reveal-label">Show in folder</button>
+    <button data-action="open-file" role="menuitem">Open in default app</button>
+    <button data-action="copy-path" role="menuitem">Copy file path</button>
+    <div class="menu-sep"></div>
+    <button data-action="trash" role="menuitem" class="danger">Move to trash</button>
+  </div>
+  <div id="picker" class="menu floating picker" role="dialog" hidden>
+    <input id="picker-input" autocomplete="off" spellcheck="false">
+    <div id="picker-list" role="listbox"></div>
+  </div>
+
+<script src="icons.js"></script>
+<script src="agents.js"></script>
+<div id="commands" hidden>
+  <div class="commands-box" role="dialog" aria-label="All commands">
+    <input id="commands-input" placeholder="Type a command" aria-label="Type a command" autocomplete="off" spellcheck="false">
+    <div id="commands-list" role="listbox" aria-label="Commands"></div>
+  </div>
+</div>
+<script src="markdown.js"></script>
+<script src="clipboard.js"></script>
+<script src="vendor/codemirror.js"></script>
+<script src="cm-editor.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

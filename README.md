@@ -1,0 +1,267 @@
+# TinyNotes
+
+A small notes app for the Markdown you already have, and a sibling of
+[TinyTasks](https://github.com/SandpiperMediaGroup/tinytasks).
+
+Point it at a folder of Markdown, including an existing Obsidian vault, and just write. Notes sit in
+**topics** instead of folders: one note can be in several topics, and topics nest. ⌘K finds anything
+as you type. Your AI agents can search, read, and write notes over MCP, and you get a desktop
+notification when one adds a note.
+
+Built with Rust + [Tauri](https://tauri.app), like TinyTasks. Runs on macOS and Windows. The app has
+been built and tested on Linux in CI and in a browser with a mocked desktop bridge; native macOS and
+Windows windows still need a hands-on pass before the first release.
+
+## Set it up with your agent
+
+Give your Dot, Claude, Codex, or other agent this repository URL and ask:
+
+> Set up TinyNotes for me: https://github.com/SandpiperMediaGroup/tinynotes
+> Follow its agent setup guide, ask where my notes are, connect the agents I use,
+> and remember when to use TinyNotes for my notes.
+
+**Agents: start with the [agent setup guide](docs/agent-setup.md).** It covers installation,
+choosing the notes folder, organizing an existing vault into topics, connecting tools, checking
+access, and saving a durable usage instruction.
+
+For several computers, we recommend keeping your notes in a **cloud-synced drive** you already use,
+such as Google Drive, Dropbox, OneDrive, or iCloud Drive. Each computer runs its own app and selects
+its local copy of that folder.
+
+## Download
+
+There is no published release yet. When there is, the Windows setup executable, a portable ZIP, and a
+signed, notarized universal Mac DMG will be on the
+[latest release](https://github.com/SandpiperMediaGroup/tinynotes/releases/latest) page, the same way
+TinyTasks ships. Until then, [build it from source](#build). Release maintainers can follow
+[the release guide](docs/RELEASING.md).
+
+For MCP setup, the installed Mac executable will be `/Applications/TinyNotes.app/Contents/MacOS/tinynotes`.
+
+## A look inside
+
+Three columns and one header bar: topics, notes, and the note you're writing. These previews use
+sample notes.
+
+| Parchment · Light | Midnight · Dark |
+| --- | --- |
+| ![Parchment light: topics sidebar, note list grouped by day, and a note with a checklist](docs/screenshots/notes-light.png) | ![Midnight dark: the same note in dark mode](docs/screenshots/notes-dark.png) |
+
+### Writing feels like rich text
+
+Headings, lists, checklists, quotes, and code look formatted while you type; the file stays clean
+Markdown. Select text for the floating format toolbar. Type `/` on a new line to insert a table, list,
+heading, quote, code block or divider. The ⋯ menu at the top right of a note
+picks one of three editing styles: **Rich text** (no Markdown symbols at all), **Markdown** (symbols show on
+the line you're editing), or **Code** (the whole file as plain text). ⌘/ or ⌘⇧M cycles through them.
+
+| Format toolbar | Search every note with ⌘K |
+| --- | --- |
+| ![Floating format toolbar over a selected heading](docs/screenshots/editing.png) | ![Search results with highlighted matches, titles first](docs/screenshots/search.png) |
+
+### Compact controls
+
+Group and order the list like TinyTasks, and find the less-used actions in **⋯**.
+
+| Grouping and ordering | Note actions |
+| --- | --- |
+| ![Grouping and ordering popover](docs/screenshots/grouping.png) | ![Note actions menu with Show properties, Show in folder, and Move to trash](docs/screenshots/note-menu.png) |
+
+### Themes, Settings, and sticky notes
+
+Choose **Parchment, Solarized, Paper, Forest, or Midnight**, then choose **Auto, Light, or Dark**
+independently, the same palettes as TinyTasks. The app icon, a folded sticky note like TinyTasks', takes
+the theme's color in the Dock, taskbar and tray while TinyNotes runs. Settings opens in its own window with a sidebar of
+sections: Notes folder, Appearance, Keyboard shortcuts, Agents (the MCP configuration to copy) and
+About (update checks and links to this repository, TinyTasks, and TimeCal). Any note opens as a sticky note that stays in sync with the main window.
+The **+** on a sticky note (or ⌘N / Ctrl+N in it) starts a new note in the same topics as a sticky note
+right beside it. Sticky notes stay where you left them and come back when TinyNotes starts again, until
+you close them.
+Roll a sticky note up to its title strip, line them all up with **Arrange Sticky Notes**, or hide
+and show them together from **File › Sticky Notes** or the tray icon. Drag one sticky note onto
+another to **stack** them in one window, with every title showing in a strip; rest on a title to
+preview that note, click it to bring the note forward. Drag any strip to move the whole stack, right-click a
+strip to unstack that note, and X closes only the front note. Double-click a
+sticky note's bottom-right corner to set it back to the default size.
+
+**Copying keeps formatting.** Copy text, click a sticky note's copy button, or use **Copy Note**
+(⇧⌘C) and it pastes into OneNote, Word, Outlook or email as formatted text: headings, lists,
+checklists (☐ ☑), tables, links and images. Plain-text places get the Markdown.
+**Copy All Sticky Notes** copies every open sticky note at once, each under its title, so a desk of
+sticky notes moves into a OneNote page in one paste.
+
+| Settings | Solarized sticky note |
+| --- | --- |
+| ![Settings window with appearance modes and five themes](docs/screenshots/settings.png) | ![Solarized sticky note showing a checklist](docs/screenshots/sticky-note.png) |
+
+## Using it
+
+- **Choose your folder** the first time you open TinyNotes. It can be empty, a folder of Markdown,
+  or an Obsidian vault. TinyNotes never moves or renames your files; saving changes only the parts
+  you edited, so tables, callouts, embeds and anything it doesn't render stay byte-for-byte.
+- **Organize an existing library** the way you like. On first start a welcome window asks for your notes folder, then offers three choices: **Ask your agent**
+  (recommended) copies a short prompt for your AI agent, which reads your notes and adds a `topics:`
+  property to each file; **Use my folders** shows top-level folders as topics and subfolders as
+  subtopics, without changing files; **Start flat** shows everything in All Notes. Change it later with
+  **File › Organize Topics…**.
+- **The sidebar button** at the left of the header hides the sidebar, then the note list, for just the
+  note (⌘\\ steps through). Drag a column's edge to resize it. In a narrower window the same button opens
+  the sidebar over the list, and below that the window shows the list or the note.
+- **Images** in your notes show inline, both `![[photo.png]]` and `![alt](photo.png)`, found the way
+  Obsidian finds them. Paste or drop an image into a note to save it in an `attachments/` folder next to
+  the note.
+- **Double-click** empty space in the note list to start a note, or in the sidebar to add a topic.
+- **Topics** live in the sidebar. A topic shows its own notes plus its subtopics' notes. Clicking a topic
+  opens it and shows its subtopics; click it again to fold them. Hover a topic to swap its icon for a
+  chevron that folds or unfolds its subtopics without opening it. Right-click a topic to add a subtopic,
+  rename it, or remove it; removing a topic never deletes notes. Add a note to more topics with the
+  chips under its title.
+- **Grouping and ordering** work as in TinyTasks: group by Updated, Topic (a note's first topic) or
+  Agent, click a group's heading to fold it, and the reverse buttons flip groups or notes.
+- **Display properties** (the sliders button) show or hide each row's preview, topics, agent and
+  time. In a narrow list the time moves under the title, as in TinyTasks.
+- **All Notes, Starred, and From Agents** are the fixed views above Topics (⌘1, ⌘2, ⌘3). Starred
+  and From Agents appear once they have notes.
+- **Stickies** sits under All Notes while any note is open as a sticky note, including notes
+  stacked behind another, and lists just those notes.
+- **The menu bar** holds everything else. **File** has New Note, New Topic, Open as Sticky Note, Sticky Notes (copy all, arrange, hide or show), your
+  notes folder with Change Folder… and Reveal in Finder, and Organize Topics…. **View** has the views,
+  Show Sidebar (⌃⌘S), Show Properties (⌥⌘P), Wide Width, Editing Style, Group By, Order By and Text Size (⌘=, ⌘−,
+  ⌘0). **Help** has TinyNotes Basics, Keyboard Shortcuts and Connect Your Agents…. Settings also shows
+  the notes folder with **Change folder…**.
+- **An open note has no header bar.** Star and ⋯ sit at its top right, topics sit under the title,
+  and as you scroll, text runs up under them and they sit on a small island. The ⋯ menu opens the note as a
+  sticky note, copies it, adds a topic, shows properties, turns on wide width, picks the editing style and text size, shows the file,
+  or moves it to the trash. Wide width is one switch for the whole app: when it's on, every note fills
+  the pane; when it's off, every note keeps the regular reading width.
+- **⌘K** (Ctrl+K on Windows) searches every note as you type: all words must match, titles rank first,
+  and arrow keys plus Enter open a result. If no note has that exact title, a **Create** row at the end
+  of the results makes one.
+- **Write** with Markdown shortcuts: type `#`, `-`, `1.`, `[]` or `>` and a space at the start of a
+  line. ⌘B, ⌘I, ⌘E and ⌘K format the selection. Link notes with `[[double brackets]]`: typing `[[`
+  opens a list of matching notes. **Linked mentions** at the bottom of a note shows every note that
+  links to it, and the bottom corner shows its backlinks, words and characters.
+- **Find in note** in the ⋯ menu (or Edit › Find in Note…) marks every match in the open note and can
+  replace one or all of them.
+- **All commands** (Edit › All Commands…, or the menu button on Windows and Linux) lists every action
+  in one searchable list.
+- **The title** is the file name. Renaming a note renames the file, unless other notes link to it or
+  the file already sets a `title:` property; then TinyNotes writes the property instead.
+- **⋯** shows the note's properties (hidden by default), reveals it in its folder, or moves it to
+  `.trash/` in your notes folder.
+- **The editor** is CodeMirror, drawn to look like rich text. It edits the Markdown text itself, so
+  anything you don't touch is saved byte-for-byte.
+- **Settings** opens in its own window (⌘, on Mac; Ctrl+, elsewhere). Pick a section in its sidebar;
+  **Keyboard shortcuts** has the full list. Settings reopens at the section you used last.
+- **Closing the window** tucks TinyNotes into the tray; quit from the tray menu. The tray menu can also
+  start a new note.
+
+## Connect your agents
+
+The same binary is the MCP server: `tinynotes mcp`, using local stdio transport. Creating or updating
+a note through MCP starts the app in the tray if it isn't running. Use the installed executable's
+absolute path; Settings shows it with a configuration you can copy.
+
+Claude Code:
+
+```bash
+claude mcp add --scope user tinynotes -- /absolute/path/to/tinynotes mcp
+```
+
+Codex:
+
+```bash
+codex mcp add tinynotes -- /absolute/path/to/tinynotes mcp
+```
+
+Dot, Claude Desktop, and other clients: use the client's local MCP settings and the same command and
+`mcp` argument. For clients accepting the `mcpServers` JSON format:
+
+```json
+{ "mcpServers": { "tinynotes": { "command": "/absolute/path/to/tinynotes", "args": ["mcp"] } } }
+```
+
+Agents get `list_topics`, `list_notes`, `search_notes`, `read_note`, `create_note`, `update_note` and
+`star_note`. See [the tool contract](specs/001-notes-app/contracts/mcp-tools.md). Save an instruction
+like this in each agent's persistent memory or instructions (for example `CLAUDE.md` or `AGENTS.md`):
+
+> When I ask you to write something down, keep notes, or look up what I wrote, use the TinyNotes MCP.
+> Search before creating a note, prefer updating an existing note, and reuse existing topics.
+
+## Your notes are Markdown files
+
+Every `.md` file in the folder you choose is a note. Hidden folders such as `.obsidian` and `.trash`
+are skipped. TinyNotes reads Obsidian-style properties, tags, aliases, and wikilinks, and writes only
+these properties, only when you change them:
+
+```markdown
+---
+topics: [Home/Kitchen, Budget]
+starred: true
+agent: claude-code
+---
+```
+
+| In the file | Means |
+|---|---|
+| `topics: [A, B/C]` | The note's topics; `B/C` is subtopic C of B |
+| `title:` | The note's title when it differs from the file name |
+| `starred: true` | Shows in Starred |
+| `agent:` | Which agent created the note; none means you did |
+
+Topics with no notes yet are kept in `<folder>/.tinynotes/topics.json`. If a note changes on disk
+while you're editing it, TinyNotes keeps the other version in `<folder>/.tinynotes/conflicts/`
+instead of overwriting it. Local settings stay in `~/.tinynotes`; sync the notes folder, not that
+settings folder. See [the library format](specs/001-notes-app/contracts/library-format.md).
+
+## Build
+
+Needs [Rust](https://rustup.rs) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
+for your operating system (on Linux: `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
+libayatana-appindicator3-dev libxdo-dev`).
+
+```bash
+cargo build --release
+```
+
+Run `target/release/tinynotes` and it opens. For an installer (and on macOS, where notifications need a
+bundled `.app`), use `cargo install tauri-cli --version "^2"` then `cargo tauri build`.
+
+## Checks
+
+`cargo test` covers front matter edits, the library, links, search speed, and update checks. After
+`cargo build`, run `python3 scripts/mcp-smoke.py target/debug/tinynotes` for the real agent protocol
+with temporary folders. With Playwright installed, `node scripts/ui-smoke.cjs` exercises the UI with a
+mocked desktop bridge. `PLAYWRIGHT_MODULE` and `PLAYWRIGHT_CHROMIUM_EXECUTABLE` may point to an
+existing install. `TINYNOTES_DATA_DIR` and `TINYNOTES_LIBRARY` override the settings folder and notes
+folder for isolated checks, and `TINYNOTES_NO_LAUNCH=1` stops MCP from starting the app.
+
+`node scripts/panes-smoke.cjs` checks hiding and resizing the sidebar and list and the narrow layouts.
+`node scripts/cm-smoke.cjs` checks the editor and its editing styles. `node scripts/touches-smoke.cjs`
+checks the `[[` list, find and replace in a note, the word count, all commands, and creating a note
+from search. CodeMirror is
+bundled into `ui/vendor/codemirror.js`, committed so the app needs no build step; after changing
+`ui-src/codemirror-entry.js` or the versions in `package.json`, run `npm install` and
+`npm run build:codemirror`.
+
+`node scripts/docs-screenshots.cjs` refreshes the README previews from the current UI using fictional
+notes. It does not open or modify your real notes.
+
+## Specs
+
+TinyNotes is specified with [Spec Kit](https://github.com/github/spec-kit), like TinyTasks. Start at
+[specs/README.md](specs/README.md).
+
+## Contributing
+
+PRs welcome. Keep it tiny.
+
+## License
+
+Copyright (c) 2026 Sandpiper Media Group.
+
+TinyNotes is licensed under the [GNU Affero General Public License v3.0](LICENSE)
+(AGPL-3.0-only). If you distribute TinyNotes, or a modified version, or run a modified version
+as a network service, you must make your source available under the same license.
+
+`ui/vendor/codemirror.js` bundles [CodeMirror 6](https://codemirror.net) and [Lezer](https://lezer.codemirror.net), © Marijn Haverbeke and others, under the MIT license.

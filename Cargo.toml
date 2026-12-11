@@ -1,0 +1,49 @@
+[package]
+name = "tinynotes"
+version = "0.1.0"
+edition = "2021"
+description = "A small Markdown notes app your AI agents can write to (via MCP), organized by topics."
+license = "AGPL-3.0-only"
+repository = "https://github.com/SandpiperMediaGroup/tinynotes"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "custom-protocol", "protocol-asset"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+# Windows 11 snap layouts on the main window's own maximize button (does nothing elsewhere).
+tauri-plugin-snap-layout = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "native-tls"] }
+semver = "1"
+dirs = "6"
+open = "5"
+base64 = "0.22"
+# Rich copy: HTML and text on the clipboard together.
+arboard = { version = "3", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.8"
+winreg = "0.56"
+windows = { version = "0.62", features = [
+  "Win32_Foundation", "Win32_Storage_EnhancedStorage", "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage", "Win32_System_Variant",
+  "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+
+[target.'cfg(not(windows))'.dependencies]
+tauri-plugin-notification = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

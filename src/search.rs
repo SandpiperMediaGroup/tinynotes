@@ -1,0 +1,113 @@
+//! Search held in memory: every note's text is already loaded, so a scan of a few thousand notes
+//! is far quicker than a keystroke. A note matches when it contains every word of the query;
+//! title matches rank first, then the most recently edited.
+
+use crate::library::{Library, Note};
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Snippet {
+    pub pre: String,
+    pub hit: String,
+    pub post: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Hit {
+    pub path: String,
+    pub title: String,
+    pub topics: Vec<String>,
+    pub snippet: Snippet,
+    pub score: i64,
+}
+
+pub fn words(query: &str) -> Vec<String> {
+    query.to_lowercase().split_whitespace().map(|w| w.trim_matches('"').to_string()).filter(|w| !w.is_empty()).collect()
+}
+
+fn score(n: &Note, words: &[String]) -> Option<i64> {
+    if !words.iter().all(|w| n.haystack.contains(w.as_str())) { return None; }
+    let title = n.title.to_lowercase();
+    let mut s = 0;
+    for w in words {
+        if title == *w { s += 100; } else if title.starts_with(w.as_str()) { s += 60; } else if title.contains(w.as_str()) { s += 40; }
+        if n.aliases.iter().any(|a| a.to_lowercase().contains(w.as_str())) { s += 30; }
+        if n.tags.iter().any(|t| t == w.trim_start_matches('#')) { s += 20; }
+    }
+    if words.len() > 1 && title.contains(&words.join(" ")) { s += 50; }
+    Some(s)
+}
+
+/// A line of context around the first match in the body (or the preview for title-only hits).
+pub fn snippet(n: &Note, words: &[String]) -> Snippet {
+    let body = &n.body;
+    let lower = body.to_lowercase();
+    // Lowercasing can change byte lengths for some scripts; only trust offsets when it didn't.
+    let aligned = lower.len() == body.len();
+    let found = words.iter().filter_map(|w| lower.find(w.as_str()).map(|i| (i, w.len()))).min();
+    let Some((i, len)) = found.filter(|_| aligned) else {
+        return Snippet { pre: n.preview.clone(), hit: String::new(), post: String::new() };
+    };
+    let line_start = body[..i].rfind('\n').map(|p| p + 1).unwrap_or(0);
+    let line_end = body[i..].find('\n').map(|p| i + p).unwrap_or(body.len());
+    let mut start = line_start.max(i.saturating_sub(60));
+    while !body.is_char_boundary(start) { start += 1; }
+    let mut end = line_end.min(i + len + 140);
+    while !body.is_char_boundary(end) { end -= 1; }
+    let tidy = |s: &str| crate::links::plain(s).trim_start_matches(['#', '>', '-', '*', ' ']).to_string();
+    let pre = format!("{}{}", if start > line_start { "…" } else { "" }, tidy(&body[start..i]));
+    Snippet { pre, hit: body[i..i + len].to_string(), post: crate::links::plain(&body[i + len..end]) }
+}
+
+pub fn search(lib: &Library, query: &str, limit: usize) -> Vec<Hit> {
+    let ws = words(query);
+    if ws.is_empty() { return Vec::new(); }
+    let mut hits: Vec<(i64, i64, &Note)> = lib.notes.iter().filter_map(|n| score(n, &ws).map(|s| (s, n.modified, n))).collect();
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    hits.into_iter().take(limit).map(|(s, _, n)| Hit {
+        path: n.path.clone(),
+        title: n.title.clone(),
+        topics: lib.effective_topics(n),
+        snippet: snippet(n, &ws),
+        score: s,
+    }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::tests::temp_library;
+
+    #[test]
+    fn finds_all_words_title_first() {
+        let root = temp_library(&[
+            ("Launch day notes.md", "Everything for the release."),
+            ("Redirect map.md", "Old paths move after launch day."),
+            ("Other.md", "Nothing here about it."),
+            ("Tagged.md", "---\ntags: [ops]\n---\nbody"),
+        ]);
+        let lib = Library::load(&root);
+        let hits = search(&lib, "launch day", 10);
+        let titles: Vec<&str> = hits.iter().map(|h| h.title.as_str()).collect();
+        assert_eq!(titles, vec!["Launch day notes", "Redirect map"]);
+        let s = &hits[1].snippet;
+        assert_eq!(s.hit.to_lowercase(), "launch");
+        assert!(s.pre.starts_with("Old paths move after"));
+        assert_eq!(search(&lib, "#ops", 10).len(), 1);
+        assert!(search(&lib, "  ", 10).is_empty());
+        assert!(search(&lib, "zzz", 10).is_empty());
+    }
+
+    #[test]
+    fn many_notes_are_fast() {
+        let files: Vec<(String, String)> = (0..5000).map(|i| (format!("n{i}.md"), format!("Note {i} about topic {} with some longer body text to scan through. ", i % 97).repeat(20))).collect();
+        let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let root = temp_library(&refs);
+        let lib = Library::load(&root);
+        let t = std::time::Instant::now();
+        let hits = search(&lib, "topic 42 longer", 20);
+        let ms = t.elapsed().as_millis();
+        assert!(!hits.is_empty());
+        assert!(ms < 400, "search took {ms} ms");
+    }
+}
