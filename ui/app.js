@@ -1184,7 +1184,7 @@ let previewTimer = 0, previewFor = '';
 function previewSoon(path) {
   clearTimeout(previewTimer);
   if (document.body.classList.contains('collapsed') || document.body.classList.contains('unstacking')) return;
-  previewTimer = setTimeout(() => showPreview(path), 450);
+  previewTimer = setTimeout(() => showPreview(path), 1000);
 }
 async function showPreview(path) {
   previewFor = path;

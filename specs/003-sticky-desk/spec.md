@@ -69,7 +69,7 @@ target gets an outline while it would stack, and on release the dragged note (an
 carried) goes in front, in the target's window. The notes behind the front one show as 30 px title
 strips above it, furthest first, so every title is readable; the window grows one strip per note.
 Click a strip to bring that note to the front (the old front goes nearest behind, the others keep
-their order); the new front note slides up into place. Resting on a strip for about half a second
+their order); the new front note slides up into place. Resting on a strip for one second
 fades in a preview of that note's text over the front note, until the pointer leaves. Drag a strip out of the window to make that note its own sticky note where it was
 dropped. Right-click a strip for Copy stack (every note, top to bottom, each under its title) and
 Unstack all (each note behind opens as its own sticky note beside the stack). Rolling up keeps the
