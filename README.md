@@ -112,8 +112,9 @@ sticky notes moves into a OneNote page in one paste.
   subtopics, without changing files; **Start flat** shows everything in All Notes. Change it later with
   **File › Organize Topics…**.
 - **Pick a look and connect your AI apps** right after: the welcome window shows the theme cards, then
-  lists AI apps found on this computer (Claude, Cursor, Windsurf) with a **Connect** button that adds
-  TinyNotes to that app's settings for you. Both can be skipped and changed later in Settings.
+  lists AI apps found on this computer (Claude, Claude Code, Codex, Cursor, VS Code, Windsurf, Gemini
+  CLI) with a switch each that adds TinyNotes to that app's settings for you, plus one switch that turns
+  all AI access off. Both can be skipped and changed later in Settings.
 - **The sidebar button** at the left of the header hides the sidebar, then the note list, for just the
   note (⌘\\ steps through). Drag a column's edge to resize it. In a narrower window the same button opens
   the sidebar over the list, and below that the window shows the list or the note.

@@ -24,16 +24,17 @@ Settings offers the five themes (sharpened) plus Newsprint, Harbor, Dusk, Graphi
 Each theme in Settings is a card with its app icon, a two-tone preview, its name, a short description, and a tag for the new kinds (High contrast, Bicolor, Gradient, Holiday).
 
 ### User Story 4 - First start sets everything up (P1)
-The first-start window walks through three steps: choose the notes folder (and how to organize it), pick a look (mode and theme), and let AI assistants use your notes. The last step lists AI apps found on this computer (Claude, Cursor, Windsurf) with a Connect button each, which adds TinyNotes to that app's settings, and a way to copy the setup for other apps. Every step after the folder can be skipped and changed later in Settings.
+The first-start window walks through three steps: choose the notes folder (and how to organize it), pick a look (mode and theme), and let AI assistants use your notes. The last step has one switch, "Let AI assistants use your notes", that turns all AI access on or off, then lists AI apps found on this computer (Claude, Claude Code, Codex, Cursor, VS Code, Windsurf, Gemini CLI) with a switch each, which adds or removes TinyNotes in that app's settings, and a way to copy the setup for other apps. Every step after the folder can be skipped and changed later in Settings.
 
 **Acceptance**:
 1. A user who already chose a folder in an earlier version never sees the theme or AI steps again.
 2. When the folder goes missing later, the window shows only the folder step.
-3. Connecting keeps everything else in the app's settings file, and leaves a backup next to it.
-4. Settings > Agents shows the same Connect list.
+3. Turning an app on or off keeps everything else in the app's settings file, and leaves a backup next to it.
+4. Settings > Agents shows the same switches.
+5. With the main switch off, the MCP server refuses every tool call, whatever apps are set up.
 
 ## Requirements
 - **FR-001** Theme data stays in `ui/themes.js`; new keys (sidebar, list, link, sticky surface, scene) default to the existing ones so older palettes still work.
 - **FR-002** No network on any of these paths; the snow, landscape and lights are drawn locally and stop moving when the system asks for reduced motion.
-- **FR-003** Connecting an AI app only writes that app's MCP settings file, merges the `tinynotes` entry, and refuses to touch a file it can't parse.
+- **FR-003** Turning an AI app on or off only writes that app's MCP settings file, merges the `tinynotes` entry, and refuses to touch a file it can't parse.
 - **FR-004** TinyTasks shares the themes: the same palette data should go to TinyTasks later (handoff list).

@@ -1,7 +1,8 @@
-//! "Let AI assistants use your notes": adds TinyNotes' MCP server to the settings file of AI
-//! apps found on this computer, so a user never has to edit JSON. Each app keeps its MCP
-//! servers in a JSON file with an `mcpServers` object; we add or update only `tinynotes`,
-//! keep everything else, leave a `.bak` copy, and refuse a file we can't read as JSON.
+//! "Let AI assistants use your notes". One switch turns AI access on or off for every app (the
+//! `tinynotes mcp` server refuses tool calls while it's off), and each AI app found on this
+//! computer has its own switch, which adds or removes TinyNotes in that app's MCP settings file.
+//! We change only the `tinynotes` entry, keep everything else, leave a `.bak` copy, and refuse a
+//! file we can't parse.
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -9,26 +10,40 @@ use std::path::{Path, PathBuf};
 
 type Res<T> = Result<T, String>;
 
-#[derive(Serialize)]
-pub struct Assistant {
-    id: &'static str,
-    name: &'static str,
-    /// The app's folder exists, so it's probably installed.
-    found: bool,
-    /// "connected", "outdated" (points at another copy of TinyNotes) or "off".
-    status: &'static str,
-    /// What to do after connecting, in a few words.
-    after: &'static str,
+const OFF_MESSAGE: &str = "AI access to TinyNotes is turned off. The user can turn it on in TinyNotes Settings › Agents.";
+
+/// Whether AI apps may use the notes at all. Off is stored as `~/.tinynotes/ai-access` = "off".
+pub fn access_on() -> bool {
+    std::fs::read_to_string(crate::library::data_dir().join("ai-access")).map(|s| s.trim() != "off").unwrap_or(true)
 }
 
-struct Target { id: &'static str, name: &'static str, after: &'static str, dir: Option<PathBuf>, file: &'static str }
+/// What the MCP server says instead of running a tool while access is off.
+pub fn off_message() -> &'static str { OFF_MESSAGE }
+
+#[derive(Clone, Copy)]
+enum Format {
+    /// A JSON file with servers under this key; `typed` adds `"type": "stdio"` (VS Code).
+    Json { key: &'static str, typed: bool },
+    /// Codex's `config.toml`, with a `[mcp_servers.tinynotes]` table.
+    Toml,
+}
+
+struct Target { id: &'static str, name: &'static str, after: &'static str, found: Option<PathBuf>, file: Option<PathBuf>, format: Format }
 
 fn targets() -> Vec<Target> {
     let home = dirs::home_dir();
+    let config = dirs::config_dir();
+    let h = |p: &str| home.as_ref().map(|d| d.join(p));
+    let c = |p: &str| config.as_ref().map(|d| d.join(p));
+    let mcp = Format::Json { key: "mcpServers", typed: false };
     vec![
-        Target { id: "claude", name: "Claude", after: "Quit and reopen Claude to finish.", dir: dirs::config_dir().map(|d| d.join("Claude")), file: "claude_desktop_config.json" },
-        Target { id: "cursor", name: "Cursor", after: "Cursor picks it up in a moment.", dir: home.as_ref().map(|h| h.join(".cursor")), file: "mcp.json" },
-        Target { id: "windsurf", name: "Windsurf", after: "Refresh MCP servers in Windsurf to finish.", dir: home.as_ref().map(|h| h.join(".codeium").join("windsurf")), file: "mcp_config.json" },
+        Target { id: "claude", name: "Claude", after: "Quit and reopen Claude to finish.", found: c("Claude"), file: c("Claude/claude_desktop_config.json"), format: mcp },
+        Target { id: "claude-code", name: "Claude Code", after: "New Claude Code sessions will have it.", found: h(".claude"), file: h(".claude.json"), format: mcp },
+        Target { id: "codex", name: "Codex", after: "New Codex sessions will have it.", found: h(".codex"), file: h(".codex/config.toml"), format: Format::Toml },
+        Target { id: "cursor", name: "Cursor", after: "Cursor picks it up in a moment.", found: h(".cursor"), file: h(".cursor/mcp.json"), format: mcp },
+        Target { id: "vscode", name: "VS Code", after: "Start the TinyNotes server from VS Code's MCP list to finish.", found: c("Code/User"), file: c("Code/User/mcp.json"), format: Format::Json { key: "servers", typed: true } },
+        Target { id: "windsurf", name: "Windsurf", after: "Refresh MCP servers in Windsurf to finish.", found: h(".codeium/windsurf"), file: h(".codeium/windsurf/mcp_config.json"), format: mcp },
+        Target { id: "gemini", name: "Gemini CLI", after: "New Gemini CLI sessions will have it.", found: h(".gemini"), file: h(".gemini/settings.json"), format: mcp },
     ]
 }
 
@@ -36,109 +51,237 @@ fn executable() -> Res<String> {
     std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).map_err(|_| "Could not locate the TinyNotes executable.".into())
 }
 
-fn read(path: &Path) -> Res<Option<Map<String, Value>>> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("Couldn't read {}: {e}", path.display())),
-    };
-    if text.trim().is_empty() { return Ok(Some(Map::new())); }
-    match serde_json::from_str::<Value>(&text) {
-        Ok(Value::Object(map)) => Ok(Some(map)),
-        _ => Err(format!("{} isn't in a format TinyNotes can safely change. Add TinyNotes by hand with Copy setup.", path.display())),
+fn read_text(path: &Path) -> Res<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("Couldn't read {}: {e}", path.display())),
     }
 }
 
-/// "connected", "outdated" or "off" for one settings file.
-pub fn status_of(path: &Path, exe: &str) -> &'static str {
-    let Ok(Some(map)) = read(path) else { return "off" };
-    match map.get("mcpServers").and_then(|s| s.get("tinynotes")) {
-        Some(entry) if entry.get("command").and_then(Value::as_str) == Some(exe) => "connected",
+fn unreadable(path: &Path) -> String {
+    format!("{} isn't in a format TinyNotes can safely change. Add TinyNotes by hand with the setup below.", path.display())
+}
+
+fn read_json(path: &Path) -> Res<Option<Map<String, Value>>> {
+    let Some(text) = read_text(path)? else { return Ok(None) };
+    if text.trim().is_empty() { return Ok(Some(Map::new())); }
+    match serde_json::from_str::<Value>(&text) {
+        Ok(Value::Object(map)) => Ok(Some(map)),
+        _ => Err(unreadable(path)),
+    }
+}
+
+fn read_toml(path: &Path) -> Res<Option<toml_edit::DocumentMut>> {
+    let Some(text) = read_text(path)? else { return Ok(None) };
+    text.parse::<toml_edit::DocumentMut>().map(Some).map_err(|_| unreadable(path))
+}
+
+/// The command TinyNotes is registered with in this file, if it is.
+fn registered(path: &Path, format: Format) -> Option<String> {
+    match format {
+        Format::Json { key, .. } => {
+            let map = read_json(path).ok()??;
+            let entry = map.get(key)?.get("tinynotes")?;
+            Some(entry.get("command").and_then(Value::as_str).unwrap_or("").to_string())
+        }
+        Format::Toml => {
+            let doc = read_toml(path).ok()??;
+            let entry = doc.get("mcp_servers")?.get("tinynotes")?;
+            Some(entry.get("command").and_then(|c| c.as_str()).unwrap_or("").to_string())
+        }
+    }
+}
+
+/// "on", "outdated" (points at another copy of TinyNotes) or "off" for one settings file.
+fn status_of(path: &Path, format: Format, exe: &str) -> &'static str {
+    match registered(path, format) {
+        Some(cmd) if cmd == exe => "on",
         Some(_) => "outdated",
         None => "off",
     }
 }
 
-/// Adds or updates the `tinynotes` server in one settings file, keeping everything else.
-pub fn connect_file(path: &Path, exe: &str) -> Res<()> {
-    let existing = read(path)?;
-    let mut map = existing.clone().unwrap_or_default();
-    let servers = map.entry("mcpServers").or_insert_with(|| json!({}));
-    let Some(servers) = servers.as_object_mut() else {
-        return Err(format!("{} has an mcpServers entry TinyNotes can't change. Add TinyNotes by hand with Copy setup.", path.display()));
-    };
-    servers.insert("tinynotes".into(), json!({ "command": exe, "args": ["mcp"] }));
+fn save(path: &Path, existed: bool, text: String) -> Res<()> {
     if let Some(dir) = path.parent() { std::fs::create_dir_all(dir).map_err(|e| e.to_string())?; }
-    if existing.is_some() {
-        let backup = path.with_extension("json.bak");
-        std::fs::copy(path, &backup).map_err(|e| format!("Couldn't back up {}: {e}", path.display()))?;
+    if existed {
+        let mut backup = path.as_os_str().to_owned();
+        backup.push(".bak");
+        std::fs::copy(path, PathBuf::from(backup)).map_err(|e| format!("Couldn't back up {}: {e}", path.display()))?;
     }
-    let text = serde_json::to_string_pretty(&Value::Object(map)).map_err(|e| e.to_string())? + "\n";
-    let temp = path.with_extension("json.tinynotes-tmp");
+    let mut temp = path.as_os_str().to_owned();
+    temp.push(".tinynotes-tmp");
+    let temp = PathBuf::from(temp);
     std::fs::write(&temp, text).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
     std::fs::rename(&temp, path).map_err(|e| format!("Couldn't save {}: {e}", path.display()))
 }
 
+/// Adds (`Some(exe)`) or removes (`None`) TinyNotes in one settings file, keeping everything else.
+fn set_file(path: &Path, format: Format, exe: Option<&str>) -> Res<()> {
+    match format {
+        Format::Json { key, typed } => {
+            let existing = read_json(path)?;
+            if existing.is_none() && exe.is_none() { return Ok(()); }
+            let mut map = existing.clone().unwrap_or_default();
+            let servers = map.entry(key).or_insert_with(|| json!({}));
+            let Some(servers) = servers.as_object_mut() else { return Err(unreadable(path)) };
+            match exe {
+                Some(exe) => {
+                    let mut entry = json!({ "command": exe, "args": ["mcp"] });
+                    if typed { entry["type"] = json!("stdio"); }
+                    servers.insert("tinynotes".into(), entry);
+                }
+                None => { if servers.remove("tinynotes").is_none() { return Ok(()); } }
+            }
+            save(path, existing.is_some(), serde_json::to_string_pretty(&Value::Object(map)).map_err(|e| e.to_string())? + "\n")
+        }
+        Format::Toml => {
+            let existing = read_toml(path)?;
+            if existing.is_none() && exe.is_none() { return Ok(()); }
+            let mut doc = existing.clone().unwrap_or_default();
+            if doc.get("mcp_servers").is_some_and(|s| !s.is_table_like()) { return Err(unreadable(path)); }
+            match exe {
+                Some(exe) => {
+                    if doc.get("mcp_servers").is_none() {
+                        let mut t = toml_edit::Table::new();
+                        t.set_implicit(true);
+                        doc["mcp_servers"] = toml_edit::Item::Table(t);
+                    }
+                    let mut entry = toml_edit::Table::new();
+                    entry["command"] = toml_edit::value(exe);
+                    let mut args = toml_edit::Array::new();
+                    args.push("mcp");
+                    entry["args"] = toml_edit::value(args);
+                    doc["mcp_servers"]["tinynotes"] = toml_edit::Item::Table(entry);
+                }
+                None => {
+                    let removed = doc.get_mut("mcp_servers").and_then(|s| s.as_table_like_mut()).and_then(|t| t.remove("tinynotes"));
+                    if removed.is_none() { return Ok(()); }
+                }
+            }
+            save(path, existing.is_some(), doc.to_string())
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct Assistant {
+    id: &'static str,
+    name: &'static str,
+    /// The app seems to be installed (its settings folder exists).
+    found: bool,
+    /// "on", "outdated" (points at another copy of TinyNotes) or "off".
+    status: &'static str,
+    /// What to do after turning it on, in a few words.
+    after: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct AiAccess { on: bool, apps: Vec<Assistant> }
+
 #[tauri::command]
-pub fn list_assistants() -> Res<Vec<Assistant>> {
+pub fn ai_access() -> Res<AiAccess> {
     let exe = executable()?;
-    Ok(targets().into_iter().map(|t| {
-        let found = t.dir.as_ref().is_some_and(|d| d.is_dir());
-        let status = t.dir.as_ref().map(|d| status_of(&d.join(t.file), &exe)).unwrap_or("off");
+    let apps = targets().into_iter().map(|t| {
+        let status = t.file.as_ref().map(|f| status_of(f, t.format, &exe)).unwrap_or("off");
+        let found = t.found.as_ref().is_some_and(|d| d.exists()) || status != "off";
         Assistant { id: t.id, name: t.name, found, status, after: t.after }
-    }).collect())
+    }).collect();
+    Ok(AiAccess { on: access_on(), apps })
 }
 
 #[tauri::command]
-pub fn connect_assistant(id: String) -> Res<()> {
+pub fn set_ai_access(on: bool) -> Res<()> {
+    let path = crate::library::data_dir().join("ai-access");
+    if on { match std::fs::remove_file(&path) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()), _ => Ok(()) } }
+    else { std::fs::write(path, "off\n").map_err(|e| e.to_string()) }
+}
+
+#[tauri::command]
+pub fn set_assistant(id: String, on: bool) -> Res<()> {
     let target = targets().into_iter().find(|t| t.id == id).ok_or("Unknown app.")?;
-    let dir = target.dir.ok_or("Couldn't find your home folder.")?;
-    connect_file(&dir.join(target.file), &executable()?)
+    let file = target.file.ok_or("Couldn't find your home folder.")?;
+    let exe = executable()?;
+    set_file(&file, target.format, on.then_some(exe.as_str()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    const MCP: Format = Format::Json { key: "mcpServers", typed: false };
 
-    fn temp(name: &str) -> PathBuf {
+    fn temp(name: &str, file: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("tinynotes-assistants-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir.join("config.json")
+        dir.join(file)
     }
+    fn bak(path: &Path) -> PathBuf { PathBuf::from(format!("{}.bak", path.display())) }
 
     #[test]
-    fn creates_a_missing_file() {
-        let path = temp("missing");
-        assert_eq!(status_of(&path, "/x/tinynotes"), "off");
-        connect_file(&path, "/x/tinynotes").unwrap();
+    fn creates_a_missing_file_and_removes_again() {
+        let path = temp("missing", "config.json");
+        assert_eq!(status_of(&path, MCP, "/x/tinynotes"), "off");
+        set_file(&path, MCP, None).unwrap();
+        assert!(!path.exists(), "turning off doesn't create a file");
+        set_file(&path, MCP, Some("/x/tinynotes")).unwrap();
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(v["mcpServers"]["tinynotes"]["args"][0], "mcp");
-        assert_eq!(status_of(&path, "/x/tinynotes"), "connected");
-        assert!(!path.with_extension("json.bak").exists());
+        assert_eq!(status_of(&path, MCP, "/x/tinynotes"), "on");
+        assert!(!bak(&path).exists());
+        set_file(&path, MCP, None).unwrap();
+        assert_eq!(status_of(&path, MCP, "/x/tinynotes"), "off");
     }
 
     #[test]
     fn keeps_other_settings_and_backs_up() {
-        let path = temp("merge");
+        let path = temp("merge", "config.json");
         let before = r#"{"theme":"dark","mcpServers":{"other":{"command":"o"},"tinynotes":{"command":"/old"}}}"#;
         std::fs::write(&path, before).unwrap();
-        assert_eq!(status_of(&path, "/new"), "outdated");
-        connect_file(&path, "/new").unwrap();
+        assert_eq!(status_of(&path, MCP, "/new"), "outdated");
+        set_file(&path, MCP, Some("/new")).unwrap();
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(v["theme"], "dark");
         assert_eq!(v["mcpServers"]["other"]["command"], "o");
         assert_eq!(v["mcpServers"]["tinynotes"]["command"], "/new");
-        assert_eq!(std::fs::read_to_string(path.with_extension("json.bak")).unwrap(), before);
+        assert_eq!(std::fs::read_to_string(bak(&path)).unwrap(), before);
+    }
+
+    #[test]
+    fn vscode_entries_say_stdio() {
+        let path = temp("vscode", "mcp.json");
+        let f = Format::Json { key: "servers", typed: true };
+        set_file(&path, f, Some("/x")).unwrap();
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["servers"]["tinynotes"]["type"], "stdio");
+    }
+
+    #[test]
+    fn codex_toml_keeps_comments_and_other_servers() {
+        let path = temp("codex", "config.toml");
+        let before = "# my settings\nmodel = \"o3\"\n\n[mcp_servers.other]\ncommand = \"o\"\n";
+        std::fs::write(&path, before).unwrap();
+        set_file(&path, Format::Toml, Some("/x/tinynotes")).unwrap();
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert!(after.starts_with("# my settings\nmodel = \"o3\"\n"));
+        assert!(after.contains("[mcp_servers.other]\ncommand = \"o\""));
+        assert!(after.contains("[mcp_servers.tinynotes]\ncommand = \"/x/tinynotes\"\nargs = [\"mcp\"]"), "{after}");
+        assert_eq!(status_of(&path, Format::Toml, "/x/tinynotes"), "on");
+        set_file(&path, Format::Toml, None).unwrap();
+        assert_eq!(status_of(&path, Format::Toml, "/x/tinynotes"), "off");
+        assert!(std::fs::read_to_string(&path).unwrap().contains("[mcp_servers.other]"));
     }
 
     #[test]
     fn refuses_a_file_it_cannot_read() {
-        let path = temp("bad");
+        let path = temp("bad", "config.json");
         std::fs::write(&path, "{ not json").unwrap();
-        assert!(connect_file(&path, "/x").is_err());
+        assert!(set_file(&path, MCP, Some("/x")).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
         std::fs::write(&path, r#"{"mcpServers":[1]}"#).unwrap();
-        assert!(connect_file(&path, "/x").is_err());
+        assert!(set_file(&path, MCP, Some("/x")).is_err());
+        let toml = temp("badtoml", "config.toml");
+        std::fs::write(&toml, "this is = = not toml").unwrap();
+        assert!(set_file(&toml, Format::Toml, Some("/x")).is_err());
     }
 }

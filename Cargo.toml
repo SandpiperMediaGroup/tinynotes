@@ -24,6 +24,7 @@ open = "5"
 base64 = "0.22"
 # Rich copy: HTML and text on the clipboard together.
 arboard = { version = "3", default-features = false }
+toml_edit = "0.25"
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8"
