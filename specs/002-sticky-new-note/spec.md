@@ -3,7 +3,7 @@
 **Feature Branch**: `claude/project-thread-h1xz9q`
 **Created**: 2026-12-11
 **Status**: Built
-**Input**: Evan, Dec 11: "If we open an item as a sticky note, on the header bar where the X is, we also have a plus button that can create a new note. And when it creates a new note, it just puts it alongside the existing note that you created it from. And those can persist on your screen, just like Windows sticky notes."
+**Input**: The owner, Dec 11: "If we open an item as a sticky note, on the header bar where the X is, we also have a plus button that can create a new note. And when it creates a new note, it just puts it alongside the existing note that you created it from. And those can persist on your screen, just like Windows sticky notes."
 
 ## How Windows Sticky Notes does it (what we copied)
 

@@ -6,7 +6,7 @@
 
 **Status**: Draft (P1 to P3 built; P4 proposed)
 
-**Input**: Evan, from a conversation with a prospective user: "Someone's user flow is that they create a
+**Input**: The owner, from a conversation with a prospective user: "Someone's user flow is that they create a
 bunch of sticky notes, have a whole bunch of things on their desktop, and then eventually they save
 them to their OneNote. What would make it easier for them? Not a OneNote integration, but making sure
 that when they copy things, it's not copying the bare Markdown, but copying what OneNote accepts. And
@@ -59,9 +59,9 @@ bottom, left to right), each under its own title, ready to paste into one OneNot
    remembers the size. Double-clicking the bottom-right corner sets the default size (340 × 360, plus
    30 px per stacked strip).
 
-### User Story 4 - Stacks (Priority: P3, built after Evan approved the mockups)
+### User Story 4 - Stacks (Priority: P3, built after the owner approved the mockups)
 
-Mockups: https://claude.ai/artifact/2ArB3ULifaR15sZ7NnRSVz (Evan asked that every title show, not a count).
+Mockups were approved first (the owner asked that every title show, not a count).
 
 
 Drag a sticky note by its strip and let go with the middle of its strip over another sticky note: the
@@ -103,7 +103,7 @@ Arrange works per app; arranging both apps' notes together is out of scope.
 ## Success criteria
 
 - Pasting a note with a heading, checklist, table and link into OneNote for Windows and OneNote for
-  Mac keeps all four formatted (manual check on Evan's machines).
+  Mac keeps all four formatted (manual check on the owner's machines).
 - Ten sticky notes copy into one OneNote page with one menu pick and one paste.
 
 ## Open questions

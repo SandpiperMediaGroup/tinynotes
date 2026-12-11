@@ -15,7 +15,7 @@ note). The visual and interaction reference is TinyTasks at `e0f8b10`.
 
 ### User Story 1 - Open an existing Markdown library and find anything (Priority: P1)
 
-Evan points TinyNotes at a folder of Markdown files, for example an Obsidian vault with thousands of
+The owner points TinyNotes at a folder of Markdown files, for example an Obsidian vault with thousands of
 notes in nested folders. TinyNotes lists every note without moving a file, and ⌘K search finds a note
 by any word in its title or body as he types.
 
@@ -46,12 +46,12 @@ that appears only in one note's body narrows the list to that note with the matc
 
 ### User Story 2 - Write a note that feels like rich text (Priority: P1)
 
-Evan creates a note with + and just writes. Headings, bold, lists, and checklists look formatted as he
+The owner creates a note with + and just writes. Headings, bold, lists, and checklists look formatted as they
 types, a floating toolbar appears over selected text, and the file on disk stays clean Markdown that
 Obsidian and other editors can read.
 
 **Why this priority**: TinyNotes is a place to write. Rich-text feel without visible syntax is the
-main difference from Obsidian that Evan asked for.
+main difference from Obsidian that the owner asked for.
 
 **Independent Test**: Create a note, type a heading, a paragraph with bold text, a bulleted list, and a
 checklist, then open the file in a text editor: it contains the matching Markdown. Reopen an existing
@@ -79,11 +79,11 @@ front matter are byte-for-byte unchanged.
 
 ### User Story 3 - Organize notes with topics (Priority: P2)
 
-Evan files notes under Topics in the sidebar. A note can sit in several topics at once, topics can have
+The owner files notes under Topics in the sidebar. A note can sit in several topics at once, topics can have
 subtopics, and a topic shows its own notes plus its subtopics' notes. There are no folders in the
 interface.
 
-**Why this priority**: Topics are the object model Evan chose (Slab). It builds on Stories 1 and 2.
+**Why this priority**: Topics are the object model the owner chose (Slab). It builds on Stories 1 and 2.
 
 **Independent Test**: Create the topic Projects with subtopic Website refresh, add a note to Website
 refresh and Launches, and confirm Projects, Website refresh, and Launches each list it, and the note's
@@ -107,7 +107,7 @@ file has `topics: [Projects/Website refresh, Launches]`.
 
 ### User Story 4 - Agents add and update notes (Priority: P2)
 
-Like TinyTasks, Evan's AI agents can search, read, create, and update notes over MCP. Notes an agent
+Like TinyTasks, the owner's AI agents can search, read, create, and update notes over MCP. Notes an agent
 wrote show which agent wrote them, and "From agents" in the sidebar collects them.
 
 **Why this priority**: TinyTasks is defined by agents writing to it; its sibling must be too.
@@ -132,7 +132,7 @@ client name, and the running app shows it under From agents.
 
 ### User Story 5 - Bring a big vault in without moving anything (Priority: P3)
 
-When Evan opens a vault that has no topics yet, TinyNotes offers three ways to organize it: Ask your
+When the owner opens a vault that has no topics yet, TinyNotes offers three ways to organize it: Ask your
 agent (recommended) copies a prompt that has his agent add `topics:` properties; Use my folders shows
 each folder as a topic and subfolders as subtopics; Start flat shows no topics until he adds them.
 
@@ -163,7 +163,7 @@ disappear; copy the agent prompt and confirm it names the library path and says 
 TinyNotes uses TinyTasks' themes, its header menu, grouping and ordering popover, quiet hover tools,
 Settings window, and sticky-note windows, so the two apps feel like siblings.
 
-**Why this priority**: Evan asked for true siblings. It polishes the stories above.
+**Why this priority**: The owner asked for true siblings. It polishes the stories above.
 
 **Independent Test**: Switch theme and appearance in Settings and confirm all windows repaint; group by
 Topic and order by Title; open a note as a sticky note and edit it there.
@@ -318,6 +318,6 @@ Topic and order by Title; open a note as a sticky note and edit it there.
   folder can still move files in another tool, and TinyNotes follows the move by path.
 - Images and attachments embedded in notes display when they are files inside the library; TinyNotes
   does not manage attachments in v1.
-- No links to TinyTasks tasks (Evan's decision).
+- No links to TinyTasks tasks (the owner's decision).
 - Release signing, installers, and automatic update checks follow TinyTasks' process in a later
   release; v1 delivers the app, the MCP server, and the specs.
