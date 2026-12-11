@@ -72,6 +72,9 @@ Choose **Parchment, Solarized, Paper, Forest, or Midnight**, then choose **Auto,
 independently, the same palettes as TinyTasks. Settings opens in its own window with a keyboard
 shortcut guide, the MCP configuration to copy, update checks, and links to this repository,
 TinyTasks, and TimeCal. Any note opens as a sticky note that stays in sync with the main window.
+The **+** on a sticky note (or ⌘N / Ctrl+N in it) starts a new note in the same topics as a sticky note
+right beside it. Sticky notes stay where you left them and come back when TinyNotes starts again, until
+you close them.
 
 | Settings | Solarized sticky note |
 | --- | --- |

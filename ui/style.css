@@ -300,9 +300,10 @@ body.no-sidebar #sidebar { display: none; }
 .sticky-note header, .sticky-note #sidebar, .sticky-note #list-pane, .sticky-note #notice, .sticky-note #backlinks, .sticky-note #props, .sticky-note #no-note { display: none !important; }
 #note-handle { position: relative; height: 24px; flex: none; cursor: grab; background: color-mix(in srgb, var(--accent) 8%, transparent); }
 #note-handle:active { cursor: grabbing; }
-#close-note { position: absolute; top: 2px; right: 4px; width: 20px; height: 20px; border-radius: 0; opacity: .4; }
-#close-note svg { width: 14px; height: 14px; }
-.sticky-note:hover #close-note { opacity: 1; }
+#close-note, #new-sticky { position: absolute; top: 2px; right: 4px; width: 20px; height: 20px; border-radius: 0; opacity: .4; }
+#new-sticky { right: auto; left: 4px; }
+#close-note svg, #new-sticky svg { width: 14px; height: 14px; }
+.sticky-note:hover #close-note, .sticky-note:hover #new-sticky { opacity: 1; }
 .sticky-note #note { padding: 10px 16px 16px; }
 .sticky-note #title { font-size: 18px; }
 .sticky-note #chips { margin-bottom: 8px; }
