@@ -235,13 +235,28 @@ function groupsFor(notes) {
     const r = L.order === 'title' ? titleCmp(a, b) : a.modified - b.modified;
     return L.orderDesc ? -r : r;
   });
-  // Inside a topic, grouping by topic would repeat the topic you picked, so it shows one list.
-  if (L.group === 'none' || (L.group === 'topic' && state.view.kind === 'topic')) return [{ key: '', label: '', rows: sorted }];
+  if (L.group === 'none') return [{ key: '', label: '', rows: sorted }];
+  // Inside a topic, grouping by topic groups by its subtopics. A note filed deeper sits under
+  // the subtopic it is in (Notes/Spec/Draft goes under Spec), and notes filed on the topic
+  // itself come last under the topic's own name.
+  const inside = state.view.kind === 'topic' ? state.view.topic : null;
+  const subtopicOf = n => {
+    const base = inside.split('/').length;
+    const deeper = n.topics.find(t => under(t, inside) && t.split('/').length > base);
+    if (!deeper) return null;
+    const path = deeper.split('/').slice(0, base + 1).join('/');
+    return topicByName(path)?.name || path;
+  };
   const groups = new Map();
   const add = (key, label, n, extra) => { if (!groups.has(key)) groups.set(key, { key, label, rows: [], ...extra }); groups.get(key).rows.push(n); };
   for (const n of sorted) {
     if (L.group === 'updated') { const [k, label] = bucket(n.modified); add(-k, label, n); } // newest first when descending
     else if (L.group === 'agent') n.agent ? add('a' + agentName(n.agent).toLowerCase(), agentName(n.agent), n) : add('', 'You', n);
+    else if (L.group === 'topic' && inside) {
+      const t = subtopicOf(n);
+      if (!t) add('', topicByName(inside)?.name.split('/').pop() || topicLabel(inside), n, { topic: topicByName(inside) });
+      else add(t.toLowerCase(), topicLabel(t), n, { topic: topicByName(t) });
+    }
     else if (L.group === 'topic') {
       const t = n.topics[0];
       if (!t) add('', 'No topic', n);
@@ -285,7 +300,7 @@ function renderList() {
     const notes = viewNotes();
     count = notes.length;
     for (const g of groupsFor(notes)) {
-      const fold = JSON.stringify([state.view.kind, state.layout.group, g.key]);
+      const fold = JSON.stringify([state.view.kind === 'topic' ? 'topic:' + state.view.topic.toLowerCase() : state.view.kind, state.layout.group, g.key]);
       const shut = !!g.label && state.collapsedGroups.has(fold);
       if (g.label) {
         const icon = g.topic ? topicIcon(g.topic)

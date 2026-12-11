@@ -176,6 +176,11 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(await page.locator('.group-head', { hasText: 'Reading' }).getAttribute('aria-expanded'), 'false');
     await page.locator('.group-head', { hasText: 'Reading' }).click();
     assert.equal(await page.locator('.row').count(), 4);
+    // Inside a topic, grouping by topic groups by its subtopics, not one flat list.
+    await page.locator('.topic-row[data-topic="Projects"]').click();
+    assert.deepEqual(await heads(), ['Website refresh']);
+    assert.equal(await page.locator('.row').count(), 2);
+    await page.locator('.nav-row[data-view="recent"]').click();
 
     // Display properties hide parts of each row.
     await page.click('#display');
