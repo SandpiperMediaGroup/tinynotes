@@ -70,7 +70,8 @@ Group and order the list like TinyTasks, and find the less-used actions in **⋯
 ### Themes, Settings, and sticky notes
 
 Choose **Parchment, Solarized, Paper, Forest, or Midnight**, then choose **Auto, Light, or Dark**
-independently, the same palettes as TinyTasks. Settings opens in its own window with a sidebar of
+independently, the same palettes as TinyTasks. The app icon, a folded sticky note like TinyTasks', takes
+the theme's color in the Dock, taskbar and tray while TinyNotes runs. Settings opens in its own window with a sidebar of
 sections: Notes folder, Appearance, Keyboard shortcuts, Agents (the MCP configuration to copy) and
 About (update checks and links to this repository, TinyTasks, and TimeCal). Any note opens as a sticky note that stays in sync with the main window.
 The **+** on a sticky note (or ⌘N / Ctrl+N in it) starts a new note in the same topics as a sticky note

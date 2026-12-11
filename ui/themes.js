@@ -47,6 +47,14 @@
     document.documentElement.dataset.scheme = scheme();
     paint(document.documentElement, catalog.find(t => t.id === preference.theme));
     window.dispatchEvent(new Event('themechange'));
+    appIcon(preference.theme);
+  }
+  // The app icon is a sticky note in the theme's color: the Dock, taskbar and tray icons,
+  // and the menu button's icon in the Windows and Linux header.
+  function appIcon(theme) {
+    try { Promise.resolve(window.__TAURI__?.core?.invoke('set_app_icon', { theme })).catch(() => {}); } catch {}
+    const paint = () => { for (const img of document.querySelectorAll('img.app-icon')) img.src = `app-icons/${theme}.png`; };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paint, { once: true }); else paint();
   }
   function save(value) {
     apply(value);
