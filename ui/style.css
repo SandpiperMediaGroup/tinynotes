@@ -1029,3 +1029,14 @@ body.sticky-note[data-color="gray"] { --color-bg: var(--sticky-gray); }
 .other-apps button { flex: none; padding: 6px 11px; border: 1px solid var(--line); border-radius: 7px; font-size: 13px; color: var(--ink); background: var(--bg); }
 .other-apps button:hover { background: var(--bg-hover); }
 .other-apps button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* A clash with a change made somewhere else: pick a version, or compare them. */
+.conflict { margin: 6px 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--danger); border-radius: 8px; font-size: 13px; }
+.conflict p { margin: 0 0 8px; }
+.conflict-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.conflict-actions button { padding: 4px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); font-size: 13px; }
+.conflict-actions button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+#compare { margin-top: 10px; }
+#compare .compare-label { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+#compare-text { margin: 0; max-height: 40vh; overflow: auto; white-space: pre-wrap; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+#compare-text .theirs { background: color-mix(in srgb, var(--accent) 22%, transparent); }

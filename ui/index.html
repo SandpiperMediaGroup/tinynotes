@@ -134,6 +134,11 @@
         <h1 id="title" contenteditable="true" spellcheck="true" aria-label="Note title"></h1>
         <div class="note-meta"><div id="chips"></div></div>
         <dl id="props" hidden></dl>
+        <div id="conflict" class="conflict" role="alert" hidden>
+          <p>This note changed somewhere else too, in the same place. Nothing is saved until you pick a version.</p>
+          <div class="conflict-actions"><button type="button" id="conflict-compare">Compare</button><button type="button" id="conflict-theirs">Keep theirs</button><button type="button" id="conflict-mine" class="primary">Keep mine</button></div>
+          <div id="compare" hidden><p class="compare-label">The other version. Highlighted lines aren’t in yours.</p><pre id="compare-text"></pre></div>
+        </div>
         <div id="editor" class="editor"></div>
         <textarea id="raw" hidden spellcheck="false" aria-label="Markdown"></textarea>
         <section id="backlinks" aria-label="Linked mentions"></section>

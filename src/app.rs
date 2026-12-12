@@ -138,7 +138,7 @@ pub fn run(background: bool) {
         .invoke_handler(tauri::generate_handler![
             stickies::open_sticky_notes, crate::startup::get_open_at_start, crate::startup::set_open_at_start, get_show_tray, set_show_tray,
             flush_done, library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
-            resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, set_color, trash_note,
+            resolve_link, create_note, save_note, merge_text, set_title, set_note_topics, set_starred, set_color, trash_note,
             create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
             open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::selfupdate::install_update, crate::otherapps::other_apps, crate::otherapps::open_other_app, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
             crate::clipboard::copy_rich, crate::clipboard::image_data, crate::assistants::ai_access, crate::assistants::set_ai_access, crate::assistants::set_assistant,
@@ -337,7 +337,12 @@ fn watch(app: AppHandle, identity_just_registered: bool, mut restored: bool) {
                     Some(stamps) => {
                         let scanned = library::scan_changes(&root, &stamps);
                         if let Ok(mut guard) = state.0.lock() {
-                            if let Some(l) = guard.as_mut().filter(|l| l.root == root) { changes = l.apply(scanned); }
+                            if let Some(l) = guard.as_mut().filter(|l| l.root == root) {
+                                changes = l.apply(scanned);
+                                let missed = l.take_unreported();
+                                for p in missed.paths { if !changes.paths.contains(&p) { changes.paths.push(p); } }
+                                changes.settings |= missed.settings;
+                            }
                         }
                     }
                     None => {
@@ -516,18 +521,33 @@ fn create_note(app: AppHandle, state: State<Shared>, title: String, topics: Vec<
 /// Saves the editor's text. `expected_revision` is the revision the window loaded (or last
 /// saved); `library` is the folder it came from.
 #[tauri::command]
-fn save_note(app: AppHandle, state: State<Shared>, path: String, raw: String, expected_revision: Option<String>, library: Option<String>) -> Res<Value> {
-    let saved = state.with_in(library.as_deref(), |l| l.save(&path, &raw, expected_revision.as_deref(), None))?;
-    changed_notes(&app, std::slice::from_ref(&path), false);
-    Ok(json!({"path": path, "modified": saved.modified, "revision": saved.revision, "notice": saved.notice}))
+fn save_note(app: AppHandle, state: State<Shared>, path: String, raw: String, expected_revision: Option<String>, base: Option<String>, library: Option<String>) -> Res<Value> {
+    let saved = state.with_in(library.as_deref(), |l| l.save(&path, &raw, expected_revision.as_deref(), base.as_deref(), None))?;
+    if saved.conflict.is_none() { changed_notes(&app, std::slice::from_ref(&path), false); }
+    Ok(json!({"path": path, "modified": saved.modified, "revision": saved.revision, "notice": saved.notice, "text": saved.text, "conflict": saved.conflict}))
+}
+
+/// Puts two versions' changes together line by line (see merge.rs): the text, or null when they
+/// changed the same lines. Windows use it for text that arrives while they have unsaved typing.
+#[tauri::command]
+fn merge_text(base: String, mine: String, theirs: String) -> Option<String> {
+    crate::merge::merge3(&base, &mine, &theirs)
 }
 
 #[tauri::command]
-fn set_title(app: AppHandle, state: State<Shared>, path: String, title: String, library: Option<String>) -> Res<Value> {
+fn set_title(app: AppHandle, state: State<Shared>, path: String, title: String, expected_title: Option<String>, library: Option<String>) -> Res<Value> {
     let old = path.clone();
-    let (path, modified) = state.with_in(library.as_deref(), |l| { let p = l.set_title(&path, &title)?; let m = l.modified_of(&p); Ok((p, m)) })?;
+    let (path, modified) = state.with_in(library.as_deref(), |l| {
+        // Retitled somewhere else since this window showed it: don't put the old title back.
+        if let Some(exp) = &expected_title {
+            let now = l.get(&path).map(|n| n.title.clone()).ok_or("That note is gone.")?;
+            if &now != exp && now != title.trim() { return Err(format!("This note was retitled “{now}” somewhere else.")); }
+        }
+        let p = l.set_title(&path, &title)?; let m = l.modified_of(&p); Ok((p, m))
+    })?;
     stickies::renamed(&old, &path);
-    changed_notes(&app, &[old, path.clone()], false);
+    // Other windows showing the note (a sticky note, the main window) follow it to its new path.
+    let _ = app.emit("notes-changed", json!({ "paths": [&old, &path], "renamed": [&old, &path] }));
     Ok(json!({"path": path, "modified": modified}))
 }
 

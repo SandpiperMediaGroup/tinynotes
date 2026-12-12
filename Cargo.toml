@@ -26,6 +26,7 @@ base64 = "0.22"
 arboard = { version = "3", default-features = false }
 toml_edit = "0.25"
 tauri-plugin-updater = "2"
+diffy = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8"

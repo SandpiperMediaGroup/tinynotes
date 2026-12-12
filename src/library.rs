@@ -251,6 +251,20 @@ pub struct Saved {
     pub notice: Option<String>,
     pub revision: String,
     pub modified: i64,
+    /// The text now in the file when it isn't the text sent (changes made elsewhere were merged
+    /// in, or the file already had them), so the window can show it.
+    pub text: Option<String>,
+    /// The same lines changed here and elsewhere: nothing was written.
+    pub conflict: Option<Conflict>,
+}
+
+/// A save that clashed with a change made elsewhere. The file keeps the other version; both are
+/// kept in `.tinynotes/conflicts/<id>.json` until the person picks one.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Conflict {
+    pub id: String,
+    pub theirs: String,
+    pub revision: String,
 }
 
 pub fn parse(rel: &str, text: &str, modified: i64) -> Note {
@@ -425,6 +439,9 @@ pub struct Library {
     pub organize: Option<Organize>,
     saved_topics: Vec<SavedTopic>,
     stamps: HashMap<String, (i64, u64)>,
+    /// Changes to other notes that a write's refresh took in: the watcher still announces them,
+    /// so a window showing one of those notes isn't left stale.
+    unreported: Changes,
 }
 
 /// What a refresh found: the notes whose files changed or went away, and whether the library's
@@ -471,7 +488,7 @@ fn read_note_file(root: &Path, rel: &str, modified: i64) -> Note {
 
 impl Library {
     pub fn load(root: &Path) -> Library {
-        let mut lib = Library { root: root.to_path_buf(), notes: Vec::new(), organize: None, saved_topics: Vec::new(), stamps: HashMap::new() };
+        let mut lib = Library { root: root.to_path_buf(), notes: Vec::new(), organize: None, saved_topics: Vec::new(), stamps: HashMap::new(), unreported: Changes::default() };
         lib.refresh();
         lib
     }
@@ -624,8 +641,21 @@ impl Library {
         let p = abs(&self.root, rel)?;
         if let Some(d) = p.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
         atomic_write(&p, text)?;
-        self.refresh();
+        self.note_written(rel);
         Ok(())
+    }
+
+    /// After a write: takes the change in, and keeps any other change the scan found for the
+    /// watcher to announce.
+    fn note_written(&mut self, rel: &str) {
+        let c = self.refresh_changes();
+        for p in c.paths { if p != rel && !self.unreported.paths.contains(&p) { self.unreported.paths.push(p); } }
+        self.unreported.settings |= c.settings;
+    }
+
+    /// What writes took in without announcing (see `note_written`).
+    pub fn take_unreported(&mut self) -> Changes {
+        std::mem::take(&mut self.unreported)
     }
 
     fn edit_props(&mut self, rel: &str, edits: &[(&str, Option<String>)]) -> Res<()> {
@@ -680,32 +710,76 @@ impl Library {
     /// `.tinynotes/conflicts/` and the user's text wins. If it disappeared, the user's text is
     /// written back. A file that can't be read, or isn't UTF-8 text, is left alone and the save
     /// fails, so the editor keeps the text.
-    pub fn save(&mut self, rel: &str, raw: &str, expected: Option<&str>, agent: Option<&str>) -> Res<Saved> {
+    /// The one way a window's edits reach a note's file. `expected` is the revision the text
+    /// was based on and `base` that text itself. Under the lock the file is read again: if it's
+    /// still that version, the text is written; if it changed meanwhile (another window, an
+    /// agent, a sync client), the two sets of changes are merged line by line, and only when they
+    /// touch the same lines is nothing written: the clash is returned and recorded instead, so no
+    /// edit is ever written over unseen.
+    pub fn save(&mut self, rel: &str, raw: &str, expected: Option<&str>, base: Option<&str>, agent: Option<&str>) -> Res<Saved> {
         let _l = lock()?;
         let p = abs(&self.root, rel)?;
-        let mut notice = None;
-        match fs::read(&p) {
-            Ok(on_disk) => {
-                if std::str::from_utf8(&on_disk).is_err() { return Err(not_text(rel)); }
-                if expected.is_some_and(|exp| exp != revision(&on_disk)) && on_disk != raw.as_bytes() {
-                    let stamp = now_ms();
-                    let copy = app_dir(&self.root).join("conflicts").join(format!("{} {stamp}.md", stem(rel)));
-                    if let Some(d) = copy.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
-                    fs::write(&copy, &on_disk).map_err(|e| format!("Couldn't keep the other version of {rel}: {e}"))?;
-                    notice = Some(format!("This note also changed somewhere else. Your version is saved; the other one is in {}.", copy.display()));
+        let mut raw = raw.to_string();
+        if let Some(a) = agent.filter(|a| !a.is_empty()) { raw = fm::set(&raw, "agent", Some(&fm::scalar(a))); }
+        // A sync client can replace the file between deciding and renaming; then decide again.
+        for _ in 0..5 {
+            let mut notice = None;
+            let current = match fs::read(&p) {
+                Ok(b) => Some(b),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(format!("Couldn't check {rel} before saving: {e}")),
+            };
+            let text = match &current {
+                None => {
+                    if expected.is_some() {
+                        notice = Some("This note was moved or deleted somewhere else, so TinyNotes saved your version again.".to_string());
+                    }
+                    raw.clone()
                 }
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                if expected.is_some() {
-                    notice = Some("This note was moved or deleted somewhere else, so TinyNotes saved your version again.".to_string());
+                Some(bytes) => {
+                    let Ok(cur) = std::str::from_utf8(bytes) else { return Err(not_text(rel)); };
+                    let fresh = expected.is_none_or(|exp| exp == revision(bytes));
+                    if cur == raw || (!fresh && base == Some(raw.as_str())) {
+                        // Nothing of ours to add: already there, or only the other side changed.
+                        return Ok(Saved { notice: None, revision: revision(bytes), modified: self.modified_of(rel),
+                            text: (cur != raw).then(|| cur.to_string()), conflict: None });
+                    }
+                    if fresh { raw.clone() } else {
+                        match base.and_then(|b| crate::merge::merge3(b, &raw, cur)) {
+                            Some(merged) => merged,
+                            None => {
+                                let id = self.keep_conflict(rel, base.unwrap_or(""), &raw, cur)?;
+                                return Ok(Saved { notice: None, revision: revision(bytes), modified: self.modified_of(rel), text: None,
+                                    conflict: Some(Conflict { id, theirs: cur.to_string(), revision: revision(bytes) }) });
+                            }
+                        }
+                    }
                 }
-            }
-            Err(e) => return Err(format!("Couldn't check {rel} before saving: {e}")),
+            };
+            if let Some(d) = p.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+            let expect = match &current { Some(b) => Expect::Bytes(b), None => Expect::Missing };
+            if !atomic_replace(&p, text.as_bytes(), 0o666, Some(expect))? { continue; }
+            self.note_written(rel);
+            return Ok(Saved { notice, revision: revision(text.as_bytes()), modified: self.modified_of(rel),
+                text: (text != raw).then_some(text), conflict: None });
         }
-        let mut text = raw.to_string();
-        if let Some(a) = agent.filter(|a| !a.is_empty()) { text = fm::set(&text, "agent", Some(&fm::scalar(a))); }
-        self.write_file(rel, &text)?;
-        Ok(Saved { notice, revision: revision(text.as_bytes()), modified: self.modified_of(rel) })
+        Err(format!("{rel} keeps changing on disk (a sync client may be busy). Your text is still here; it'll be saved on the next try."))
+    }
+
+    /// Keeps both sides of a clash under `.tinynotes/conflicts/`, with a name no other save
+    /// (on this computer or another) can take. Returns its id.
+    fn keep_conflict(&self, rel: &str, base: &str, mine: &str, theirs: &str) -> Res<String> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let dir = app_dir(&self.root).join("conflicts");
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let stamp = now_ms();
+        let nonce = revision(format!("{}-{}-{stamp}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed), rel).as_bytes());
+        let id = format!("{} {stamp} {}", stem(rel), &nonce[..8]);
+        let record = serde_json::json!({ "path": rel, "at": stamp, "base": base, "mine": mine, "theirs": theirs });
+        atomic_write(&dir.join(format!("{id}.json")), &serde_json::to_string_pretty(&record).unwrap_or_default())
+            .map_err(|e| format!("Couldn't keep both versions of {rel}: {e}"))?;
+        Ok(id)
     }
 
     /// Retitles a note. If the file name was the title and nothing links to it, the file follows
@@ -910,6 +984,19 @@ pub fn atomic_write(p: &Path, text: &str) -> Res<()> {
 /// `atomic_write` with the permissions a brand-new file gets on macOS and Linux (before the
 /// umask): 0o666 for notes, 0o600 for files that may hold other apps' secrets.
 pub fn atomic_write_with(p: &Path, bytes: &[u8], new_mode: u32) -> Res<()> {
+    atomic_replace(p, bytes, new_mode, None).map(|_| ())
+}
+
+/// What a guarded replace expects to find at the target right before it renames over it.
+pub enum Expect<'a> { Bytes(&'a [u8]), Missing }
+
+/// Writes `bytes` to a temporary file beside `p`, flushes it to disk, then renames it over `p`.
+/// With `expect`, the target is read again just before the rename, and if it no longer holds
+/// what the caller decided from (a sync client or another editor replaced it meanwhile) nothing
+/// is replaced and this returns false, so the caller can decide again. That narrows the gap to
+/// the rename itself; nothing on Windows or macOS can close it against apps that don't take our
+/// lock.
+pub fn atomic_replace(p: &Path, bytes: &[u8], new_mode: u32, expect: Option<Expect>) -> Res<bool> {
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -939,8 +1026,15 @@ pub fn atomic_write_with(p: &Path, bytes: &[u8], new_mode: u32) -> Res<()> {
         file.write_all(bytes)?;
         #[cfg(unix)]
         if let Some(m) = &original { file.set_permissions(m.permissions())?; }
+        file.sync_all()?;
         drop(file);
-        fs::rename(&tmp, p)
+        let still = match &expect {
+            None => true,
+            Some(Expect::Bytes(b)) => fs::read(p).is_ok_and(|now| now == *b),
+            Some(Expect::Missing) => !p.exists(),
+        };
+        if !still { let _ = fs::remove_file(&tmp); return Ok(false); }
+        fs::rename(&tmp, p).map(|_| true)
     })();
     done.map_err(|e| {
         let _ = fs::remove_file(&tmp);
@@ -1164,22 +1258,96 @@ pub mod tests {
         revision(&fs::read(root.join(rel)).unwrap())
     }
 
+    fn conflict_records(root: &Path) -> Vec<serde_json::Value> {
+        fs::read_dir(root.join(".tinynotes/conflicts")).map(|d| d.flatten()
+            .map(|e| serde_json::from_str(&fs::read_to_string(e.path()).unwrap()).unwrap()).collect()).unwrap_or_default()
+    }
+
     #[test]
-    fn save_keeps_conflicts() {
+    fn a_save_on_the_newest_version_just_writes() {
+        let root = vault();
+        let mut lib = Library::load(&root);
+        let rel = "Inbox.md";
+        let base = fs::read_to_string(root.join(rel)).unwrap();
+        let saved = lib.save(rel, "---\ntitle: My inbox\n---\nMine\n", Some(&revision(base.as_bytes())), Some(&base), None).unwrap();
+        assert!(saved.conflict.is_none() && saved.text.is_none() && saved.notice.is_none());
+        assert_eq!(saved.revision, rev_of(&root, rel));
+        assert_eq!(fs::read_to_string(root.join(rel)).unwrap(), "---\ntitle: My inbox\n---\nMine\n");
+    }
+
+    #[test]
+    fn edits_to_different_lines_are_merged() {
+        let root = temp_library(&[("Plan.md", "one\ntwo\nthree\nfour\nfive\n")]);
+        let mut lib = Library::load(&root);
+        let base = "one\ntwo\nthree\nfour\nfive\n";
+        // Another window saved first, at the bottom; this one edited the top from the same base.
+        fs::write(root.join("Plan.md"), "one\ntwo\nthree\nfour\nFIVE\n").unwrap();
+        let saved = lib.save("Plan.md", "ONE\ntwo\nthree\nfour\nfive\n", Some(&revision(base.as_bytes())), Some(base), None).unwrap();
+        assert!(saved.conflict.is_none());
+        assert_eq!(fs::read_to_string(root.join("Plan.md")).unwrap(), "ONE\ntwo\nthree\nfour\nFIVE\n");
+        assert_eq!(saved.text.as_deref(), Some("ONE\ntwo\nthree\nfour\nFIVE\n"), "the window is told what's in the file now");
+        assert_eq!(saved.revision, rev_of(&root, "Plan.md"));
+        assert!(conflict_records(&root).is_empty());
+    }
+
+    #[test]
+    fn edits_to_the_same_line_write_nothing_and_keep_both() {
+        let root = vault();
+        let mut lib = Library::load(&root);
+        let rel = "Inbox.md";
+        let base = fs::read_to_string(root.join(rel)).unwrap();
+        let theirs = "---\ntitle: My inbox\n---\nChanged elsewhere\n";
+        fs::write(root.join(rel), theirs).unwrap();
+        let mine = "---\ntitle: My inbox\n---\nMine\n";
+        let saved = lib.save(rel, mine, Some(&revision(base.as_bytes())), Some(&base), None).unwrap();
+        let c = saved.conflict.expect("a clash");
+        assert_eq!(c.theirs, theirs);
+        assert_eq!(c.revision, rev_of(&root, rel));
+        assert_eq!(fs::read_to_string(root.join(rel)).unwrap(), theirs, "the file isn't touched");
+        let records = conflict_records(&root);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0]["mine"], mine);
+        assert_eq!(records[0]["theirs"], theirs);
+        assert_eq!(records[0]["base"], base.as_str());
+        // Picking this window's version is a save based on theirs: it writes.
+        let saved = lib.save(rel, mine, Some(&c.revision), Some(&c.theirs), None).unwrap();
+        assert!(saved.conflict.is_none());
+        assert_eq!(fs::read_to_string(root.join(rel)).unwrap(), mine);
+    }
+
+    #[test]
+    fn conflict_records_never_share_a_name() {
+        let root = temp_library(&[("A.md", "x\n")]);
+        let mut lib = Library::load(&root);
+        for i in 0..20 {
+            fs::write(root.join("A.md"), format!("theirs {i}\n")).unwrap();
+            let saved = lib.save("A.md", &format!("mine {i}\n"), Some(&revision(b"x\n")), Some("x\n"), None).unwrap();
+            assert!(saved.conflict.is_some());
+        }
+        assert_eq!(conflict_records(&root).len(), 20);
+    }
+
+    #[test]
+    fn a_save_without_a_base_never_overwrites_a_newer_version() {
         let root = vault();
         let mut lib = Library::load(&root);
         let rel = "Inbox.md";
         let seen = rev_of(&root, rel);
         fs::write(root.join(rel), "---\ntitle: My inbox\n---\nChanged elsewhere\n").unwrap();
-        let saved = lib.save(rel, "---\ntitle: My inbox\n---\nMine\n", Some(&seen), None).unwrap();
-        assert!(saved.notice.is_some());
-        assert_eq!(fs::read_to_string(root.join(rel)).unwrap(), "---\ntitle: My inbox\n---\nMine\n");
-        let conflicts: Vec<_> = fs::read_dir(root.join(".tinynotes/conflicts")).unwrap().flatten().collect();
-        assert_eq!(conflicts.len(), 1);
-        assert_eq!(fs::read_to_string(conflicts[0].path()).unwrap(), "---\ntitle: My inbox\n---\nChanged elsewhere\n");
-        // A normal save, with the revision the last save returned, has no notice.
-        assert_eq!(saved.revision, rev_of(&root, rel));
-        assert!(lib.save(rel, "---\ntitle: My inbox\n---\nMine again\n", Some(&saved.revision), None).unwrap().notice.is_none());
+        let saved = lib.save(rel, "---\ntitle: My inbox\n---\nMine\n", Some(&seen), None, None).unwrap();
+        assert!(saved.conflict.is_some());
+        assert!(fs::read_to_string(root.join(rel)).unwrap().contains("Changed elsewhere"));
+    }
+
+    #[test]
+    fn only_the_other_side_changed() {
+        let root = temp_library(&[("A.md", "theirs\n")]);
+        let mut lib = Library::load(&root);
+        // This window's text is still the base: nothing of ours to write.
+        let saved = lib.save("A.md", "base\n", Some(&revision(b"base\n")), Some("base\n"), None).unwrap();
+        assert!(saved.conflict.is_none());
+        assert_eq!(saved.text.as_deref(), Some("theirs\n"));
+        assert_eq!(fs::read_to_string(root.join("A.md")).unwrap(), "theirs\n");
     }
 
     #[test]
@@ -1188,15 +1356,85 @@ pub mod tests {
         let mut lib = Library::load(&root);
         let rel = "Inbox.md";
         let p = root.join(rel);
-        let seen = rev_of(&root, rel);
+        let base = fs::read_to_string(&p).unwrap();
         let mtime = fs::metadata(&p).unwrap().modified().unwrap();
         // A sync client swaps the file and puts the old time back.
         fs::write(&p, "---\ntitle: My inbox\n---\nFrom the other computer\n").unwrap();
         fs::File::options().write(true).open(&p).unwrap().set_modified(mtime).unwrap();
-        let saved = lib.save(rel, "---\ntitle: My inbox\n---\nMine\n", Some(&seen), None).unwrap();
-        assert!(saved.notice.is_some());
-        let copy = fs::read_dir(root.join(".tinynotes/conflicts")).unwrap().flatten().next().unwrap();
-        assert!(fs::read_to_string(copy.path()).unwrap().contains("From the other computer"));
+        let saved = lib.save(rel, "---\ntitle: My inbox\n---\nMine\n", Some(&revision(base.as_bytes())), Some(&base), None).unwrap();
+        assert!(saved.conflict.unwrap().theirs.contains("From the other computer"));
+    }
+
+    #[test]
+    fn a_replace_checks_the_target_right_before_renaming() {
+        let root = temp_library(&[("A.md", "old\n")]);
+        let p = root.join("A.md");
+        assert!(!atomic_replace(&p, b"mine\n", 0o666, Some(Expect::Bytes(b"something else\n"))).unwrap());
+        assert_eq!(fs::read_to_string(&p).unwrap(), "old\n", "a changed target isn't replaced");
+        assert!(atomic_replace(&p, b"mine\n", 0o666, Some(Expect::Bytes(b"old\n"))).unwrap());
+        assert_eq!(fs::read_to_string(&p).unwrap(), "mine\n");
+        assert!(!atomic_replace(&p, b"x\n", 0o666, Some(Expect::Missing)).unwrap());
+        // No temporary files are left behind.
+        assert_eq!(fs::read_dir(&root).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".tinynotes-")).count(), 0);
+    }
+
+    /// Several writers (threads with their own library, like the app and agents' MCP servers)
+    /// add tagged lines to one note at once, each from its own possibly stale copy, while a
+    /// "sync client" rewrites the file with the same text and the old modified time. Every tag
+    /// must end up in the note or in a conflict record: none silently lost.
+    #[test]
+    fn many_writers_lose_nothing() {
+        let root = temp_library(&[("Shared.md", "start\n")]);
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut handles = Vec::new();
+        for w in 0..4 {
+            let root = root.clone();
+            handles.push(std::thread::spawn(move || {
+                let mut lib = Library::load(&root);
+                let mut tags = Vec::new();
+                let mut base = fs::read_to_string(root.join("Shared.md")).unwrap();
+                for i in 0..40 {
+                    let tag = format!("w{w} n{i}");
+                    // Writers add at different spots so most saves merge; some clash.
+                    let mine = if w % 2 == 0 { format!("{tag}\n{base}") } else { format!("{base}{tag}\n") };
+                    let saved = lib.save("Shared.md", &mine, Some(&revision(base.as_bytes())), Some(&base), None).unwrap();
+                    tags.push(tag);
+                    base = match saved.conflict {
+                        Some(c) => c.theirs,
+                        None => saved.text.unwrap_or(mine),
+                    };
+                }
+                tags
+            }));
+        }
+        let sync = {
+            let (root, stop) = (root.clone(), stop.clone());
+            std::thread::spawn(move || {
+                let p = root.join("Shared.md");
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    // It takes the lock: a writer that doesn't (Drive, another editor) can still
+                    // replace the file in the instant before a rename, which no lock can stop.
+                    let _l = lock().unwrap();
+                    if let (Ok(text), Ok(meta)) = (fs::read(&p), fs::metadata(&p)) {
+                        let tmp = root.join(".sync-tmp");
+                        if fs::write(&tmp, &text).is_ok() {
+                            let _ = fs::rename(&tmp, &p);
+                            if let (Ok(f), Ok(m)) = (fs::File::options().write(true).open(&p), meta.modified()) { let _ = f.set_modified(m); }
+                        }
+                    }
+                    drop(_l);
+                    std::thread::sleep(std::time::Duration::from_millis(3));
+                }
+            })
+        };
+        let tags: Vec<String> = handles.into_iter().flat_map(|h| h.join().unwrap()).collect();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        sync.join().unwrap();
+        let file = fs::read_to_string(root.join("Shared.md")).unwrap();
+        let records: String = conflict_records(&root).iter().map(|r| r["mine"].as_str().unwrap_or("").to_string()).collect();
+        for tag in &tags {
+            assert!(file.lines().any(|l| l == tag) || records.lines().any(|l| l == tag), "{tag} was lost");
+        }
     }
 
     #[test]
@@ -1205,7 +1443,7 @@ pub mod tests {
         let mut lib = Library::load(&root);
         let seen = rev_of(&root, "Inbox.md");
         fs::remove_file(root.join("Inbox.md")).unwrap();
-        let saved = lib.save("Inbox.md", "Mine\n", Some(&seen), None).unwrap();
+        let saved = lib.save("Inbox.md", "Mine\n", Some(&seen), None, None).unwrap();
         assert!(saved.notice.is_some());
         assert_eq!(fs::read_to_string(root.join("Inbox.md")).unwrap(), "Mine\n");
     }
@@ -1223,7 +1461,7 @@ pub mod tests {
         assert!(text.contains('\u{fffd}'));
         assert!(lib.set_starred("Legacy.md", true, None).is_err());
         assert!(lib.set_topics("Legacy.md", &["B".into()], None).is_err());
-        assert!(lib.save("Legacy.md", &text, Some(&rev), None).is_err());
+        assert!(lib.save("Legacy.md", &text, Some(&rev), None, None).is_err());
         assert!(lib.set_title("Legacy.md", "New").is_err());
         assert_eq!(fs::read(root.join("Legacy.md")).unwrap(), bytes);
     }
@@ -1263,9 +1501,9 @@ pub mod tests {
         paths.sort();
         assert_eq!(paths, vec!["Dir/Real.md", "In.md"]);
         assert!(lib.read_for_display("Linked.md").is_err());
-        assert!(lib.save("Linked.md", "overwritten\n", None, None).is_err());
-        assert!(lib.save("Folder/Deep.md", "overwritten\n", None, None).is_err());
-        assert!(lib.save("Folder/New.md", "new\n", None, None).is_err());
+        assert!(lib.save("Linked.md", "overwritten\n", None, None, None).is_err());
+        assert!(lib.save("Folder/Deep.md", "overwritten\n", None, None, None).is_err());
+        assert!(lib.save("Folder/New.md", "new\n", None, None, None).is_err());
         assert_eq!(fs::read_to_string(outside.join("Secret.md")).unwrap(), "secret\n");
         assert_eq!(fs::read_to_string(outside.join("folder/Deep.md")).unwrap(), "deep\n");
         assert!(!outside.join("folder/New.md").exists());
