@@ -11,7 +11,9 @@ look and behave like it: same themes, header menu, sizes, sticky notes and agent
 
 - **Rust + Tauri 2** in `src/`: `app.rs` (window, tray and commands), `menu.rs` (the menu bar on macOS, the header's menu button on Windows and Linux; items send a `menu` event to the main window), `library.rs` (reading and writing
   notes), `clipboard.rs` (rich copy), `arrange.rs` (sticky notes as a group), `stacks.rs` (sticky note stacks), `layers.rs` (keeps sticky notes back when the main window comes forward on macOS), `frontmatter.rs`, `images.rs` (finding and saving images), `links.rs` (wikilinks and backlinks), `assistants.rs` (connects AI apps' MCP settings), `appicon.rs` (the app icon per theme), `search.rs`, `mcp.rs` (the
-  `tinynotes mcp` stdio server), `launch.rs`, `notify.rs`, `updates.rs`.
+  `tinynotes mcp` stdio server), `launch.rs`, `notify.rs`, `updates.rs` (the daily release check), `selfupdate.rs` (installing updates) and
+  `otherapps.rs` ("Our other apps" in About). `selfupdate.rs`, `otherapps.rs`, `ui/about.js` and
+  `scripts/updater-manifest.py` are shared word for word with TinyTasks: change both copies.
 - **Vanilla JavaScript UI** in `ui/` with no build step. `app.js` runs the main window, `cm-editor.js` is
   the editor (CodeMirror drawn as rich text), `markdown.js` renders Markdown, and `clipboard.js` turns it into HTML for copying.
   `settings.html`, `basics.html` and `welcome.html` (the first-start guide) are their own windows.

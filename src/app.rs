@@ -65,6 +65,22 @@ fn flush_done(window: tauri::WebviewWindow, id: u64, ok: bool) {
     }
 }
 
+/// Before installing an update: every window saves what was typed, and the quit that follows
+/// doesn't ask again. Not on the main thread. If something can't be saved, nothing is installed.
+pub fn save_before_update(app: &AppHandle) -> Res<()> {
+    let failed = flush_windows(app, &editing_windows(app));
+    if !failed.is_empty() {
+        return Err("Some edits couldn't be saved, so TinyNotes didn't update. Save them and try again.".into());
+    }
+    QUIT_FLUSHED.store(true, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
+
+/// The update didn't install after all: quitting asks windows to save again.
+pub fn update_cancelled() {
+    QUIT_FLUSHED.store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Asks before a step that would throw away edits that couldn't be saved. Not on the main thread.
 pub fn confirm_unsaved(app: &AppHandle, message: &str, go: &str) -> bool {
     use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
@@ -112,6 +128,7 @@ pub fn run(background: bool) {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // Hovering the header's maximize button opens Windows 11's snap layouts, as with a system title bar.
         .plugin(tauri_plugin_snap_layout::init().button_id("win-max").build());
     #[cfg(not(windows))]
@@ -123,7 +140,7 @@ pub fn run(background: bool) {
             flush_done, library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
             create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
-            open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
+            open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::selfupdate::install_update, crate::otherapps::other_apps, crate::otherapps::open_other_app, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
             crate::clipboard::copy_rich, crate::clipboard::image_data, crate::assistants::ai_access, crate::assistants::set_ai_access, crate::assistants::set_assistant,
             crate::arrange::sticky_paths, crate::arrange::arrange_stickies, crate::arrange::set_stickies_visible, crate::arrange::stickies_hidden, crate::arrange::collapse_note,
             crate::stacks::stack_state, crate::stacks::drag_start, crate::stacks::drag_to, crate::stacks::drag_end, crate::stacks::stack_front, crate::stacks::unstack
@@ -689,8 +706,6 @@ fn open_link(url: String) -> Res<()> {
 fn open_about_link(destination: &str) -> Res<()> {
     let url = match destination {
         "source" => "https://github.com/SandpiperMediaGroup/tinynotes",
-        "tinytasks" => "https://github.com/SandpiperMediaGroup/tinytasks",
-        "timecal" => "https://trytimecal.com",
         "releases" => crate::updates::RELEASES_URL,
         "agent-setup" => "https://github.com/SandpiperMediaGroup/tinynotes/blob/main/docs/agent-setup.md",
         "feedback" => "https://github.com/SandpiperMediaGroup/tinynotes/issues/new",
@@ -700,10 +715,11 @@ fn open_about_link(destination: &str) -> Res<()> {
 }
 
 #[tauri::command]
-fn app_info() -> Res<Value> {
+fn app_info(app: AppHandle) -> Res<Value> {
     let executable = std::env::current_exe().map_err(|_| "Could not locate the TinyNotes executable.".to_string())?;
     Ok(json!({
         "version": env!("CARGO_PKG_VERSION"),
+        "updates": crate::selfupdate::info(&app),
         "library": library::root(),
         "mcp": { "mcpServers": { "tinynotes": { "command": executable, "args": ["mcp"] } } }
     }))

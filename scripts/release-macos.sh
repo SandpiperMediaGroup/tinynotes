@@ -33,10 +33,18 @@ DIST="dist/$VERSION"
 APP="$DIST/TinyNotes.app"
 ZIP="TinyNotes-$VERSION-universal-macos.zip"
 DMG="TinyNotes-$VERSION-universal-macos.dmg"
+UPDATE="TinyNotes-$VERSION-universal-macos.app.tar.gz"
 
 if [ -f "$DIST/source-commit.txt" ] && [ "$(cat "$DIST/source-commit.txt")" != "$COMMIT" ]; then
   fail "$DIST was built from $(cat "$DIST/source-commit.txt"), not $COMMIT. A changed build needs a new version."
 fi
+
+# In-app updates need the shared update key (docs/RELEASING.md, "Update key"). Check it now
+# rather than after notarizing.
+UPDATE_KEY="${TAURI_SIGNING_PRIVATE_KEY_PATH:-$HOME/.tauri/sandpiper-updates.key}"
+python3 -c 'import json,sys; sys.exit(0 if json.load(open("tauri.conf.json"))["plugins"]["updater"]["pubkey"].strip() else 1)' ||
+  fail "plugins.updater.pubkey in tauri.conf.json is empty; set up the update key first (docs/RELEASING.md)"
+[ -f "$UPDATE_KEY" ] || fail "no update key at $UPDATE_KEY (docs/RELEASING.md, \"Update key\")"
 
 security find-identity -v -p codesigning | grep -Fq "$SIGNING_IDENTITY" ||
   fail "no valid signing identity named \"$SIGNING_IDENTITY\" (see: security find-identity -v -p codesigning)"
@@ -126,13 +134,25 @@ hdiutil detach "$check/dmg" >/dev/null
 [ "$dmg_ok" = 1 ] || fail "the mounted DMG is missing a signed app or the Applications link"
 rm -rf "$check"
 
-(cd "$DIST" && shasum -a 256 "$ZIP" "$DMG" > SHA256SUMS.txt)
+step "Signing the in-app update"
+# The updater replaces the app with this archive of the stapled app, after checking its signature.
+rm -f "$DIST/$UPDATE" "$DIST/$UPDATE.sig" "$DIST/latest.json"
+COPYFILE_DISABLE=1 tar -C "$DIST" -czf "$DIST/$UPDATE" TinyNotes.app
+notes=""
+[ -f "docs/releases/v$VERSION.md" ] && notes="--notes docs/releases/v$VERSION.md"
+# shellcheck disable=SC2086
+TAURI_SIGNING_PRIVATE_KEY_PATH="$UPDATE_KEY" python3 scripts/updater-manifest.py --sign --version "$VERSION" \
+  --asset "$DIST/$UPDATE" --platforms darwin-aarch64,darwin-x86_64 --manifest "$DIST/latest.json" $notes
+
+(cd "$DIST" && shasum -a 256 "$ZIP" "$DMG" "$UPDATE" > SHA256SUMS.txt)
 
 step "Done"
 cat <<EOF
 Built from $COMMIT. Upload these from $DIST:
   $DMG
   $ZIP
+  $UPDATE
+  latest.json (the Windows build adds itself to this file; see docs/RELEASING.md)
   SHA256SUMS.txt (add the Windows lines from SHA256SUMS-windows.txt if you have them)
 
 Open $APP once for a quick look before publishing. Keep the submission receipts; never upload
