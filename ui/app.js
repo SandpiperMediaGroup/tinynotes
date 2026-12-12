@@ -1611,10 +1611,13 @@ async function copyAllStickies() {
 
 function copied(text) {
   if (!stickyPath) { notice(text); return; }
-  const b = $('copy-sticky');
+  // Copy is in the sticky note's ⋯: it says Copied for a moment, then the menu closes.
+  const b = $('copy-sticky'), label = b.querySelector('span');
+  if ($('sticky-menu').hidden) return;
   b.classList.add('done');
+  label.textContent = 'Copied';
   clearTimeout(copied.timer);
-  copied.timer = setTimeout(() => b.classList.remove('done'), 1200);
+  copied.timer = setTimeout(() => { $('sticky-menu').hidden = true; $('sticky-color').setAttribute('aria-expanded', 'false'); b.classList.remove('done'); label.textContent = 'Copy note'; }, 700);
 }
 
 // A selection with images from the notes folder: copy again once the images are read.

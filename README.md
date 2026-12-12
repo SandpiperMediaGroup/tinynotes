@@ -95,7 +95,7 @@ preview that note, click it to bring the note forward. Drag any strip to move th
 strip to unstack that note, and X closes only the front note. Double-click a
 sticky note's corner to set it back to the default size.
 
-**Copying keeps formatting.** Copy text, click a sticky note's copy button, or use **Copy Note**
+**Copying keeps formatting.** Copy text, pick **Copy note** in a sticky note's **⋯**, or use **Copy Note**
 (⇧⌘C) and it pastes into OneNote, Word, Outlook or email as formatted text: headings, lists,
 checklists (☐ ☑), tables, links and images. Plain-text places get the Markdown.
 **Copy All Sticky Notes** copies every open sticky note at once, each under its title, so a desk of

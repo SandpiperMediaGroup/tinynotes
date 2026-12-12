@@ -18,15 +18,16 @@
     <button data-action="copy-stack" role="menuitem">Copy stack</button>
     <button data-action="unstack-all" role="menuitem">Unstack all</button>
   </div>
-  <div id="sticky-menu" class="menu floating" role="menu" aria-label="Note color" hidden>
+  <div id="sticky-menu" class="menu floating" role="menu" aria-label="Sticky note actions" hidden>
     <div class="swatches" role="radiogroup" aria-label="Note color"></div>
+    <div class="menu-sep"></div>
+    <button id="copy-sticky" role="menuitem"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><svg class="ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span>Copy note</span></button>
   </div>
   <div id="note-handle" hidden title="Drag to move note">
     <button id="new-sticky" class="icon" aria-label="New sticky note" title="New note"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button>
     <span id="handle-title"></span>
     <div class="handle-tools">
-      <button id="sticky-color" class="icon" aria-label="Note color" title="Color" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
-      <button id="copy-sticky" class="icon" aria-label="Copy note" title="Copy note for OneNote, Word or email"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><svg class="ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
+      <button id="sticky-color" class="icon" aria-label="Sticky note actions" title="More" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
       <button id="close-note" class="icon" aria-label="Close sticky note" title="Close note"><svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
     </div>
   </div>

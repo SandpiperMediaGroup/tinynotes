@@ -347,7 +347,8 @@ body.sticky-note { background: var(--note-surface); }
 #note-handle .handle-tools svg { width: 14px; height: 14px; }
 .sticky-note:hover #note-handle .handle-tools .icon { opacity: 1; }
 #copy-sticky .ok, #copy-sticky.done svg:not(.ok) { display: none; }
-#copy-sticky.done .ok { display: block; }
+#copy-sticky.done .ok { display: block; color: var(--accent); }
+#sticky-menu #copy-sticky { margin-top: 0; }
 #handle-title { display: none; }
 /* Stacks: the notes behind the front one, as title strips above it. */
 #stack-tabs:not([hidden]) { flex: none; display: flex; flex-direction: column; }
@@ -384,7 +385,7 @@ body.stack-target::after { content: ""; position: fixed; inset: 0; border: 3px s
 .sticky-note.collapsed #note-handle { height: 28px; display: flex; align-items: center; }
 /* In a stack, the front note's strip shows its title too, like the strips behind it. */
 body.stacked #note-handle { display: flex; align-items: center; }
-.sticky-note.collapsed #handle-title, body.stacked #handle-title { display: block; padding: 0 76px 0 30px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); pointer-events: none; }
+.sticky-note.collapsed #handle-title, body.stacked #handle-title { display: block; padding: 0 54px 0 30px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); pointer-events: none; }
 .sticky-note.collapsed #note-handle .handle-tools { top: 4px; }
 .sticky-note.collapsed #note-handle ~ :not(#note-handle) { display: none !important; }
 .sticky-note #note { padding: 10px 16px 16px; }

@@ -102,8 +102,11 @@ const url = q => pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).h
     await sticky.waitForFunction(() => document.querySelector('#title').textContent === 'Launch day notes');
     await sticky.hover('#note-handle');
     await sticky.screenshot({ path: path.join(out, '02-sticky.png') });
+    assert.equal(await sticky.locator('#note-handle #copy-sticky').count(), 0, 'copy is in the ⋯, not on the strip');
+    await sticky.locator('#sticky-color').click();
     await sticky.locator('#copy-sticky').click();
     await sticky.waitForFunction(() => window.testState.rich && document.querySelector('#copy-sticky').classList.contains('done'));
+    await sticky.waitForFunction(() => document.querySelector('#sticky-menu').hidden);
     assert.match(await sticky.evaluate(() => testState.rich.html), /^<h1>Launch day notes<\/h1>/);
     await sticky.locator('#note-handle').dblclick({ position: { x: 60, y: 10 } });
     assert.ok(await sticky.evaluate(() => document.body.classList.contains('collapsed')));
