@@ -389,7 +389,7 @@ function renderListNow() {
       if (g.label) {
         const icon = g.topic ? topicIcon(g.topic)
           : state.layout.group === 'agent' && g.key ? agentBadge(g.rows[0].agent) : '';
-        html += `<button class="group-head" data-fold="${esc(fold)}" aria-expanded="${!shut}" aria-label="${esc(g.label)}, ${g.rows.length} notes">${icon}<span class="group-label">${esc(g.label)}</span><span class="group-chevron" aria-hidden="true">${ICON.chevron}</span></button>`;
+        html += `<button class="group-head" data-fold="${esc(fold)}" aria-expanded="${!shut}" aria-label="${esc(g.label)}, ${g.rows.length} notes">${icon}<span class="group-label">${esc(g.label)}</span><span class="group-count" aria-hidden="true">${g.rows.length.toLocaleString()}</span><span class="group-chevron" aria-hidden="true">${ICON.chevron}</span></button>`;
       }
       if (!shut) html += g.rows.map(n => rowHtml(n, null, g.label ? g : null)).join('');
     }

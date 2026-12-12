@@ -39,6 +39,14 @@ const ui = name => pathToFileURL(path.join(__dirname, '..', 'ui', name)).href;
     seen = await anims();
     assert.ok(seen.some(a => a.path?.startsWith('Untitled') && a.frames.includes('opacity')), `a new note fades in: ${JSON.stringify(seen)}`);
 
+    // A closed group shows how many notes it holds; an open one doesn't.
+    {
+      const head = page.locator('#list .group-head').first(), count = head.locator('.group-count');
+      assert.equal(await count.isVisible(), false, 'an open group hides its count');
+      await head.click(); await settle();
+      assert.equal(await page.locator('#list .group-head').first().locator('.group-count').isVisible(), true, 'a closed group shows its count');
+      await page.locator('#list .group-head').first().click(); await settle(); await anims();
+    }
     // Another view fades in as a whole.
     await page.locator('#primary-nav .nav-row[data-view="starred"]').click(); await settle();
     seen = await anims();
