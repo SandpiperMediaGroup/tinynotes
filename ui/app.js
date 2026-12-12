@@ -834,7 +834,7 @@ function closeMenus(except) {
   for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'stickies-menu', 'topic-icon-menu', 'row-menu', 'stack-menu', 'sticky-menu', 'layout-options', 'picker']) {
     if (id !== except && !$(id).hidden) $(id).hidden = true;
   }
-  for (const [button, menu] of [['group', 'group-menu'], ['display', 'display-menu'], ['note-actions', 'note-menu'], ['sticky-more', 'sticky-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
+  for (const [button, menu] of [['group', 'group-menu'], ['display', 'display-menu'], ['note-actions', 'note-menu'], ['sticky-color', 'sticky-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
   if ($('row-menu').hidden) for (const b of $('list').querySelectorAll('.row-more[aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false');
 }
 function toggleMenu(button, menu) {
@@ -1284,16 +1284,16 @@ if (stickyPath) {
   $('close-note').onclick = () => closeSticky();
   $('new-sticky').onclick = newSticky;
   $('copy-sticky').onclick = () => copyNote();
-  $('sticky-more').onclick = e => {
+  $('sticky-color').onclick = e => {
     e.stopPropagation();
     const menu = $('sticky-menu');
     if (!menu.hidden) { closeMenus(); return; }
     closeMenus();
     markSwatches(menu, colorOf(state.note?.path));
-    const r = $('sticky-more').getBoundingClientRect();
+    const r = $('sticky-color').getBoundingClientRect();
     menu.hidden = false;
     placeFloating(menu, r.right - menu.offsetWidth, r.bottom + 2);
-    $('sticky-more').setAttribute('aria-expanded', 'true');
+    $('sticky-color').setAttribute('aria-expanded', 'true');
     menu.querySelector('[aria-checked="true"]')?.focus();
   };
   // Double-click the bottom-right corner: back to the default sticky note size.

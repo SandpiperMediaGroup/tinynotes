@@ -27,7 +27,7 @@ const raw = (page, p) => page.evaluate(p => testState.files[p].raw, p);
     await page.goto(url('?note=' + encodeURIComponent(NOTE)));
     await page.waitForFunction(() => document.querySelector('#title').textContent === 'Launch day notes');
     const themeBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    await page.locator('#sticky-more').click();
+    await page.locator('#sticky-color').click();
     const swatches = page.locator('#sticky-menu .swatch');
     assert.equal(await swatches.count(), 7);
     assert.equal(await page.locator('#sticky-menu .swatch[aria-checked="true"]').getAttribute('title'), 'Theme color');
@@ -52,7 +52,7 @@ const raw = (page, p) => page.evaluate(p => testState.files[p].raw, p);
     await page.evaluate(p => { testState.files[p].raw = testState.files[p].raw.replace('color: purple', 'color: blue'); testState.files[p].m = Date.now(); onLibraryChanged().then(applyStickyColor); }, NOTE); // what the notes-changed event runs
     await page.waitForFunction(() => document.body.dataset.color === 'blue');
     // Theme color takes the property off again.
-    await page.locator('#sticky-more').click();
+    await page.locator('#sticky-color').click();
     assert.equal(await page.locator('#sticky-menu .swatch[aria-checked="true"]').getAttribute('data-color'), 'blue');
     await page.locator('#sticky-menu .swatch[data-color=""]').click();
     await page.waitForFunction(() => !document.body.dataset.color);
