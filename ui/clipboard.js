@@ -40,8 +40,11 @@
     return [...box.querySelectorAll('img')].some(img => !/^https?:\/\//i.test(img.dataset.ref || ''));
   }
 
+  // Built in a document of its own that loads nothing, so copying a note with a web image
+  // doesn't fetch it (the app that gets the paste decides that).
+  const inert = document.implementation.createHTMLDocument('');
   function build(md) {
-    const box = document.createElement('div');
+    const box = inert.createElement('div');
     box.innerHTML = M.split(md).blocks.map(b => M.render(b)).join('');
     return clean(box);
   }

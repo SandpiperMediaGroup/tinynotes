@@ -172,11 +172,10 @@ pub fn run(background: bool) {
             if let Some(w) = app.get_webview_window("main") { let _ = w.set_decorations(false); }
             if let Some(r) = library::root() { crate::menu::set_folder(app.handle(), &r.to_string_lossy()); }
             if !background { show(app.handle()); }
-            // Bring back the sticky notes that were open when TinyNotes last quit.
-            let handle = app.handle().clone();
-            let titles = app.state::<Shared>().with(|l| Ok(l.notes.iter().map(|n| (n.path.clone(), n.title.clone())).collect::<std::collections::HashMap<_, _>>())).unwrap_or_default();
-            stickies::restore(&handle, |p| titles.get(p).cloned());
-            watch(app.handle().clone(), identity_just_registered);
+            // Bring back the sticky notes that were open when TinyNotes last quit. If the notes
+            // folder isn't there yet (a cloud drive still mounting), the watcher does it later.
+            let restored = restore_stickies(app.handle());
+            watch(app.handle().clone(), identity_just_registered, restored);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -247,14 +246,25 @@ pub fn show(app: &AppHandle) {
     }
 }
 
+/// Reopens the sticky notes saved for the current library. False when the library can't be
+/// read yet, so nothing was restored or forgotten and it's worth trying again.
+fn restore_stickies(app: &AppHandle) -> bool {
+    let Ok(titles) = app.state::<Shared>().with(|l| Ok(l.notes.iter().map(|n| (n.path.clone(), n.title.clone())).collect::<std::collections::HashMap<_, _>>())) else { return false };
+    stickies::restore(app, |p| titles.get(p).cloned())
+}
+
 /// Background thread: re-scans the folder's file times and sizes (works on synced and network
-/// drives where change notifications don't) and tells the windows when anything moved.
-fn watch(app: AppHandle, identity_just_registered: bool) {
+/// drives where change notifications don't) and tells the windows what moved. The walk and the
+/// reading of changed files happen without holding the library, so opening, searching and saving
+/// notes never wait on a slow drive; only taking in the result does.
+fn watch(app: AppHandle, identity_just_registered: bool, mut restored: bool) {
     std::thread::spawn(move || {
         if identity_just_registered {
             std::thread::sleep(Duration::from_secs(4)); // let Windows index the new shortcut
         }
         let mut ticks = 0u32;
+        // The first look also announces agents' notes that arrived while TinyNotes was closed.
+        let mut announced = false;
         loop {
             ticks += 1;
             if ticks % 3 == 0 {
@@ -262,22 +272,34 @@ fn watch(app: AppHandle, identity_just_registered: bool) {
             }
             let state = app.state::<Shared>();
             let mut fresh = Vec::new();
-            let changed = match library::root() {
-                Some(root) => {
-                    let Ok(mut guard) = state.0.lock() else { continue };
-                    let changed = match guard.as_mut() {
-                        Some(l) if l.root == root => l.refresh(),
-                        _ => { *guard = Some(Library::load(&root)); true }
-                    };
-                    if changed {
-                        if let Some(l) = guard.as_ref() { fresh = unseen(l); }
+            let mut changes = library::Changes::default();
+            if let Some(root) = library::root().filter(|r| r.is_dir()) {
+                let stamps = state.0.lock().ok().and_then(|g| g.as_ref().filter(|l| l.root == root).map(|l| l.stamps()));
+                match stamps {
+                    Some(stamps) => {
+                        let scanned = library::scan_changes(&root, &stamps);
+                        if let Ok(mut guard) = state.0.lock() {
+                            if let Some(l) = guard.as_mut().filter(|l| l.root == root) { changes = l.apply(scanned); }
+                        }
                     }
-                    changed
+                    None => {
+                        let lib = Library::load(&root);
+                        if let Ok(mut guard) = state.0.lock() {
+                            if guard.as_ref().is_none_or(|l| l.root != root) {
+                                changes = library::Changes { paths: lib.notes.iter().map(|n| n.path.clone()).collect(), settings: true };
+                                *guard = Some(lib);
+                            }
+                        }
+                    }
                 }
-                None => false,
-            };
+                if changes.any() || !announced {
+                    announced = true;
+                    if let Ok(guard) = state.0.lock() { if let Some(l) = guard.as_ref() { fresh = unseen(l); } }
+                }
+                if !restored { restored = restore_stickies(&app); }
+            }
             if !fresh.is_empty() { notify::new_notes(&app, &fresh); }
-            if changed { let _ = app.emit("notes-changed", ()); }
+            if changes.any() { changed_notes(&app, &changes.paths, changes.settings); }
             std::thread::sleep(Duration::from_millis(1500));
         }
     });
@@ -307,8 +329,16 @@ fn unseen(lib: &Library) -> Vec<library::Note> {
     new
 }
 
+/// Tells every window that something in the library changed (topics, the folder, settings).
 fn changed(app: &AppHandle) {
-    let _ = app.emit("notes-changed", ());
+    let _ = app.emit("notes-changed", json!({ "paths": null }));
+}
+
+/// Tells every window which notes changed, so a sticky note showing another note can skip it,
+/// and the main window can update without re-reading everything. `all` means more than these
+/// notes changed (topic colors, the organize mode), so everything is read again.
+fn changed_notes(app: &AppHandle, paths: &[String], all: bool) {
+    let _ = app.emit("notes-changed", json!({ "paths": if all { Value::Null } else { json!(paths) } }));
 }
 
 // ---- library ----
@@ -406,9 +436,14 @@ fn read_note(state: State<Shared>, path: String) -> Res<Value> {
     })
 }
 
+/// The note a link in `from` points to: a `[[wikilink]]`, or with `markdown` a Markdown link's
+/// destination, relative to `from`'s folder.
 #[tauri::command]
-fn resolve_link(state: State<Shared>, target: String, from: String) -> Res<String> {
-    state.with(|l| links::resolve(l, &target, &from).ok_or_else(|| format!("There's no note called {target} yet.")))
+fn resolve_link(state: State<Shared>, target: String, from: String, markdown: Option<bool>) -> Res<String> {
+    state.with(|l| {
+        let found = if markdown == Some(true) { links::resolve_md(l, &target, &from) } else { links::resolve(l, &target, &from) };
+        found.ok_or_else(|| format!("There's no note called {target} yet."))
+    })
 }
 
 // ---- writing ----
@@ -416,7 +451,7 @@ fn resolve_link(state: State<Shared>, target: String, from: String) -> Res<Strin
 #[tauri::command]
 fn create_note(app: AppHandle, state: State<Shared>, title: String, topics: Vec<String>, body: Option<String>) -> Res<Value> {
     let path = state.with(|l| l.create(&title, body.as_deref().unwrap_or(""), &topics, None))?;
-    changed(&app);
+    changed_notes(&app, std::slice::from_ref(&path), false);
     read_note(state, path)
 }
 
@@ -425,7 +460,7 @@ fn create_note(app: AppHandle, state: State<Shared>, title: String, topics: Vec<
 #[tauri::command]
 fn save_note(app: AppHandle, state: State<Shared>, path: String, raw: String, expected_revision: Option<String>, library: Option<String>) -> Res<Value> {
     let saved = state.with_in(library.as_deref(), |l| l.save(&path, &raw, expected_revision.as_deref(), None))?;
-    changed(&app);
+    changed_notes(&app, std::slice::from_ref(&path), false);
     Ok(json!({"path": path, "modified": saved.modified, "revision": saved.revision, "notice": saved.notice}))
 }
 
@@ -434,21 +469,21 @@ fn set_title(app: AppHandle, state: State<Shared>, path: String, title: String, 
     let old = path.clone();
     let (path, modified) = state.with_in(library.as_deref(), |l| { let p = l.set_title(&path, &title)?; let m = l.modified_of(&p); Ok((p, m)) })?;
     stickies::renamed(&old, &path);
-    changed(&app);
+    changed_notes(&app, &[old, path.clone()], false);
     Ok(json!({"path": path, "modified": modified}))
 }
 
 #[tauri::command]
 fn set_note_topics(app: AppHandle, state: State<Shared>, path: String, topics: Vec<String>, library: Option<String>) -> Res<Value> {
     let modified = state.with_in(library.as_deref(), |l| { l.set_topics(&path, &topics, None)?; Ok(l.modified_of(&path)) })?;
-    changed(&app);
+    changed_notes(&app, std::slice::from_ref(&path), false);
     Ok(json!({"path": path, "modified": modified}))
 }
 
 #[tauri::command]
 fn set_starred(app: AppHandle, state: State<Shared>, path: String, starred: bool, library: Option<String>) -> Res<Value> {
-    let modified = state.with_in(library.as_deref(), |l| { l.set_starred(&path, starred)?; Ok(l.modified_of(&path)) })?;
-    changed(&app);
+    let modified = state.with_in(library.as_deref(), |l| { l.set_starred(&path, starred, None)?; Ok(l.modified_of(&path)) })?;
+    changed_notes(&app, std::slice::from_ref(&path), false);
     Ok(json!({"path": path, "modified": modified}))
 }
 
@@ -458,7 +493,7 @@ fn trash_note(app: AppHandle, state: State<Shared>, path: String, library: Optio
     if !crate::stacks::let_go(&app, &path) {
         if let Some(w) = stickies::window_for(&app, &path) { let _ = w.close(); }
     }
-    changed(&app);
+    changed_notes(&app, std::slice::from_ref(&path), false);
     Ok(())
 }
 
@@ -503,7 +538,7 @@ async fn open_sticky(app: AppHandle, state: State<'_, Shared>, path: String) -> 
 async fn new_sticky(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, Shared>, topics: Vec<String>) -> Res<()> {
     if !stickies::is_sticky(window.label()) { return Err("Only sticky notes can do this.".into()); }
     let (path, title) = state.with(|l| { let p = l.create("Untitled", "", &topics, None)?; let t = l.get(&p).map(|n| n.title.clone()).unwrap_or_default(); Ok((p, t)) })?;
-    changed(&app);
+    changed_notes(&app, std::slice::from_ref(&path), false);
     stickies::open(&app, &path, &title, stickies::Place::Beside(window))
 }
 

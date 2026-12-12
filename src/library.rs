@@ -69,7 +69,7 @@ pub fn lock() -> Res<fs::File> {
 /// library, not in a hidden folder.
 pub fn check_rel(rel: &str) -> Res<()> {
     let p = Path::new(rel);
-    let ok = rel.ends_with(".md")
+    let ok = is_md(rel)
         && !rel.contains('\\')
         && p.components().all(|c| matches!(c, Component::Normal(_)))
         && !p.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'));
@@ -115,6 +115,16 @@ fn rel_of(root: &Path, p: &Path) -> Option<String> {
     Some(r.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/"))
 }
 
+/// Whether a file name or path ends in `.md`, in any letter case (`Journal.MD` is a note too).
+pub fn is_md(name: &str) -> bool {
+    name.len() > 3 && name.get(name.len() - 3..).is_some_and(|e| e.eq_ignore_ascii_case(".md"))
+}
+
+/// A name or path without its `.md` extension, whatever its letter case.
+pub fn strip_md(name: &str) -> &str {
+    if is_md(name) { &name[..name.len() - 3] } else { name }
+}
+
 pub(crate) fn skip_dir(name: &str) -> bool {
     name.starts_with('.') || name == "node_modules"
 }
@@ -130,10 +140,12 @@ pub fn scan(root: &Path) -> Vec<(String, i64, u64)> {
             let Ok(ft) = e.file_type() else { continue };
             if ft.is_dir() {
                 if !skip_dir(&name) { stack.push(e.path()); }
-            } else if ft.is_file() && name.to_ascii_lowercase().ends_with(".md") && !name.starts_with('.') {
+            } else if ft.is_file() && is_md(&name) && !name.starts_with('.') {
                 let Ok(meta) = e.metadata() else { continue };
                 if let Some(rel) = rel_of(root, &e.path()) {
-                    out.push((rel.replace(".MD", ".md"), mtime(&meta), meta.len()));
+                    // The path exactly as it is on disk: on a case-sensitive drive `Journal.MD` and
+                    // `Journal.md` are different files.
+                    out.push((rel, mtime(&meta), meta.len()));
                 }
             }
         }
@@ -163,8 +175,12 @@ pub struct Note {
     pub starred: bool,
     pub agent: String,
     pub modified: i64,
+    /// `[[wikilink]]` targets.
     #[serde(skip)]
     pub links: Vec<String>,
+    /// Markdown link destinations to `.md` files, as written (relative to this note's folder).
+    #[serde(skip)]
+    pub md_links: Vec<String>,
     #[serde(skip)]
     pub body: String,
     /// Title, aliases, tags and body, lowercased, for search.
@@ -174,7 +190,7 @@ pub struct Note {
 
 pub fn stem(rel: &str) -> &str {
     let name = rel.rsplit('/').next().unwrap_or(rel);
-    name.strip_suffix(".md").or_else(|| name.strip_suffix(".MD")).unwrap_or(name)
+    strip_md(name)
 }
 
 fn folder(rel: &str) -> &str {
@@ -264,6 +280,7 @@ pub fn parse(rel: &str, text: &str, modified: i64) -> Note {
         agent,
         modified,
         links: crate::links::extract(sp.body),
+        md_links: crate::links::extract_md(sp.body),
         body: sp.body.to_string(),
         haystack,
     }
@@ -350,23 +367,38 @@ struct LibraryFile {
     organize: Option<Organize>,
 }
 
-fn read_json<T: for<'de> Deserialize<'de> + Default>(p: &Path) -> T {
-    fs::read_to_string(p).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+/// Reads one of the library's own settings files. A file that isn't there yet reads as the
+/// defaults; one that can't be read or parsed (half synced, damaged, locked) is an error, so
+/// nothing replaces it with defaults and loses what it held.
+fn read_json<T: for<'de> Deserialize<'de> + Default>(p: &Path) -> Res<T> {
+    match fs::read_to_string(p) {
+        Ok(s) => serde_json::from_str(&s).map_err(|e| format!(
+            "{} can't be read ({e}), so TinyNotes won't change it. Fix or remove that file, then try again.", p.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
+        Err(e) => Err(format!("Couldn't read {}: {e}", p.display())),
+    }
 }
 
+/// Replaces a settings file, keeping the version it replaces as `<name>.bak` beside it.
 fn write_json<T: Serialize>(p: &Path, v: &T) -> Res<()> {
     if let Some(d) = p.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
     let text = serde_json::to_string_pretty(v).map_err(|e| e.to_string())?;
+    if let Ok(old) = fs::read(p) {
+        let mut bak = p.as_os_str().to_owned();
+        bak.push(".bak");
+        let _ = atomic_write_with(Path::new(&bak), &old, 0o666);
+    }
     atomic_write(p, &text)
 }
 
-pub fn organize(root: &Path) -> Option<Organize> {
-    read_json::<LibraryFile>(&app_dir(root).join("library.json")).organize
+pub fn organize(root: &Path) -> Res<Option<Organize>> {
+    Ok(read_json::<LibraryFile>(&app_dir(root).join("library.json"))?.organize)
 }
 
 pub fn set_organize(root: &Path, mode: Organize) -> Res<()> {
     let p = app_dir(root).join("library.json");
-    let mut f: LibraryFile = read_json(&p);
+    let _l = lock()?;
+    let mut f: LibraryFile = read_json(&p)?;
     f.organize = Some(mode);
     write_json(&p, &f)
 }
@@ -388,6 +420,48 @@ pub struct Library {
     stamps: HashMap<String, (i64, u64)>,
 }
 
+/// What a refresh found: the notes whose files changed or went away, and whether the library's
+/// own settings (organize mode, saved topics) changed.
+#[derive(Debug, Default, Clone)]
+pub struct Changes {
+    pub paths: Vec<String>,
+    pub settings: bool,
+}
+
+impl Changes {
+    pub fn any(&self) -> bool { self.settings || !self.paths.is_empty() }
+}
+
+/// The slow half of a refresh, done without holding the shared library: walks the folder and
+/// reads the files whose time or size differ from `stamps`. `Library::apply` then takes it in.
+pub struct Scanned {
+    root: PathBuf,
+    found: Vec<(String, i64, u64)>,
+    parsed: HashMap<String, Note>,
+    organize: Res<Option<Organize>>,
+    topics: Res<Vec<SavedTopic>>,
+}
+
+pub fn scan_changes(root: &Path, stamps: &HashMap<String, (i64, u64)>) -> Scanned {
+    let found = scan(root);
+    let parsed = found.iter()
+        .filter(|(rel, m, len)| stamps.get(rel) != Some(&(*m, *len)))
+        .map(|(rel, m, _)| (rel.clone(), read_note_file(root, rel, *m)))
+        .collect();
+    Scanned {
+        root: root.to_path_buf(),
+        found,
+        parsed,
+        organize: organize(root),
+        topics: read_json::<TopicsFile>(&app_dir(root).join("topics.json")).map(|f| f.topics),
+    }
+}
+
+fn read_note_file(root: &Path, rel: &str, modified: i64) -> Note {
+    let text = fs::read(root.join(rel)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    parse(rel, &text, modified)
+}
+
 impl Library {
     pub fn load(root: &Path) -> Library {
         let mut lib = Library { root: root.to_path_buf(), notes: Vec::new(), organize: None, saved_topics: Vec::new(), stamps: HashMap::new() };
@@ -395,10 +469,27 @@ impl Library {
         lib
     }
 
+    /// Each note file's modified time and size as last read, for `scan_changes`.
+    pub fn stamps(&self) -> HashMap<String, (i64, u64)> {
+        self.stamps.clone()
+    }
+
     /// Re-reads only files whose time or size moved. Returns whether anything changed.
     pub fn refresh(&mut self) -> bool {
-        let found = scan(&self.root);
-        let mut changed = false;
+        self.refresh_changes().any()
+    }
+
+    pub fn refresh_changes(&mut self) -> Changes {
+        let scanned = scan_changes(&self.root, &self.stamps);
+        self.apply(scanned)
+    }
+
+    /// Takes in a scan made with `scan_changes`. A file that changed again after that scan read
+    /// it is picked up by the next one.
+    pub fn apply(&mut self, scanned: Scanned) -> Changes {
+        let mut changes = Changes::default();
+        if scanned.root != self.root { return changes; }
+        let Scanned { found, mut parsed, organize, topics, .. } = scanned;
         let mut by_path: HashMap<String, Note> = self.notes.drain(..).map(|n| (n.path.clone(), n)).collect();
         let mut stamps = HashMap::with_capacity(found.len());
         let mut notes = Vec::with_capacity(found.len());
@@ -407,26 +498,26 @@ impl Library {
             let note = match (keep, by_path.remove(&rel)) {
                 (true, Some(n)) => n,
                 _ => {
-                    changed = true;
-                    let text = fs::read(self.root.join(&rel)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-                    parse(&rel, &text, m)
+                    changes.paths.push(rel.clone());
+                    parsed.remove(&rel).unwrap_or_else(|| read_note_file(&self.root, &rel, m))
                 }
             };
             stamps.insert(rel, (m, len));
             notes.push(note);
         }
-        if !by_path.is_empty() { changed = true; }
+        changes.paths.extend(by_path.into_keys());
         notes.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.path.cmp(&b.path)));
         self.notes = notes;
         self.stamps = stamps;
-        let organize = organize(&self.root);
-        let saved = read_json::<TopicsFile>(&app_dir(&self.root).join("topics.json")).topics;
+        // A settings file that can't be read right now keeps what was last read from it.
+        let organize = organize.unwrap_or(self.organize);
+        let saved = topics.unwrap_or_else(|_| self.saved_topics.clone());
         if organize != self.organize || saved.len() != self.saved_topics.len() || saved.iter().zip(&self.saved_topics).any(|(a, b)| a.name != b.name || a.color != b.color || a.icon != b.icon) {
-            changed = true;
+            changes.settings = true;
         }
         self.organize = organize;
         self.saved_topics = saved;
-        changed
+        changes
     }
 
     pub fn get(&self, rel: &str) -> Option<&Note> {
@@ -648,8 +739,16 @@ impl Library {
         self.edit_props(rel, &edits)
     }
 
-    pub fn set_starred(&mut self, rel: &str, starred: bool) -> Res<()> {
-        self.edit_props(rel, &[("starred", starred.then(|| "true".to_string()))])
+    /// Stars or unstars a note. An agent that does it is recorded, as for any other change it makes.
+    pub fn set_starred(&mut self, rel: &str, starred: bool, agent: Option<&str>) -> Res<()> {
+        let mut edits = vec![("starred", starred.then(|| "true".to_string()))];
+        if let Some(a) = agent.filter(|a| !a.is_empty()) { edits.push(("agent", Some(fm::scalar(a)))); }
+        self.transact(rel, |text| {
+            let mut new = text.to_string();
+            for (k, v) in &edits { new = fm::set(&new, k, v.as_deref()); }
+            // Starring something already starred changes nothing, so it isn't the agent's change.
+            Ok(if fm::set(text, "starred", edits[0].1.as_deref()) == text { text.to_string() } else { new })
+        })
     }
 
     /// Moves a note to `<library>/.trash/`, the way Obsidian does.
@@ -660,13 +759,18 @@ impl Library {
         let mut to = self.root.join(".trash").join(rel);
         let mut i = 2;
         while to.exists() {
-            to = self.root.join(".trash").join(format!("{} {i}.md", rel.trim_end_matches(".md")));
+            to = self.root.join(".trash").join(format!("{} {i}.md", strip_md(rel)));
             i += 1;
         }
         if let Some(d) = to.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
         fs::rename(&from, &to).map_err(|e| e.to_string())?;
         self.refresh();
         Ok(())
+    }
+
+    /// `topics.json` as it is now. Call with the write lock held, then change and save it.
+    fn read_topics(&self) -> Res<Vec<SavedTopic>> {
+        Ok(read_json::<TopicsFile>(&app_dir(&self.root).join("topics.json"))?.topics)
     }
 
     fn save_topics(&mut self, topics: Vec<SavedTopic>) -> Res<()> {
@@ -678,7 +782,7 @@ impl Library {
     pub fn create_topic(&mut self, name: &str) -> Res<String> {
         let name = valid_topic(name)?;
         let _l = lock()?;
-        let mut saved = self.saved_topics.clone();
+        let mut saved = self.read_topics()?;
         if !saved.iter().any(|s| s.name.eq_ignore_ascii_case(&name)) {
             saved.push(SavedTopic { name: name.clone(), ..Default::default() });
         }
@@ -694,7 +798,7 @@ impl Library {
             if i.len() > 40 || !i.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') { return Err("That isn't an icon.".into()); }
         }
         let _l = lock()?;
-        let mut saved = self.saved_topics.clone();
+        let mut saved = self.read_topics()?;
         match saved.iter_mut().find(|s| s.name.eq_ignore_ascii_case(&name)) {
             Some(s) => s.icon = icon.map(String::from),
             None => saved.push(SavedTopic { name, icon: icon.map(String::from), ..Default::default() }),
@@ -712,30 +816,49 @@ impl Library {
             if !under(t, &name) { return t.to_string(); }
             std::iter::once(new_name.as_str()).chain(t.split('/').skip(depth)).collect::<Vec<_>>().join("/")
         };
-        self.rewrite_topics(&name, |ts| ts.iter().map(|t| map(t)).collect())?;
         let _l = lock()?;
-        let saved = self.saved_topics.iter().map(|s| SavedTopic { name: map(&s.name), ..s.clone() }).collect();
+        let saved = self.read_topics()?;
+        self.rewrite_topics(&name, |ts| ts.iter().map(|t| map(t)).collect())?;
+        let saved = saved.iter().map(|s| SavedTopic { name: map(&s.name), ..s.clone() }).collect();
         self.save_topics(saved)
     }
 
     /// Removes a topic and its subtopics from every note and from `topics.json`. Notes stay.
     pub fn remove_topic(&mut self, name: &str) -> Res<()> {
         let name = clean_topic(name).ok_or("Which topic?")?;
-        self.rewrite_topics(&name, |ts| ts.iter().filter(|t| !under(t, &name)).cloned().collect())?;
         let _l = lock()?;
-        let saved = self.saved_topics.iter().filter(|s| !under(&s.name, &name)).cloned().collect();
+        let saved = self.read_topics()?;
+        self.rewrite_topics(&name, |ts| ts.iter().filter(|t| !under(t, &name)).cloned().collect())?;
+        let saved = saved.into_iter().filter(|s| !under(&s.name, &name)).collect();
         self.save_topics(saved)
     }
 
+    /// Rewrites the `topics` property of every note with a topic under `name`, as one batch:
+    /// the caller holds the write lock, each note is read and written once, and the library is
+    /// refreshed once at the end. A note that can't be changed doesn't stop the others; the error
+    /// names every one that failed, and running the same change again finishes them.
     fn rewrite_topics(&mut self, name: &str, f: impl Fn(&[String]) -> Vec<String>) -> Res<()> {
-        let affected: Vec<(String, Vec<String>)> = self.notes.iter()
+        let candidates: Vec<String> = self.notes.iter()
             .filter(|n| n.topics.iter().any(|t| under(t, name)))
-            .map(|n| (n.path.clone(), clean_topics(&f(&n.topics))))
+            .map(|n| n.path.clone())
             .collect();
-        for (rel, ts) in affected {
-            self.edit_props(&rel, &[("topics", (!ts.is_empty()).then(|| fm::list_value(&ts)))])?;
+        let mut failed = Vec::new();
+        for rel in &candidates {
+            let done = (|| -> Res<()> {
+                let text = self.read_file(rel)?;
+                let props = fm::split(&text).block.map(fm::props).unwrap_or_default();
+                let topics = clean_topics(&fm::list(&props, "topics"));
+                if !topics.iter().any(|t| under(t, name)) { return Ok(()); }
+                let ts = clean_topics(&f(&topics));
+                let new = fm::set(&text, "topics", (!ts.is_empty()).then(|| fm::list_value(&ts)).as_deref());
+                if new != text { atomic_write(&abs(&self.root, rel)?, &new)?; }
+                Ok(())
+            })();
+            if let Err(e) = done { failed.push(format!("{rel} ({e})")); }
         }
-        Ok(())
+        self.refresh();
+        if failed.is_empty() { return Ok(()); }
+        Err(format!("Couldn't change the topic in {} of {} notes: {}. Try again to finish.", failed.len(), candidates.len(), failed.join("; ")))
     }
 
     pub fn props(&self, rel: &str) -> Res<Vec<Prop>> {
@@ -929,13 +1052,91 @@ pub mod tests {
         let rm = "Projects/Website refresh/Redirect map.md";
         lib.set_title(rm, "Redirects").unwrap();
         assert!(fs::read_to_string(root.join(lib.notes.iter().find(|n| n.title == "Redirects").unwrap().path.clone())).unwrap().ends_with("---\n# Redirects\n\nOld paths move. #launch\n"));
-        lib.set_starred(&rel3, true).unwrap();
+        lib.set_starred(&rel3, true, None).unwrap();
         assert!(lib.get(&rel3).unwrap().starred);
-        lib.set_starred(&rel3, false).unwrap();
+        lib.set_starred(&rel3, false, None).unwrap();
         assert_eq!(fs::read_to_string(root.join(&rel3)).unwrap(), "");
         lib.trash(&rel3).unwrap();
         assert!(root.join(".trash/Groceries.md").exists());
         assert!(lib.get(&rel3).is_none());
+    }
+
+    #[test]
+    fn upper_case_extensions_keep_their_paths() {
+        let root = temp_library(&[("Journal.MD", "# Journal\n"), ("Archive.MD/Old.Md", "old\n")]);
+        let mut lib = Library::load(&root);
+        let mut paths: Vec<&str> = lib.notes.iter().map(|n| n.path.as_str()).collect();
+        paths.sort();
+        assert_eq!(paths, vec!["Archive.MD/Old.Md", "Journal.MD"]);
+        assert_eq!(lib.get("Journal.MD").unwrap().title, "Journal");
+        assert_eq!(lib.get("Archive.MD/Old.Md").unwrap().title, "Old");
+        lib.set_starred("Archive.MD/Old.Md", true, None).unwrap();
+        assert!(fs::read_to_string(root.join("Archive.MD/Old.Md")).unwrap().contains("starred: true"));
+        assert!(check_rel("a.txt").is_err());
+    }
+
+    #[test]
+    fn a_damaged_topics_file_is_kept() {
+        let root = vault();
+        let mut lib = Library::load(&root);
+        lib.create_topic("Saved").unwrap();
+        lib.set_topic_icon("Saved", Some("rocket")).unwrap();
+        let p = root.join(".tinynotes/topics.json");
+        let good = fs::read_to_string(&p).unwrap();
+        // Half synced: the app keeps what it read last and won't overwrite the file.
+        fs::write(&p, "{\"topics\": [").unwrap();
+        lib.refresh();
+        assert!(lib.topics().iter().any(|t| t.name == "Saved" && t.icon.as_deref() == Some("rocket")));
+        assert!(lib.create_topic("Other").is_err());
+        assert!(lib.rename_topic("Launches", "Releases").is_err());
+        assert_eq!(fs::read_to_string(&p).unwrap(), "{\"topics\": [");
+        assert_eq!(lib.get("Projects/Website refresh/Launch day notes.md").unwrap().topics, vec!["Launches"]);
+        fs::write(&p, &good).unwrap();
+        lib.create_topic("Other").unwrap();
+        // The version replaced is kept beside it.
+        assert_eq!(fs::read_to_string(root.join(".tinynotes/topics.json.bak")).unwrap(), good);
+    }
+
+    #[test]
+    fn topic_renames_write_each_note_once_and_report_failures() {
+        let root = temp_library(&[("a.md", "---\ntopics: [Work]\n---\nA\n"), ("b.md", "---\ntopics: [Work/Sub, Home]\n---\nB\n"), ("c.md", "C\n")]);
+        let mut lib = Library::load(&root);
+        lib.rename_topic("work", "Job").unwrap();
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), "---\ntopics: [Job]\n---\nA\n");
+        assert_eq!(fs::read_to_string(root.join("b.md")).unwrap(), "---\ntopics: [Job/Sub, Home]\n---\nB\n");
+        assert_eq!(fs::read_to_string(root.join("c.md")).unwrap(), "C\n");
+        // A note that can't be changed is named, the rest still change, and trying again finishes.
+        fs::write(root.join("a.md"), b"---\ntopics: [Job]\n---\n\xff\n").unwrap();
+        lib.refresh();
+        let err = lib.remove_topic("Job").unwrap_err();
+        assert!(err.contains("a.md") && err.contains("1 of 2"), "{err}");
+        assert_eq!(fs::read_to_string(root.join("b.md")).unwrap(), "---\ntopics: [Home]\n---\nB\n");
+    }
+
+    #[test]
+    fn a_refresh_reads_changed_files_outside_the_library() {
+        let root = vault();
+        let mut lib = Library::load(&root);
+        fs::write(root.join("New.md"), "new\n").unwrap();
+        fs::remove_file(root.join("Inbox.md")).unwrap();
+        let scanned = scan_changes(&root, &lib.stamps());
+        let mut changes = lib.apply(scanned);
+        changes.paths.sort();
+        assert_eq!(changes.paths, vec!["Inbox.md", "New.md"]);
+        assert!(lib.get("New.md").is_some() && lib.get("Inbox.md").is_none());
+        assert!(!lib.refresh_changes().any());
+    }
+
+    #[test]
+    fn starring_records_the_agent() {
+        let root = vault();
+        let mut lib = Library::load(&root);
+        lib.set_starred("Inbox.md", true, Some("bot")).unwrap();
+        assert_eq!(lib.get("Inbox.md").unwrap().agent, "bot");
+        // Starring it again changes nothing, so it isn't written.
+        let before = fs::read_to_string(root.join("Inbox.md")).unwrap();
+        lib.set_starred("Inbox.md", true, Some("other")).unwrap();
+        assert_eq!(fs::read_to_string(root.join("Inbox.md")).unwrap(), before);
     }
 
     fn rev_of(root: &Path, rel: &str) -> String {
@@ -999,7 +1200,7 @@ pub mod tests {
         let (text, rev, editable) = lib.read_for_display("Legacy.md").unwrap();
         assert!(!editable);
         assert!(text.contains('\u{fffd}'));
-        assert!(lib.set_starred("Legacy.md", true).is_err());
+        assert!(lib.set_starred("Legacy.md", true, None).is_err());
         assert!(lib.set_topics("Legacy.md", &["B".into()], None).is_err());
         assert!(lib.save("Legacy.md", &text, Some(&rev), None).is_err());
         assert!(lib.set_title("Legacy.md", "New").is_err());
@@ -1011,7 +1212,7 @@ pub mod tests {
         let root = vault();
         let mut lib = Library::load(&root);
         let before = fs::read(root.join("Inbox.md")).unwrap();
-        lib.set_starred("Inbox.md", false).unwrap();
+        lib.set_starred("Inbox.md", false, None).unwrap();
         assert_eq!(fs::read(root.join("Inbox.md")).unwrap(), before);
     }
 
