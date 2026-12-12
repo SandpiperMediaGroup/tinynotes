@@ -1587,7 +1587,7 @@ function applyPanes() {
   btn.title = `${label} (${mac ? '⌘\\' : 'Ctrl+\\'})`;
 }
 // Showing or hiding a pane: the panes beside it glide over (ui/motion.js).
-const movePanes = () => motion.sidebar($('sidebar'), [$('list-pane'), $('note-pane')], applyPanes);
+const movePanes = () => motion.sidebar($('sidebar'), [$('list-pane'), $('note-pane'), $('title-label')], applyPanes, { band: document.querySelector('header .head-side'), widths: [document.querySelector('header .head-left')] });
 function stepPanes() {
   const listShown = !document.body.classList.contains('no-list');
   if (compactMQ.matches) {

@@ -42,7 +42,7 @@ window.motion = (() => {
   }
 
   // A whole view arriving: a quick fade, so switching lists or topics doesn't flash.
-  function fadeIn(el, duration = 140) {
+  function fadeIn(el, duration = 160) {
     if (!on() || !el) return;
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration, easing: 'ease-out' });
   }
@@ -53,23 +53,99 @@ window.motion = (() => {
     el.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 160, easing: ease });
   }
 
-  // Panes showing or hiding: the panes beside them glide over instead of jumping, and a sidebar
-  // that appears slides in from the left edge.
+  // Panes showing or hiding move like one physical sheet: the sidebar slides its whole width in or
+  // out from the window's left edge, and the panes beside it travel with it on the same curve, so
+  // they look attached. The sidebar's shown or hidden state changes at once; only its picture lingers
+  // while it slides away.
+  const slideCurve = 'cubic-bezier(.32, .72, 0, 1)', SLIDE = 320;
   const shown = el => el.getClientRects().length > 0;
-  function sidebar(sidebarEl, panes, change) {
+  const leaving = new WeakMap();
+  // `band` is the strip of sidebar color in the title bar above the sidebar: it slides with it.
+  // `widths` are boxes whose width changes with the panes (a title bar section): they grow or shrink
+  // on the same curve, so their right edges keep pace with the panes under them.
+  function sidebar(sidebarEl, panes, change, { band, widths = [] } = {}) {
     panes = [panes].flat().filter(Boolean);
+    leaving.get(sidebarEl)?.();
     if (!on() || !sidebarEl || !panes.length) return change();
-    const wasHidden = !shown(sidebarEl), lefts = panes.map(el => shown(el) ? el.getBoundingClientRect().left : null);
+    const wasShown = shown(sidebarEl), from = sidebarEl.getBoundingClientRect(), display = getComputedStyle(sidebarEl).display;
+    const bandFrom = band && wasShown ? bandPicture(band) : null;
+    const lefts = panes.map(el => shown(el) ? el.getBoundingClientRect().left : null);
+    widths = widths.filter(Boolean);
+    const oldWidths = widths.map(el => shown(el) ? el.getBoundingClientRect().width : null);
     const result = change();
+    const timing = { duration: SLIDE, easing: slideCurve };
+    // Panes that were already showing travel by however far they moved; a pane that just appeared
+    // rides along with them, so everything moves as one sheet.
+    const moves = panes.map((el, i) => !shown(el) ? null : lefts[i] == null ? undefined : lefts[i] - el.getBoundingClientRect().left);
+    const sheet = moves.filter(dx => typeof dx === 'number').reduce((a, dx) => Math.abs(dx) > Math.abs(a) ? dx : a, 0);
+    const fills = new Map();
     panes.forEach((el, i) => {
-      if (lefts[i] == null || !shown(el)) return;
-      const dx = lefts[i] - el.getBoundingClientRect().left;
-      if (Math.abs(dx) >= 1) el.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 200, easing: ease });
+      const dx = moves[i] === undefined ? sheet : moves[i];
+      if (dx == null || Math.abs(dx) < 1) return;
+      el.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], timing);
+      // A pane pulled away from the window's edge would uncover what's behind it; fill that with the
+      // color of the last pane in the row while they travel.
+      if (el.parentElement) fills.set(el.parentElement, getComputedStyle(el).backgroundColor);
     });
-    if (wasHidden && shown(sidebarEl)) {
-      sidebarEl.animate([{ opacity: 0, transform: 'translateX(-10px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: ease });
+    for (const [parent, color] of fills) {
+      if (color === 'rgba(0, 0, 0, 0)' || color === getComputedStyle(parent).backgroundColor) continue;
+      const saved = parent.style.getPropertyValue('background-color'), priority = parent.style.getPropertyPriority('background-color');
+      parent.style.setProperty('background-color', color);
+      setTimeout(() => parent.style.setProperty('background-color', saved, priority), SLIDE);
+    }
+    widths.forEach((el, i) => {
+      const w = el.getBoundingClientRect().width;
+      if (oldWidths[i] == null || !shown(el) || Math.abs(w - oldWidths[i]) < 1) return;
+      el.animate([{ width: `${oldWidths[i]}px`, flexBasis: 'auto', boxSizing: 'border-box' }, { width: `${w}px`, flexBasis: 'auto', boxSizing: 'border-box' }], timing);
+    });
+    const nowShown = shown(sidebarEl);
+    if (!wasShown && nowShown) {
+      const off = -sidebarEl.getBoundingClientRect().right;
+      sidebarEl.animate([{ transform: `translateX(${off}px)` }, { transform: 'none' }], timing);
+      if (band) slideBand(band, bandPicture(band), [`translateX(${off}px)`, 'none'], timing, true);
+    } else if (wasShown && !nowShown) {
+      if (bandFrom) slideBand(band, bandFrom, ['none', `translateX(${-from.right}px)`], timing, false);
+      // Keep drawing the sidebar where it was, out of the layout, while it slides off the edge.
+      const saved = sidebarEl.getAttribute('style');
+      sidebarEl.style.cssText += `;display:${display}!important;position:fixed!important;left:${from.left}px;top:${from.top}px;width:${from.width}px;height:${from.height}px;margin:0;z-index:30;pointer-events:none`;
+      const slide = sidebarEl.animate([{ transform: 'none' }, { transform: `translateX(${-from.right}px)` }], timing);
+      const restore = () => {
+        if (leaving.get(sidebarEl) !== restore) return;
+        leaving.delete(sidebarEl); slide.cancel();
+        if (saved == null) sidebarEl.removeAttribute('style'); else sidebarEl.setAttribute('style', saved);
+      };
+      leaving.set(sidebarEl, restore);
+      slide.finished.then(restore, restore);
     }
     return result;
+  }
+
+  // The band's look and place, so a stand-in can be drawn for it while it slides.
+  function bandPicture(band) {
+    const r = band.getBoundingClientRect(), cs = getComputedStyle(band);
+    return r.width ? { r, background: cs.background } : null;
+  }
+  // A plain stand-in in the band's colors slides behind the title bar's buttons (z-index -1 inside
+  // the band's parent, above that parent's own background), so the buttons themselves never move. While a shown band's stand-in slides in, the
+  // real band's own color is held back.
+  function slideBand(band, picture, frames, timing, entering) {
+    const header = band.parentElement;
+    if (!picture || !header) return;
+    const h = header.getBoundingClientRect(), cs = getComputedStyle(header);
+    const headerStyle = header.getAttribute('style'), bandStyle = band.getAttribute('style');
+    if (cs.position === 'static') header.style.position = 'relative';
+    if (cs.zIndex === 'auto') header.style.zIndex = '0';
+    const ghost = document.createElement('div');
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.cssText = `position:absolute;left:${picture.r.left - h.left}px;top:${picture.r.top - h.top}px;width:${picture.r.width}px;height:${picture.r.height}px;z-index:-1;pointer-events:none;background:${picture.background}`;
+    header.prepend(ghost);
+    if (entering) { band.style.setProperty('background', 'transparent', 'important'); band.style.setProperty('border-color', 'transparent', 'important'); }
+    const done = () => {
+      ghost.remove();
+      if (headerStyle == null) header.removeAttribute('style'); else header.setAttribute('style', headerStyle);
+      if (entering) { if (bandStyle == null) band.removeAttribute('style'); else band.setAttribute('style', bandStyle); }
+    };
+    ghost.animate(frames.map(transform => ({ transform })), timing).finished.then(done, done);
   }
 
   return { on, flip, fadeIn, riseIn, sidebar };

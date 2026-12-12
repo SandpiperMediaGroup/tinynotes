@@ -49,10 +49,20 @@ const ui = name => pathToFileURL(path.join(__dirname, '..', 'ui', name)).href;
     await page.click('#panes-toggle'); await settle();
     seen = await anims();
     assert.ok(seen.some(a => a.id === 'list-pane' && a.frames.includes('translateX')), 'the notes list glides as the sidebar hides');
+    assert.ok(seen.some(a => a.id === 'sidebar' && a.frames.includes('translateX')), 'the sidebar slides out');
+    assert.equal(await page.evaluate(() => document.querySelector('#sidebar').getClientRects().length), 0, 'the sidebar is gone once it has slid out');
     await page.click('#panes-toggle'); await page.click('#panes-toggle'); await settle();
     seen = await anims();
     assert.ok(seen.some(a => a.id === 'sidebar' && a.frames.includes('translateX')), 'the sidebar slides in');
 
+    // Pressing a button: it shrinks a touch while the mouse is down.
+    {
+      const button = page.locator('#group'), box = await button.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.waitForTimeout(120);
+      assert.equal(await button.evaluate(el => getComputedStyle(el).scale), '0.92', 'a pressed button shrinks');
+      await page.mouse.up(); await page.keyboard.press('Escape'); await page.waitForTimeout(150);
+      assert.equal(await button.evaluate(el => getComputedStyle(el).scale), 'none', 'and comes back when let go');
+    }
     // Reduced motion: none of it.
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.locator('#primary-nav .nav-row[data-view="recent"]').click();

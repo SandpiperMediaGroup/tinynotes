@@ -472,6 +472,7 @@ body.compact #note { padding: 18px 20px 32px; }
 @keyframes chev-close { from { transform: rotate(90deg); } to { transform: rotate(0deg); } }
 .menu:not([hidden]), .picker:not([hidden]) { animation: pop-in .13s cubic-bezier(.2, .8, .3, 1); transform-origin: top right; }
 .format-bar:not([hidden]) { animation: pop-in .12s cubic-bezier(.2, .8, .3, 1); }
+#commands:not([hidden]) .commands-box { animation: rise-in .16s cubic-bezier(.2, .8, .3, 1); }
 /* Before a notes folder is chosen, only the "Open your notes" card shows. */
 body.no-folder header .head-left > *, body.no-folder header .head-right > *,
 body.no-folder #workspace, body.no-folder #notice { visibility: hidden; }
@@ -920,3 +921,23 @@ html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidde
 .overlay-scrollbar:hover::before, .overlay-scrollbar.dragging::before { background: color-mix(in srgb, currentColor 50%, transparent); }
 .overlay-scrollbar.y:hover::before, .overlay-scrollbar.y.dragging::before { width: 8px; }
 .overlay-scrollbar.x:hover::before, .overlay-scrollbar.x.dragging::before { height: 8px; }
+
+/* ---- Press: something happens the moment the mouse goes down. Quick to press (60 ms), a little
+   slower to let go; no 3D. Uses `scale`, which adds to a button's own transform instead of replacing it. Buttons shrink a touch; rows only darken a step so text never moves.
+   A row doesn't darken while a button inside it is the thing being pressed. ---- */
+:is(.icon, #win-controls button, #app-menu, .stack-tab, .row-more, .nav-row .more, .format-bar button, .cm-add) { transition: background-color .12s ease, color .12s ease, border-color .12s ease, opacity .12s ease, scale .12s ease; }
+:is(.icon, #win-controls button, #app-menu, .stack-tab, .row-more, .nav-row .more, .format-bar button, .cm-add):active:not(:disabled) { scale: .92; transition-duration: .06s; }
+:is(.settings-actions button, .welcome-body button, #onboard button, #find-bar .text-btn, .prompt-actions button, .add-chip) { transition: background-color .12s ease, color .12s ease, border-color .12s ease, filter .12s ease, scale .12s ease; }
+:is(.settings-actions button, .welcome-body button, #onboard button, #find-bar .text-btn, .prompt-actions button, .add-chip):active:not(:disabled) { scale: .97; transition-duration: .06s; }
+.theme-card { transition: background-color .12s ease, scale .12s ease; }
+.theme-card:active { scale: .98; transition-duration: .06s; }
+:is(.menu button, .nav-row, #commands-list button, .row, #backlinks button, .create-row, .link-suggest .opt):active:not(:disabled):not(:has(:is(button, .check, [role="button"]):active)) {
+  background: color-mix(in srgb, var(--bg-hover), var(--ink) 7%);
+}
+/* Switches: the knob stretches toward where it's going while pressed. */
+.switch-track::after { transition: transform .15s, width .12s ease; }
+.switch:active input:not(:disabled) + .switch-track::after { width: 20px; transition-duration: .15s, .06s; }
+.switch:active input:checked:not(:disabled) + .switch-track::after { transform: translateX(10px); }
+@media (prefers-reduced-motion: reduce) {
+  :is(.icon, #win-controls button, #app-menu, .stack-tab, .row-more, .nav-row .more, .format-bar button, .cm-add), :is(.settings-actions button, .welcome-body button, #onboard button, #find-bar .text-btn, .prompt-actions button, .add-chip), .theme-card { scale: none !important; }
+}
