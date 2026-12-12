@@ -311,6 +311,29 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
     }
     await page.waitForFunction(() => Object.values(testState.files).some(f => /^- \[ \] Nice!$/m.test(f.raw) && /^- Point!$/m.test(f.raw)), null, { timeout: 4000 });
 
+    // Lists, quotes and headings type like a rich text editor (each case in its own new note).
+    const typed = async (keys, want, label) => {
+      await page.click('#new-note');
+      await page.waitForFunction(() => document.activeElement?.id === 'title');
+      await page.keyboard.type(label);
+      await page.keyboard.press('Enter');
+      for (const k of keys) { if (k.startsWith('!')) await page.keyboard.press(k.slice(1)); else await page.keyboard.type(k); }
+      await page.keyboard.press('End');
+      await page.keyboard.type('.');
+      await page.waitForFunction(([l, w]) => testState.files[l + '.md']?.raw.endsWith(w + '.'), [label, want], { timeout: 4000 })
+        .catch(async () => assert.fail(`${label}: ${JSON.stringify(await page.evaluate(l => testState.files[l + '.md']?.raw, label))}`));
+    };
+    await typed(['- a', '!Enter', '!Enter', 'b'], '- a\n\nb', 'Enter ends a list');
+    await typed(['> a', '!Enter', '!Enter', 'b'], '> a\n\nb', 'Enter ends a quote');
+    await typed(['- [ ] a', '!Enter', '!Backspace', '-'], '- [ ] a\n\n-', 'Backspace removes a checkbox');
+    await typed(['- a', '!Enter', 'b', '!Home', '!Backspace'], '- a\n\nb', 'Backspace before a bullet');
+    await typed(['## a', '!Home', '!End', '!Home', '!ArrowRight', '!ArrowLeft', '!Backspace'], 'a', 'Backspace removes a heading');
+    await typed(['1. a', '!Enter', '!Tab', 'b', '!Enter', '!Enter', 'c'], '1. a\n   1. b\n2. c', 'Tab nests a numbered item');
+    await typed(['- a', '!Enter', '!Tab', 'b', '!Shift+Tab'], '- a\n- b', 'Shift-Tab moves an item out');
+    // A dash on its own is just a dash until a space follows, and a dash under a line stays visible.
+    await typed(['Nice', '!Enter', '-'], 'Nice\n-', 'Dash under a line');
+    assert.equal(await page.locator('.cm-line', { hasText: /^-\.$/ }).count(), 1, 'the dash shows');
+
     assert.deepEqual(errors, []);
     console.log('cm smoke: ok, screenshots in', out);
   } finally {

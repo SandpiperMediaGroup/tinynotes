@@ -234,8 +234,7 @@ fs.mkdirSync(out, { recursive: true });
     await page.keyboard.press('Enter');
     await page.keyboard.type('Bread');
     await page.keyboard.press('Enter');
-    await page.keyboard.press('Enter');
-    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter'); // Enter on an empty item ends the list
     await page.keyboard.type('Plain **bold** text');
     await page.locator('#title').click();
     await page.waitForFunction(() => testState.files['Groceries.md'] && testState.files['Groceries.md'].raw.includes('Plain'), null, { timeout: 5000 });

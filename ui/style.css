@@ -269,9 +269,11 @@ body.wide-notes #note { max-width: none; }
 .editor .code-ish { font: 12.5px ui-monospace, Menlo, monospace; color: var(--soft); }
 .editor .opaque { user-select: text; -webkit-user-select: text; }
 .editor .opaque.raw pre { background: none; border: 1px dashed var(--line); color: var(--soft); }
-/* Tables: rounded frame, quiet header, words never split mid-word; wide tables scroll sideways. */
-.editor table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 8px; font-size: calc(13.5px * var(--ts, 1)); line-height: 1.5; }
-.editor th, .editor td { border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 7px 12px; text-align: left; vertical-align: top; overflow-wrap: normal; word-break: normal; min-width: 7em; max-width: 28em; }
+/* Tables: rounded frame, quiet header, words never split mid-word; wide tables scroll sideways.
+   Their lines mix from the text color, so they stay faint but visible on any theme and on sticky notes,
+   where --line is close to the background. */
+.editor table { --table-line: color-mix(in srgb, var(--ink) 14%, transparent); display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: separate; border-spacing: 0; border: 1px solid var(--table-line); border-radius: 8px; font-size: calc(13.5px * var(--ts, 1)); line-height: 1.5; }
+.editor th, .editor td { border: 0; border-right: 1px solid var(--table-line); border-bottom: 1px solid var(--table-line); padding: 7px 12px; text-align: left; vertical-align: top; overflow-wrap: normal; word-break: normal; min-width: 7em; max-width: 28em; }
 .editor th { font-weight: 600; color: var(--soft); background: color-mix(in srgb, var(--bg-hover) 55%, transparent); white-space: nowrap; }
 .editor tr > :last-child { border-right: 0; }
 .editor tbody tr:last-child > *, .editor table > tr:last-child > * { border-bottom: 0; }
