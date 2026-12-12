@@ -30,6 +30,8 @@ const BOOKS = 'Reading/Books.md';
 
     // Notes behind show as title strips, furthest first, above the front note.
     assert.deepEqual(await page.locator('.stack-tab').allTextContents(), ['Books', 'Redirect map']);
+    assert.equal(await page.locator('#handle-title').textContent(), 'Launch day notes');
+    assert.ok(await page.locator('#handle-title').isVisible(), 'the front note shows its title in its strip');
     const fit = await page.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').pop()?.a);
     assert.deepEqual(fit, { collapsed: false, height: 420, min: 240 }, 'a restored stack keeps its size and gets a taller minimum');
     const [tabBox, handleBox] = [await page.locator('.stack-tab').last().boundingBox(), await page.locator('#note-handle').boundingBox()];
@@ -58,6 +60,7 @@ const BOOKS = 'Reading/Books.md';
     await page.waitForFunction(() => document.querySelector('#title').textContent === 'Books');
     assert.ok(await page.evaluate(() => document.querySelector('#note').classList.contains('stack-swap')), 'switching animates');
     assert.deepEqual(await page.locator('.stack-tab').allTextContents(), ['Redirect map', 'Launch day notes']);
+    assert.equal(await page.locator('#handle-title').textContent(), 'Books', 'the front strip follows the new front note');
 
     // Rolled up: the strips stay, the window is the strip plus one per note behind.
     await page.locator('#note-handle').dblclick({ position: { x: 120, y: 10 } });

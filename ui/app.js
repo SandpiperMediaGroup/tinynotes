@@ -510,7 +510,7 @@ function showNote(data, opts = {}) {
     const r = document.createRange(); r.selectNodeContents(t);
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
   }
-  if (stickyPath) document.title = `${data.title} — TinyNotes`;
+  if (stickyPath) { document.title = `${data.title} — TinyNotes`; $('handle-title').textContent = data.title; }
 }
 
 function clearNote() {
@@ -671,7 +671,11 @@ async function openLink(target) {
 
 // Title edits: debounce, then retitle (which may rename a fresh note's file).
 let titleTimer = null;
-$('title').addEventListener('input', () => { clearTimeout(titleTimer); titleTimer = setTimeout(commitTitle, 700); });
+$('title').addEventListener('input', () => {
+  clearTimeout(titleTimer); titleTimer = setTimeout(commitTitle, 700);
+  // A stacked sticky note shows its title in its strip, so typing a new one changes it there too.
+  if (stickyPath) $('handle-title').textContent = $('title').textContent.replace(/\s+/g, ' ').trim();
+});
 $('title').addEventListener('blur', () => { clearTimeout(titleTimer); commitTitle(); });
 $('title').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); clearTimeout(titleTimer); commitTitle(); editor.focus(true); }

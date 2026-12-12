@@ -121,7 +121,7 @@ pub fn stack_front(window: WebviewWindow, path: String) -> Res<()> {
 /// Takes a note (in front or behind) out of the stack as its own sticky note: at a screen point
 /// (logical pixels) when one is given, otherwise beside the stack.
 #[tauri::command]
-pub fn unstack(app: AppHandle, window: WebviewWindow, path: String, title: String, x: Option<f64>, y: Option<f64>) -> Res<()> {
+pub async fn unstack(app: AppHandle, window: WebviewWindow, path: String, title: String, x: Option<f64>, y: Option<f64>) -> Res<()> {
     sticky(&window)?;
     let Some(mut front) = path_of(&window) else { return Ok(()) };
     let mut behind = stickies::behind(window.label());
