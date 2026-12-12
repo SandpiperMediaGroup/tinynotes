@@ -113,7 +113,7 @@ body:not(.no-sidebar) .head-side {
    no text changes weight; pressing shrinks it a touch like the apps' other buttons. */
 .create-new {
   all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 9px; flex: none;
-  width: 100%; padding: 6px 8px; margin: 0 0 16px; border-radius: 7px; cursor: default;
+  width: 100%; padding: 6px 8px; margin: 0 0 16px; border-radius: 7px; cursor: pointer;
   font: inherit; font-weight: 600; color: var(--ink); -webkit-user-select: none; user-select: none;
   background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 18%, transparent), transparent 80%);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);

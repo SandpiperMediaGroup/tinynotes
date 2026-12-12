@@ -226,9 +226,10 @@ fs.mkdirSync(out, { recursive: true });
     // The sidebar's Create new row makes it; hover must not move anything or change the text's weight.
     await page.locator('.topic-row[data-topic="Ideas"]').click();
     const createNewLook = () => page.evaluate(() => { const b = document.getElementById('create-new'), r = b.getBoundingClientRect(), n = document.querySelector('#primary-nav .nav-row').getBoundingClientRect();
-      return [r.x, r.y, r.width, r.height, n.y, getComputedStyle(b).fontWeight, b.textContent.trim()]; });
+      return [r.x, r.y, r.width, r.height, n.y, getComputedStyle(b).fontWeight, b.textContent.trim(), getComputedStyle(b).cursor]; });
     const createNewBefore = await createNewLook();
     assert.equal(createNewBefore[6], 'New note');
+    assert.equal(createNewBefore[7], 'pointer');
     await page.hover('#create-new');
     assert.deepEqual(await createNewLook(), createNewBefore);
     // A press shrinks it a touch, like the apps' other buttons; the + doesn't turn.
