@@ -21,5 +21,24 @@ All results are `content: [{type: "text", text}]`; the text is JSON for reads. E
 | `update_note` | `path`, and any of `body` (replace), `append` (adds a paragraph at the end), `title`, `add_topics`, `remove_topics` | `{path}`. `body` and `append` together are rejected. The whole request is checked first and written once, so a rejected request changes nothing. A new `title` is written as the `title` property; the path never changes. |
 | `star_note` | `path`, `starred` (bool) | `{path}`. |
 
+Sticky note tools, for when the user asks to put a note on a sticky note or to look at or organize
+their sticky notes. The MCP server can't reach the app's windows, so it writes a request to
+`~/.tinynotes/sticky-requests/<id>.json` and waits for the running app's `<id>.reply` (starting the
+app quietly if it isn't running; the app checks the AI access switch again). Positions and sizes are
+logical desktop pixels. Each returns the sticky notes as they are afterwards:
+`{hidden, screens: [{x, y, width, height}], stickies: [{front: {path, title}, behind: [{path, title}] (furthest first), x, y, width, height, rolled_up, showing}]}`,
+top to bottom.
+
+| Tool | Arguments | Does |
+| --- | --- | --- |
+| `list_stickies` | — | Nothing; reads them. |
+| `open_sticky` | `path` or `title`, `x?`, `y?`, `width?`, `height?` | Opens the note as a sticky note (beside the others without x and y), or brings its sticky note forward, to the front of its stack. |
+| `move_sticky` | `path`, any of `x`, `y`, `width`, `height` | Moves or resizes the window holding the note (a stack moves as one). |
+| `arrange_stickies` | — | Arrange Sticky Notes: rows from the top right. |
+| `stack_stickies` | `paths` (2 or more, front first) | One window holds them, the first in front. It's the window of the first one already open; other windows holding them close after saving. |
+| `unstack_sticky` | `path` | Takes the note out of its stack, beside it. |
+| `close_sticky` | `path` | Closes the note's sticky note (only that note in a stack). |
+| `show_stickies` | `visible` (bool) | Hides or shows every sticky note. |
+
 Compatibility: this is version 1 of the contract. Future tools are additive; existing argument names
 will not change meaning.

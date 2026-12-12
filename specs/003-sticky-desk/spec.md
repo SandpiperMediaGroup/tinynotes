@@ -51,9 +51,10 @@ bottom, left to right), each under its own title, ready to paste into one OneNot
 1. **Collapse**: a double-click on a sticky note's strip rolls the note up
    to a 28 px strip showing its title. The same again opens it to its earlier height. A collapsed note
    can't be resized.
-2. **Arrange**: Arrange Sticky Notes lines every sticky note up in rows from the top left of the
-   screen most of them are on, keeping sizes and reading order, inside the work area (not under the
-   taskbar or Dock). When the screen is full, the next pass starts again a little down and right.
+2. **Arrange**: Arrange Sticky Notes lines every sticky note up in rows from the top right of the
+   screen most of them are on (desktop icons usually sit on the left), keeping sizes and reading
+   order, each row ending at the right edge, inside the work area (not under the taskbar or Dock).
+   When the screen is full, the next pass starts again a little down and left.
 3. **Hide or show all**: one item hides every sticky note, or shows them all if none are showing.
 4. **Resize**: sticky notes resize from their edges (minimum 240 × 180), and the sibling feature
    remembers the size. Double-clicking the bottom-right corner sets the default size (340 × 360, plus

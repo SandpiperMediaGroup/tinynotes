@@ -88,7 +88,7 @@ Right-click **Stickies** in the sidebar to hide every sticky note; an eye beside
 hidden, and clicking it brings them back. Hidden sticky notes stay hidden after a restart. To use
 TinyNotes as sticky notes only, turn off **Open the main window at startup** in Settings › General;
 the tray icon (Windows and Linux), the Dock (macOS) or opening TinyNotes again brings it back.
-Roll a sticky note up to its title strip, line them all up with **Arrange Sticky Notes**, or hide
+Roll a sticky note up to its title strip, line them all up from the top right of the screen with **Arrange Sticky Notes**, or hide
 and show them together from **File › Sticky Notes** (or the tray icon on Windows and Linux). Drag one sticky note onto
 another to **stack** them in one window, with every title showing in a strip; rest on a title to
 preview that note, click it to bring the note forward. Drag any strip to move the whole stack, right-click a
@@ -199,7 +199,10 @@ Dot, Claude Desktop, and other clients: use the client's local MCP settings and 
 ```
 
 Agents get `list_topics`, `list_notes`, `search_notes`, `read_note`, `create_note`, `update_note` and
-`star_note`. See [the tool contract](specs/001-notes-app/contracts/mcp-tools.md). Save an instruction
+`star_note`. When you ask, they can also see, open, move, arrange, stack and unstack your sticky notes
+(`list_stickies`, `open_sticky`, `move_sticky`, `arrange_stickies`, `stack_stickies`,
+`unstack_sticky`, `close_sticky`, `show_stickies`), so "put that on a sticky note" works from a chat.
+Those need TinyNotes running and start it quietly if it isn't. See [the tool contract](specs/001-notes-app/contracts/mcp-tools.md). Save an instruction
 like this in each agent's persistent memory or instructions (for example `CLAUDE.md` or `AGENTS.md`):
 
 > When I ask you to write something down, keep notes, or look up what I wrote, use the TinyNotes MCP.

@@ -43,7 +43,9 @@ def tool(name, **args):
 init = rpc("initialize", {"protocolVersion": "2025-06-18", "clientInfo": {"name": "smoke-agent"}})
 assert init["result"]["serverInfo"]["name"] == "tinynotes", init
 names = [t["name"] for t in rpc("tools/list")["result"]["tools"]]
-assert names == ["list_topics", "list_notes", "search_notes", "read_note", "create_note", "update_note", "star_note"], names
+assert names == ["list_topics", "list_notes", "search_notes", "read_note", "create_note", "update_note", "star_note",
+                 "list_stickies", "open_sticky", "move_sticky", "arrange_stickies", "stack_stickies", "unstack_sticky",
+                 "close_sticky", "show_stickies"], names
 
 created = tool("create_note", title="Redirect map", body="Old blog paths move under /journal. #launch", topics=["Projects/Website refresh", "Launches"])
 path = created["path"]
@@ -81,6 +83,48 @@ assert bad[0] == "error", bad
 both = tool("update_note", path=path, body="x", append="y")
 assert both[0] == "error", both
 assert (lib / path).read_text() == text
+
+# Sticky note tools ask the running app through ~/.tinynotes/sticky-requests; stand in for it.
+import threading
+import time
+
+asked = []
+stop = threading.Event()
+
+
+def fake_app():
+    box = data / "sticky-requests"
+    while not stop.is_set():
+        for req in box.glob("*.json") if box.is_dir() else []:
+            body = json.loads(req.read_text())
+            req.unlink()
+            asked.append(body)
+            reply = {"ok": {"hidden": False, "screens": [{"x": 0, "y": 0, "width": 1440, "height": 875}],
+                            "stickies": [{"front": "Redirect map.md", "behind": ["Projects/Launch day notes.md"],
+                                          "x": 1188, "y": 12, "width": 340, "height": 390, "rolled_up": False, "showing": True}]}}
+            if body["op"] == "unstack":
+                reply = {"error": "That sticky note isn't in a stack."}
+            tmp = req.with_suffix(".tmp")
+            tmp.write_text(json.dumps(reply))
+            tmp.rename(req.with_suffix(".reply"))
+        time.sleep(0.05)
+
+
+threading.Thread(target=fake_app, daemon=True).start()
+stickies = tool("list_stickies")
+assert stickies["stickies"][0]["front"] == {"path": "Redirect map.md", "title": "Redirect map"}, stickies
+assert stickies["stickies"][0]["behind"] == [{"path": "Projects/Launch day notes.md", "title": "Launch day notes"}], stickies
+tool("stack_stickies", paths=["Redirect map.md", "Projects/Launch day notes.md"])
+assert asked[-1] == {"op": "stack", "args": {"paths": ["Redirect map.md", "Projects/Launch day notes.md"],
+                     "titles": {"Redirect map.md": "Redirect map", "Projects/Launch day notes.md": "Launch day notes"}}}, asked
+tool("move_sticky", path="Redirect map.md", x=900, width=400)
+assert asked[-1] == {"op": "move", "args": {"path": "Redirect map.md", "x": 900.0, "width": 400.0}}, asked
+gone = tool("open_sticky", path="Nope.md")
+assert gone[0] == "error" and len(asked) == 3, gone  # checked before asking the app
+refused = tool("unstack_sticky", path="Redirect map.md")
+assert refused == ("error", "That sticky note isn't in a stack."), refused
+assert not list((data / "sticky-requests").iterdir())
+stop.set()
 
 proc.stdin.close()
 proc.wait(timeout=5)

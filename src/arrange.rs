@@ -28,8 +28,8 @@ pub fn sticky_paths(app: AppHandle) -> Vec<String> {
     ws.into_iter().flat_map(|(_, _, p)| p).collect()
 }
 
-/// Lines the sticky notes up in rows from the top left of the screen most of them are on,
-/// keeping each one's size and their reading order.
+/// Lines the sticky notes up in rows from the top right of the screen most of them are on
+/// (desktop icons usually sit on the left), keeping each one's size and their reading order.
 #[tauri::command]
 pub fn arrange_stickies(app: AppHandle) -> Res<()> {
     let ws = stickies(&app);
@@ -41,7 +41,8 @@ pub fn arrange_stickies(app: AppHandle) -> Res<()> {
     let gap = (12.0 * monitor.scale_factor()).round() as i32;
     let mut items: Vec<(i32, i32, WebviewWindow, (i32, i32))> = ws.into_iter().filter_map(|w| {
         let p = w.outer_position().ok()?;
-        let s = w.outer_size().ok()?;
+        // A window that was never moved can report no outer size yet (seen on X11); its inner size is close.
+        let s = w.outer_size().ok().filter(|s| s.width > 0).or_else(|| w.inner_size().ok())?;
         let _ = w.unminimize();
         let _ = w.show();
         Some((p.y, p.x, w, (s.width as i32, s.height as i32)))
@@ -55,26 +56,36 @@ pub fn arrange_stickies(app: AppHandle) -> Res<()> {
     Ok(())
 }
 
-/// Top-left corners for windows of the given sizes, in rows inside the area. When the rows run
-/// past the bottom, the next pass starts again from the top, nudged down and right.
+/// Top-left corners for windows of the given sizes, in rows from the top right of the area. Each
+/// row keeps the reading order and ends at the right edge. When the rows run past the bottom, the
+/// next pass starts again from the top, nudged down and left.
 fn grid(left: i32, top: i32, width: i32, height: i32, gap: i32, sizes: &[(i32, i32)]) -> Vec<(i32, i32)> {
-    let (mut x, mut y, mut row_h, mut pass) = (left + gap, top + gap, 0, 0);
     let mut out = Vec::with_capacity(sizes.len());
-    for &(w, h) in sizes {
-        if x + w > left + width - gap && x > left + gap + pass * gap * 2 {
-            x = left + gap + pass * gap * 2;
-            y += row_h + gap;
-            row_h = 0;
+    let (mut y, mut pass, mut i) = (top + gap, 0, 0);
+    while i < sizes.len() {
+        let inset = pass * gap * 2;
+        let (start, edge) = (left + gap, left + width - gap - inset);
+        // As many as fit in the row, and always at least one.
+        let (mut j, mut row_w, mut row_h) = (i, 0, 0);
+        while j < sizes.len() {
+            let w = if j > i { row_w + gap + sizes[j].0 } else { sizes[j].0 };
+            if j > i && start + w > edge { break; }
+            row_w = w;
+            row_h = row_h.max(sizes[j].1);
+            j += 1;
         }
-        if y + h > top + height - gap && !out.is_empty() && y > top + gap + pass * gap * 2 {
+        if y + row_h > top + height - gap && !out.is_empty() && y > top + gap + inset {
             pass += 1;
-            x = left + gap + pass * gap * 2;
             y = top + gap + pass * gap * 2;
-            row_h = 0;
+            continue;
         }
-        out.push((x, y));
-        x += w + gap;
-        row_h = row_h.max(h);
+        let mut x = edge - row_w;
+        for &(w, _) in &sizes[i..j] {
+            out.push((x, y));
+            x += w + gap;
+        }
+        y += row_h + gap;
+        i = j;
     }
     out
 }
@@ -134,20 +145,20 @@ mod tests {
     use super::grid;
 
     #[test]
-    fn rows_wrap_at_the_right_edge() {
+    fn rows_start_at_the_top_right_and_wrap() {
         let p = grid(0, 0, 1000, 800, 10, &[(300, 200), (300, 250), (300, 200), (300, 200)]);
-        assert_eq!(p, vec![(10, 10), (320, 10), (630, 10), (10, 270)]);
+        assert_eq!(p, vec![(70, 10), (380, 10), (690, 10), (690, 270)]);
     }
 
     #[test]
     fn a_full_screen_starts_a_new_pass_offset_from_the_first() {
         let p = grid(0, 0, 400, 500, 10, &[(300, 200), (300, 200), (300, 200)]);
-        assert_eq!(p, vec![(10, 10), (10, 220), (30, 30)]);
+        assert_eq!(p, vec![(90, 10), (90, 220), (70, 30)]);
     }
 
     #[test]
     fn the_area_offset_is_kept() {
         let p = grid(1920, 40, 1000, 800, 10, &[(300, 200)]);
-        assert_eq!(p, vec![(1930, 50)]);
+        assert_eq!(p, vec![(2610, 50)]);
     }
 }

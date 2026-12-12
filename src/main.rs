@@ -1,6 +1,7 @@
 // No console window for the release app (stdio still works when an agent launches `tinynotes mcp`).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent_stickies;
 mod app;
 mod appicon;
 mod arrange;
