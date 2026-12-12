@@ -127,6 +127,15 @@ const BOOKS = 'Reading/Books.md';
     await page.evaluate(() => testState.fire('stack-hover', ''));
     assert.ok(!(await page.evaluate(() => document.body.classList.contains('stack-target'))));
 
+    // A sticky note with no topics leaves no empty row under its title.
+    const plain = await browser.newPage({ viewport: { width: 340, height: 360 } });
+    plain.on('pageerror', e => errors.push(String(e)));
+    await plain.addInitScript(installMock, { files: { 'Inbox.md': { ago: 0, raw: 'Call Jo about the launch.\n' } } });
+    await plain.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + '?note=' + encodeURIComponent('Inbox.md'));
+    await plain.waitForFunction(() => document.querySelector('#title').textContent === 'Inbox');
+    assert.equal(await plain.locator('.note-meta').isVisible(), false, 'no topic row without topics');
+    assert.equal(await page.locator('.note-meta').isVisible(), true, 'the topic row shows when there are topics');
+
     assert.deepEqual(errors, []);
     console.log('stack smoke passed');
   } finally {

@@ -391,6 +391,8 @@ body.stacked #note-handle { display: flex; align-items: center; }
 .sticky-note #title { font-size: 18px; }
 .sticky-note #chips { margin-bottom: 8px; }
 .sticky-note .add-chip { display: none; }
+/* A sticky note has no "+ Topic", so with no topics there's nothing to leave room for. */
+.sticky-note .note-meta:not(:has(.chip)) { display: none; }
 .sticky-note .editor { font-size: 14px; }
 
 /* ---- Panes: the header button hides the sidebar, then the list; narrow windows do it for you ---- */
