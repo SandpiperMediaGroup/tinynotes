@@ -59,7 +59,8 @@ VS Code gets a `servers` entry with `"type": "stdio"`.
 
 A main switch, **Let AI assistants use your notes**, turns all access off at once: while it's off,
 `tinynotes mcp` still starts but answers every tool call with an error saying access is off (the
-setting is the file `~/.tinynotes/ai-access`). Otherwise, or for any other client:
+setting is the file `~/.tinynotes/ai-access`, which says `on` or `off`; if it can't be read or
+says anything else, access counts as off until it's set again). Otherwise, or for any other client:
 
 Add a stdio MCP server named `tinynotes` with the executable and the argument `mcp`:
 
@@ -68,7 +69,9 @@ Add a stdio MCP server named `tinynotes` with the executable and the argument `m
 ```
 
 Tools: `list_topics`, `list_notes`, `search_notes`, `read_note`, `create_note`, `update_note`,
-`star_note`. The server works whether or not the app is running; creating or updating a note
+`star_note`. `update_note` checks the whole request first and writes the note once, so a rejected
+request changes nothing; a new title goes in the `title` property, and note paths never change.
+The server works whether or not the app is running; creating or updating a note
 starts the app quietly in the background if it isn't, so the user gets a notification for new notes.
 
 ## 5. Check access

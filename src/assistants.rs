@@ -12,13 +12,35 @@ type Res<T> = Result<T, String>;
 
 const OFF_MESSAGE: &str = "AI access to TinyNotes is turned off. The user can turn it on in TinyNotes Settings › Agents.";
 
-/// Whether AI apps may use the notes at all. Off is stored as `~/.tinynotes/ai-access` = "off".
+/// Whether AI apps may use the notes at all. Off is stored as `~/.tinynotes/ai-access` = "off";
+/// no file means the default, on. Anything else (a file that can't be read, or says something
+/// other than "on" or "off") counts as off: a setting the user may have turned off must never
+/// turn back on by accident.
 pub fn access_on() -> bool {
-    std::fs::read_to_string(crate::library::data_dir().join("ai-access")).map(|s| s.trim() != "off").unwrap_or(true)
+    access_state().unwrap_or(false)
+}
+
+/// The AI access setting, or why it can't be read.
+pub fn access_state() -> Res<bool> {
+    let path = crate::library::data_dir().join("ai-access");
+    match std::fs::read(&path) {
+        Ok(bytes) => match std::str::from_utf8(&bytes).map(str::trim) {
+            Ok("off") => Ok(false),
+            Ok("on") => Ok(true),
+            _ => Err(format!("{} doesn't say on or off.", path.display())),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(format!("Couldn't read {}: {e}", path.display())),
+    }
 }
 
 /// What the MCP server says instead of running a tool while access is off.
-pub fn off_message() -> &'static str { OFF_MESSAGE }
+pub fn off_message() -> String {
+    match access_state() {
+        Err(e) => format!("AI access to TinyNotes is off because its setting can't be read ({e}). The user can turn it on again in TinyNotes Settings › Agents."),
+        _ => OFF_MESSAGE.to_string(),
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Format {
@@ -109,11 +131,9 @@ fn save(path: &Path, existed: bool, text: String) -> Res<()> {
         backup.push(".bak");
         std::fs::copy(path, PathBuf::from(backup)).map_err(|e| format!("Couldn't back up {}: {e}", path.display()))?;
     }
-    let mut temp = path.as_os_str().to_owned();
-    temp.push(".tinynotes-tmp");
-    let temp = PathBuf::from(temp);
-    std::fs::write(&temp, text).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
-    std::fs::rename(&temp, path).map_err(|e| format!("Couldn't save {}: {e}", path.display()))
+    // These files can hold other apps' secrets: a new temporary file starts private, takes the
+    // original's permissions, and only then replaces it.
+    crate::library::atomic_write_with(path, text.as_bytes(), 0o600)
 }
 
 /// Adds (`Some(exe)`) or removes (`None`) TinyNotes in one settings file, keeping everything else.
@@ -177,7 +197,7 @@ pub struct Assistant {
 }
 
 #[derive(Serialize)]
-pub struct AiAccess { on: bool, apps: Vec<Assistant> }
+pub struct AiAccess { on: bool, error: Option<String>, apps: Vec<Assistant> }
 
 #[tauri::command]
 pub fn ai_access() -> Res<AiAccess> {
@@ -187,14 +207,14 @@ pub fn ai_access() -> Res<AiAccess> {
         let found = t.found.as_ref().is_some_and(|d| d.exists()) || status != "off";
         Assistant { id: t.id, name: t.name, found, status, after: t.after }
     }).collect();
-    Ok(AiAccess { on: access_on(), apps })
+    let state = access_state();
+    Ok(AiAccess { on: *state.as_ref().unwrap_or(&false), error: state.err(), apps })
 }
 
 #[tauri::command]
 pub fn set_ai_access(on: bool) -> Res<()> {
     let path = crate::library::data_dir().join("ai-access");
-    if on { match std::fs::remove_file(&path) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()), _ => Ok(()) } }
-    else { std::fs::write(path, "off\n").map_err(|e| e.to_string()) }
+    crate::library::atomic_write(&path, if on { "on\n" } else { "off\n" })
 }
 
 #[tauri::command]
@@ -217,6 +237,44 @@ mod tests {
         dir.join(file)
     }
     fn bak(path: &Path) -> PathBuf { PathBuf::from(format!("{}.bak", path.display())) }
+
+    #[test]
+    fn ai_access_fails_closed() {
+        let dir = std::env::temp_dir().join("tinynotes-test-data");
+        std::env::set_var("TINYNOTES_DATA_DIR", &dir);
+        let file = crate::library::data_dir().join("ai-access");
+        let _ = std::fs::remove_file(&file);
+        assert!(access_on(), "on by default");
+        set_ai_access(false).unwrap();
+        assert!(!access_on());
+        set_ai_access(true).unwrap();
+        assert!(access_on());
+        // Anything but a clear on or off, like a half-written file, counts as off.
+        for junk in ["", "of", "\u{0}\u{0}"] {
+            std::fs::write(&file, junk).unwrap();
+            assert!(!access_on(), "{junk:?} should count as off");
+            assert!(access_state().is_err());
+        }
+        std::fs::write(&file, [0xff, 0xfe]).unwrap();
+        assert!(!access_on());
+        // A folder where the file should be can't be read: off, not on.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir_all(&file).unwrap();
+        assert!(!access_on());
+        std::fs::remove_dir(&file).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settings_files_keep_their_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = temp("perms", "config.json");
+        std::fs::write(&path, "{\"other\": {\"token\": \"secret\"}}").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        set_file(&path, MCP, Some("/x/tinynotes")).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::metadata(bak(&path)).unwrap().permissions().mode() & 0o777, 0o600);
+    }
 
     #[test]
     fn creates_a_missing_file_and_removes_again() {

@@ -38,7 +38,16 @@ fn inside(root: &Path, base: &Path, rel: &str) -> Option<PathBuf> {
             _ => return None,
         }
     }
-    (p.starts_with(root) && p.is_file()).then_some(p)
+    (p.starts_with(root) && p.is_file() && really_inside(root, &p)).then_some(p)
+}
+
+/// Whether a path, with every link on the way followed, still ends up inside the library. Paths
+/// are first checked by name; this catches a link (or Windows junction) that leads outside.
+fn really_inside(root: &Path, p: &Path) -> bool {
+    match (fs::canonicalize(root), fs::canonicalize(p)) {
+        (Ok(r), Ok(p)) => p.starts_with(r),
+        _ => false,
+    }
 }
 
 /// Finds the image an embed refers to: relative to the note, then to the library, then (as
@@ -60,7 +69,7 @@ pub fn resolve(root: &Path, note: &str, target: &str) -> Option<PathBuf> {
             let n = e.file_name().to_string_lossy().into_owned();
             let Ok(ft) = e.file_type() else { continue };
             if ft.is_dir() { if !skip_dir(&n) { stack.push(e.path()); } }
-            else if n.to_lowercase() == name {
+            else if ft.is_file() && n.to_lowercase() == name {
                 let p = e.path();
                 let better = match &best {
                     None => true,
@@ -84,13 +93,21 @@ pub fn save(root: &Path, note: &str, name: &str, bytes: &[u8]) -> Res<String> {
     let note_dir = root.join(note).parent().map(Path::to_path_buf).unwrap_or_else(|| root.to_path_buf());
     let dir = note_dir.join("attachments");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    if !really_inside(root, &dir) { return Err("The attachments folder leads outside the notes folder, so the image wasn't saved.".into()); }
     let p = Path::new(&clean);
     let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "image".into());
     let ext = p.extension().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "png".into());
     let mut file = format!("{stem}.{ext}");
     let mut n = 2;
-    while dir.join(&file).exists() { file = format!("{stem} {n}.{ext}"); n += 1; }
-    fs::write(dir.join(&file), bytes).map_err(|e| e.to_string())?;
+    // A new file only: never write through an existing file or link of the same name.
+    let mut out = loop {
+        match fs::OpenOptions::new().write(true).create_new(true).open(dir.join(&file)) {
+            Ok(f) => break f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => { file = format!("{stem} {n}.{ext}"); n += 1; }
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    std::io::Write::write_all(&mut out, bytes).map_err(|e| e.to_string())?;
     Ok(format!("attachments/{}", file.replace('%', "%25").replace(' ', "%20").replace('(', "%28").replace(')', "%29")))
 }
 
@@ -134,5 +151,21 @@ mod tests {
         assert_eq!(fs::read(root.join("Trips/Rome/attachments/Pasted image.png")).unwrap(), b"a");
         assert!(save(&root, "Trips/Rome/Notes.md", "script.sh", b"x").is_err());
         assert_eq!(resolve(&root, "Trips/Rome/Notes.md", "attachments/Pasted%20image%202.png"), Some(root.join("Trips/Rome/attachments/Pasted image 2.png")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_out_of_the_library_are_refused() {
+        let root = lib();
+        let outside = std::env::temp_dir().join(format!("tn-img-out-{}-{}", std::process::id(), crate::library::now_ms()));
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("leak.png"), b"secret").unwrap();
+        std::os::unix::fs::symlink(outside.join("leak.png"), root.join("Trips/Rome/leak.png")).unwrap();
+        assert_eq!(resolve(&root, "Trips/Rome/Notes.md", "leak.png"), None);
+        // An attachments folder that is a link to somewhere else gets no writes.
+        std::os::unix::fs::symlink(&outside, root.join("Assets/attachments")).unwrap();
+        fs::write(root.join("Assets/Note.md"), "x").unwrap();
+        assert!(save(&root, "Assets/Note.md", "a.png", b"x").is_err());
+        assert!(!outside.join("a.png").exists());
     }
 }

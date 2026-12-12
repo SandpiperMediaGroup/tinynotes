@@ -76,9 +76,38 @@ pub fn check_rel(rel: &str) -> Res<()> {
     if ok { Ok(()) } else { Err(format!("{rel} isn't a note path in the library.")) }
 }
 
+/// A note's file, checked against the folder on disk as well as by name: no part of the path may
+/// be a symbolic link (or a Windows junction), so a link can't lead a read or a write outside the
+/// library, and an existing note must be a regular file. Parts that don't exist yet are fine, so
+/// new notes can be written.
 fn abs(root: &Path, rel: &str) -> Res<PathBuf> {
     check_rel(rel)?;
+    let parts: Vec<&str> = rel.split('/').collect();
+    let mut p = root.to_path_buf();
+    for (i, part) in parts.iter().enumerate() {
+        p.push(part);
+        let last = i + 1 == parts.len();
+        match fs::symlink_metadata(&p) {
+            Ok(m) if m.file_type().is_symlink() => return Err(format!("{rel} is a link to somewhere else, so TinyNotes won't open or change it.")),
+            Ok(m) if last && !m.is_file() => return Err(format!("{rel} isn't a note file.")),
+            Ok(m) if !last && !m.is_dir() => return Err(format!("{rel} isn't a note path in the library.")),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            Err(e) => return Err(format!("Couldn't open {rel}: {e}")),
+        }
+    }
     Ok(root.join(rel))
+}
+
+/// A short fingerprint of a note's bytes. The editor sends back the one it loaded, so a save can
+/// tell whether the file changed underneath it even when its modified time didn't (FNV-1a).
+pub fn revision(bytes: &[u8]) -> String {
+    let h = bytes.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3));
+    format!("{h:016x}-{}", bytes.len())
+}
+
+fn not_text(rel: &str) -> String {
+    format!("{rel} isn't saved as UTF-8 text, so TinyNotes shows it read-only and won't change it.")
 }
 
 fn rel_of(root: &Path, p: &Path) -> Option<String> {
@@ -101,7 +130,7 @@ pub fn scan(root: &Path) -> Vec<(String, i64, u64)> {
             let Ok(ft) = e.file_type() else { continue };
             if ft.is_dir() {
                 if !skip_dir(&name) { stack.push(e.path()); }
-            } else if name.to_ascii_lowercase().ends_with(".md") && !name.starts_with('.') {
+            } else if ft.is_file() && name.to_ascii_lowercase().ends_with(".md") && !name.starts_with('.') {
                 let Ok(meta) = e.metadata() else { continue };
                 if let Some(rel) = rel_of(root, &e.path()) {
                     out.push((rel.replace(".MD", ".md"), mtime(&meta), meta.len()));
@@ -196,6 +225,14 @@ pub fn preview(body: &str, title: &str) -> String {
         return plain.chars().take(200).collect();
     }
     String::new()
+}
+
+/// What a save reports back to the editor.
+#[derive(Debug, Clone)]
+pub struct Saved {
+    pub notice: Option<String>,
+    pub revision: String,
+    pub modified: i64,
 }
 
 pub fn parse(rel: &str, text: &str, modified: i64) -> Note {
@@ -449,9 +486,40 @@ impl Library {
 
     // ---- writes (each takes the lock, writes, and refreshes) ----
 
-    fn read_file(&self, rel: &str) -> Res<String> {
+    fn read_bytes(&self, rel: &str) -> Res<Vec<u8>> {
         let p = abs(&self.root, rel)?;
-        fs::read(&p).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|_| format!("The note {rel} is gone."))
+        fs::read(&p).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => format!("The note {rel} is gone."),
+            _ => format!("Couldn't read {rel}: {e}"),
+        })
+    }
+
+    /// A note's text for editing. Files that aren't valid UTF-8 are refused, so no edit can turn
+    /// their bytes into replacement characters.
+    fn read_file(&self, rel: &str) -> Res<String> {
+        String::from_utf8(self.read_bytes(rel)?).map_err(|_| not_text(rel))
+    }
+
+    /// A note's text for showing, its revision, and whether it can be edited (false when it isn't
+    /// valid UTF-8 and was decoded lossily).
+    pub fn read_for_display(&self, rel: &str) -> Res<(String, String, bool)> {
+        let bytes = self.read_bytes(rel)?;
+        let rev = revision(&bytes);
+        Ok(match String::from_utf8(bytes) {
+            Ok(text) => (text, rev, true),
+            Err(e) => (String::from_utf8_lossy(e.as_bytes()).into_owned(), rev, false),
+        })
+    }
+
+    /// Reads a note, applies `f` to its text and writes the result once, all while holding the
+    /// write lock, so no other writer can slip in between the read and the write. Nothing is
+    /// written when `f` fails or changes nothing.
+    pub fn transact(&mut self, rel: &str, f: impl FnOnce(&str) -> Res<String>) -> Res<()> {
+        let _l = lock()?;
+        let text = self.read_file(rel)?;
+        let new = f(&text)?;
+        if new != text { self.write_file(rel, &new)?; }
+        Ok(())
     }
 
     fn write_file(&mut self, rel: &str, text: &str) -> Res<()> {
@@ -463,10 +531,11 @@ impl Library {
     }
 
     fn edit_props(&mut self, rel: &str, edits: &[(&str, Option<String>)]) -> Res<()> {
-        let _l = lock()?;
-        let mut text = self.read_file(rel)?;
-        for (k, v) in edits { text = fm::set(&text, k, v.as_deref()); }
-        self.write_file(rel, &text)
+        self.transact(rel, |text| {
+            let mut text = text.to_string();
+            for (k, v) in edits { text = fm::set(&text, k, v.as_deref()); }
+            Ok(text)
+        })
     }
 
     pub fn modified_of(&self, rel: &str) -> i64 {
@@ -508,31 +577,37 @@ impl Library {
         Ok(rel)
     }
 
-    /// Saves the full text of a note from the editor. If the file changed on disk since the editor
-    /// loaded it (`expected` is the modified time it saw), the other version is kept in
-    /// `.tinynotes/conflicts/` and the user's text wins.
-    pub fn save(&mut self, rel: &str, raw: &str, expected: Option<i64>, agent: Option<&str>) -> Res<Option<String>> {
+    /// Saves the full text of a note from the editor. `expected` is the revision the editor loaded
+    /// (see `revision`). If the file changed on disk since then, its bytes are kept as they were in
+    /// `.tinynotes/conflicts/` and the user's text wins. If it disappeared, the user's text is
+    /// written back. A file that can't be read, or isn't UTF-8 text, is left alone and the save
+    /// fails, so the editor keeps the text.
+    pub fn save(&mut self, rel: &str, raw: &str, expected: Option<&str>, agent: Option<&str>) -> Res<Saved> {
         let _l = lock()?;
         let p = abs(&self.root, rel)?;
         let mut notice = None;
-        if let (Some(exp), Ok(meta)) = (expected, fs::metadata(&p)) {
-            let on_disk = fs::read(&p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-            if mtime(&meta) != exp && on_disk != raw && exp != 0 {
-                let stamp = now_ms();
-                let copy = app_dir(&self.root).join("conflicts").join(format!("{} {stamp}.md", stem(rel)));
-                if let Some(d) = copy.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
-                fs::write(&copy, on_disk).map_err(|e| e.to_string())?;
-                notice = Some(format!("This note also changed somewhere else. Your version is saved; the other one is in {}.", copy.display()));
+        match fs::read(&p) {
+            Ok(on_disk) => {
+                if std::str::from_utf8(&on_disk).is_err() { return Err(not_text(rel)); }
+                if expected.is_some_and(|exp| exp != revision(&on_disk)) && on_disk != raw.as_bytes() {
+                    let stamp = now_ms();
+                    let copy = app_dir(&self.root).join("conflicts").join(format!("{} {stamp}.md", stem(rel)));
+                    if let Some(d) = copy.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+                    fs::write(&copy, &on_disk).map_err(|e| format!("Couldn't keep the other version of {rel}: {e}"))?;
+                    notice = Some(format!("This note also changed somewhere else. Your version is saved; the other one is in {}.", copy.display()));
+                }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if expected.is_some() {
+                    notice = Some("This note was moved or deleted somewhere else, so TinyNotes saved your version again.".to_string());
+                }
+            }
+            Err(e) => return Err(format!("Couldn't check {rel} before saving: {e}")),
         }
         let mut text = raw.to_string();
         if let Some(a) = agent.filter(|a| !a.is_empty()) { text = fm::set(&text, "agent", Some(&fm::scalar(a))); }
         self.write_file(rel, &text)?;
-        Ok(notice)
-    }
-
-    pub fn raw(&self, rel: &str) -> Res<String> {
-        self.read_file(rel)
+        Ok(Saved { notice, revision: revision(text.as_bytes()), modified: self.modified_of(rel) })
     }
 
     /// Retitles a note. If the file name was the title and nothing links to it, the file follows
@@ -544,15 +619,8 @@ impl Library {
         if note.title == new_title { return Ok(rel.to_string()); }
         let linked = !crate::links::backlinks(self, rel).is_empty();
         let _l = lock()?;
-        let mut text = self.read_file(rel)?;
-        // Keep a leading `# Old title` heading in step.
-        let body_start = text.len() - fm::split(&text).body.len();
-        let body = &text[body_start..];
-        let first = body.lines().next().unwrap_or("");
-        if first.trim_start_matches('#').trim().eq_ignore_ascii_case(&note.title) && first.starts_with("# ") {
-            let rest = &body[first.len()..];
-            text = format!("{}# {new_title}{rest}", &text[..body_start]);
-        }
+        let text = self.read_file(rel)?;
+        let text = retitle_heading(&text, &note.title, new_title);
         let props = fm::split(&text).block.map(fm::props).unwrap_or_default();
         let has_title_prop = fm::get(&props, "title").is_some();
         let renamable = !linked && !has_title_prop && stem(rel) == note.title;
@@ -566,8 +634,7 @@ impl Library {
                 return Ok(new_rel);
             }
         }
-        let value = (stem(rel) != new_title).then(|| fm::scalar(new_title));
-        text = fm::set(&text, "title", value.as_deref());
+        let text = title_prop(&text, rel, new_title);
         self.write_file(rel, &text)?;
         Ok(rel.to_string())
     }
@@ -639,8 +706,11 @@ impl Library {
     pub fn rename_topic(&mut self, name: &str, new_name: &str) -> Res<()> {
         let new_name = valid_topic(new_name)?;
         let name = clean_topic(name).ok_or("Which topic?")?;
+        // Replace whole `/` segments: a differently cased spelling can have another byte length.
+        let depth = name.split('/').count();
         let map = |t: &str| -> String {
-            if under(t, &name) { format!("{new_name}{}", &t[name.len()..]) } else { t.to_string() }
+            if !under(t, &name) { return t.to_string(); }
+            std::iter::once(new_name.as_str()).chain(t.split('/').skip(depth)).collect::<Vec<_>>().join("/")
         };
         self.rewrite_topics(&name, |ts| ts.iter().map(|t| map(t)).collect())?;
         let _l = lock()?;
@@ -669,21 +739,75 @@ impl Library {
     }
 
     pub fn props(&self, rel: &str) -> Res<Vec<Prop>> {
-        let text = self.read_file(rel)?;
+        let (text, _, _) = self.read_for_display(rel)?;
         Ok(fm::split(&text).block.map(fm::props).unwrap_or_default())
     }
 }
 
+/// Keeps a leading `# Old title` heading in step with a new title.
+pub fn retitle_heading(text: &str, old_title: &str, new_title: &str) -> String {
+    let body_start = text.len() - fm::split(text).body.len();
+    let body = &text[body_start..];
+    let first = body.lines().next().unwrap_or("");
+    if first.starts_with("# ") && first.trim_start_matches('#').trim().eq_ignore_ascii_case(old_title) {
+        let rest = &body[first.len()..];
+        return format!("{}# {new_title}{rest}", &text[..body_start]);
+    }
+    text.to_string()
+}
+
+/// Sets the `title` property, or removes it when the file name already says the title.
+pub fn title_prop(text: &str, rel: &str, new_title: &str) -> String {
+    let value = (stem(rel) != new_title).then(|| fm::scalar(new_title));
+    fm::set(text, "title", value.as_deref())
+}
+
 /// Write to a temporary file beside the target, then rename over it, so readers (other apps,
-/// sync clients) never see half a note.
+/// sync clients) never see half a note. The temporary file is new (never an existing file or
+/// link), starts private to this user, and takes the original file's permissions before it
+/// replaces it, so a save never opens a file up to other users.
 pub fn atomic_write(p: &Path, text: &str) -> Res<()> {
+    atomic_write_with(p, text.as_bytes(), 0o666)
+}
+
+/// `atomic_write` with the permissions a brand-new file gets on macOS and Linux (before the
+/// umask): 0o666 for notes, 0o600 for files that may hold other apps' secrets.
+pub fn atomic_write_with(p: &Path, bytes: &[u8], new_mode: u32) -> Res<()> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let fail = |e: std::io::Error| format!("Couldn't save {}: {e}", p.display());
     let dir = p.parent().ok_or("Bad path")?;
     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = dir.join(format!(".{name}.tinynotes-{}", std::process::id()));
-    fs::write(&tmp, text).map_err(|e| format!("Couldn't save {}: {e}", p.display()))?;
-    fs::rename(&tmp, p).map_err(|e| {
+    let original = fs::metadata(p).ok().filter(|m| m.is_file());
+    // Windows: a new file takes its folder's permissions (ACLs) and the mode bits don't apply.
+    #[cfg(not(unix))]
+    let _ = (new_mode, &original);
+    let (tmp, mut file) = loop {
+        let tmp = dir.join(format!(".{name}.tinynotes-{}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(if original.is_some() { 0o600 } else { new_mode });
+        }
+        match opts.open(&tmp) {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(fail(e)),
+        }
+    };
+    let done = (|| {
+        file.write_all(bytes)?;
+        #[cfg(unix)]
+        if let Some(m) = &original { file.set_permissions(m.permissions())?; }
+        drop(file);
+        fs::rename(&tmp, p)
+    })();
+    done.map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        format!("Couldn't save {}: {e}", p.display())
+        fail(e)
     })
 }
 
@@ -814,22 +938,134 @@ pub mod tests {
         assert!(lib.get(&rel3).is_none());
     }
 
+    fn rev_of(root: &Path, rel: &str) -> String {
+        revision(&fs::read(root.join(rel)).unwrap())
+    }
+
     #[test]
     fn save_keeps_conflicts() {
         let root = vault();
         let mut lib = Library::load(&root);
         let rel = "Inbox.md";
-        let seen = lib.modified_of(rel);
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        let seen = rev_of(&root, rel);
         fs::write(root.join(rel), "---\ntitle: My inbox\n---\nChanged elsewhere\n").unwrap();
-        let notice = lib.save(rel, "---\ntitle: My inbox\n---\nMine\n", Some(seen), None).unwrap();
-        assert!(notice.is_some());
+        let saved = lib.save(rel, "---\ntitle: My inbox\n---\nMine\n", Some(&seen), None).unwrap();
+        assert!(saved.notice.is_some());
         assert_eq!(fs::read_to_string(root.join(rel)).unwrap(), "---\ntitle: My inbox\n---\nMine\n");
-        let conflicts: Vec<_> = fs::read_dir(root.join(".tinynotes/conflicts")).unwrap().collect();
+        let conflicts: Vec<_> = fs::read_dir(root.join(".tinynotes/conflicts")).unwrap().flatten().collect();
         assert_eq!(conflicts.len(), 1);
-        // A normal save has no notice.
-        let seen = lib.modified_of(rel);
-        assert!(lib.save(rel, "---\ntitle: My inbox\n---\nMine again\n", Some(seen), None).unwrap().is_none());
+        assert_eq!(fs::read_to_string(conflicts[0].path()).unwrap(), "---\ntitle: My inbox\n---\nChanged elsewhere\n");
+        // A normal save, with the revision the last save returned, has no notice.
+        assert_eq!(saved.revision, rev_of(&root, rel));
+        assert!(lib.save(rel, "---\ntitle: My inbox\n---\nMine again\n", Some(&saved.revision), None).unwrap().notice.is_none());
+    }
+
+    #[test]
+    fn conflicts_are_found_even_when_the_modified_time_is_kept() {
+        let root = vault();
+        let mut lib = Library::load(&root);
+        let rel = "Inbox.md";
+        let p = root.join(rel);
+        let seen = rev_of(&root, rel);
+        let mtime = fs::metadata(&p).unwrap().modified().unwrap();
+        // A sync client swaps the file and puts the old time back.
+        fs::write(&p, "---\ntitle: My inbox\n---\nFrom the other computer\n").unwrap();
+        fs::File::options().write(true).open(&p).unwrap().set_modified(mtime).unwrap();
+        let saved = lib.save(rel, "---\ntitle: My inbox\n---\nMine\n", Some(&seen), None).unwrap();
+        assert!(saved.notice.is_some());
+        let copy = fs::read_dir(root.join(".tinynotes/conflicts")).unwrap().flatten().next().unwrap();
+        assert!(fs::read_to_string(copy.path()).unwrap().contains("From the other computer"));
+    }
+
+    #[test]
+    fn a_note_deleted_while_open_is_written_back() {
+        let root = vault();
+        let mut lib = Library::load(&root);
+        let seen = rev_of(&root, "Inbox.md");
+        fs::remove_file(root.join("Inbox.md")).unwrap();
+        let saved = lib.save("Inbox.md", "Mine\n", Some(&seen), None).unwrap();
+        assert!(saved.notice.is_some());
+        assert_eq!(fs::read_to_string(root.join("Inbox.md")).unwrap(), "Mine\n");
+    }
+
+    #[test]
+    fn notes_that_are_not_utf8_are_never_rewritten() {
+        let bytes: &[u8] = b"---\ntopics: [A]\n---\nCaf\xe9 cr\xe8me\n";
+        let root = temp_library(&[("Ok.md", "x")]);
+        fs::write(root.join("Legacy.md"), bytes).unwrap();
+        let mut lib = Library::load(&root);
+        // Listed and searchable, shown read-only.
+        assert!(lib.get("Legacy.md").is_some());
+        let (text, rev, editable) = lib.read_for_display("Legacy.md").unwrap();
+        assert!(!editable);
+        assert!(text.contains('\u{fffd}'));
+        assert!(lib.set_starred("Legacy.md", true).is_err());
+        assert!(lib.set_topics("Legacy.md", &["B".into()], None).is_err());
+        assert!(lib.save("Legacy.md", &text, Some(&rev), None).is_err());
+        assert!(lib.set_title("Legacy.md", "New").is_err());
+        assert_eq!(fs::read(root.join("Legacy.md")).unwrap(), bytes);
+    }
+
+    #[test]
+    fn untouched_props_change_nothing() {
+        let root = vault();
+        let mut lib = Library::load(&root);
+        let before = fs::read(root.join("Inbox.md")).unwrap();
+        lib.set_starred("Inbox.md", false).unwrap();
+        assert_eq!(fs::read(root.join("Inbox.md")).unwrap(), before);
+    }
+
+    #[test]
+    fn rename_topic_with_other_spellings() {
+        let root = temp_library(&[("A.md", "---\ntopics: [K/Sub]\n---\nx\n"), ("B.md", "---\ntopics: [k]\n---\ny\n"), ("C.md", "---\ntopics: [İx/y]\n---\nz\n")]);
+        let mut lib = Library::load(&root);
+        lib.rename_topic("k", "Kelvin").unwrap();
+        assert_eq!(lib.get("A.md").unwrap().topics, vec!["Kelvin/Sub"]);
+        assert_eq!(lib.get("B.md").unwrap().topics, vec!["Kelvin"]);
+        lib.rename_topic("i̇x", "Ix").unwrap();
+        assert_eq!(lib.get("C.md").unwrap().topics, vec!["Ix/y"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_out_of_the_library_are_not_notes() {
+        let root = temp_library(&[("In.md", "inside\n"), ("Dir/Real.md", "real\n")]);
+        let outside = std::env::temp_dir().join(format!("tinynotes-outside-{}-{}", std::process::id(), now_ms()));
+        fs::create_dir_all(outside.join("folder")).unwrap();
+        fs::write(outside.join("Secret.md"), "secret\n").unwrap();
+        fs::write(outside.join("folder/Deep.md"), "deep\n").unwrap();
+        std::os::unix::fs::symlink(outside.join("Secret.md"), root.join("Linked.md")).unwrap();
+        std::os::unix::fs::symlink(outside.join("folder"), root.join("Folder")).unwrap();
+        let mut lib = Library::load(&root);
+        let mut paths: Vec<&str> = lib.notes.iter().map(|n| n.path.as_str()).collect();
+        paths.sort();
+        assert_eq!(paths, vec!["Dir/Real.md", "In.md"]);
+        assert!(lib.read_for_display("Linked.md").is_err());
+        assert!(lib.save("Linked.md", "overwritten\n", None, None).is_err());
+        assert!(lib.save("Folder/Deep.md", "overwritten\n", None, None).is_err());
+        assert!(lib.save("Folder/New.md", "new\n", None, None).is_err());
+        assert_eq!(fs::read_to_string(outside.join("Secret.md")).unwrap(), "secret\n");
+        assert_eq!(fs::read_to_string(outside.join("folder/Deep.md")).unwrap(), "deep\n");
+        assert!(!outside.join("folder/New.md").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_keeps_file_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = temp_library(&[("Private.md", "x\n")]);
+        let p = root.join("Private.md");
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o600)).unwrap();
+        atomic_write(&p, "y\n").unwrap();
+        assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o640)).unwrap();
+        atomic_write(&p, "z\n").unwrap();
+        assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o640);
+        // A new secrets file starts private; no temporary files are left behind.
+        let cfg = root.join("config.json");
+        atomic_write_with(&cfg, b"{}", 0o600).unwrap();
+        assert_eq!(fs::metadata(&cfg).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(fs::read_dir(&root).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains(".tinynotes-")));
     }
 
     #[test]

@@ -10,6 +10,23 @@
   } = window.CM;
   const M = window.TinyMarkdown;
 
+  /** `text` lowercased, with, for each UTF-16 unit of the result, where the character it came
+   * from starts and ends in `text`. */
+  function lowerWithMap(text) {
+    let hay = '';
+    const from = [], to = [];
+    for (let i = 0; i < text.length;) {
+      const cp = text.codePointAt(i);
+      const ch = String.fromCodePoint(cp);
+      const low = ch.toLowerCase();
+      const end = i + ch.length;
+      hay += low;
+      for (let k = 0; k < low.length; k++) { from.push(i); to.push(end); }
+      i = end;
+    }
+    return { hay, from, to };
+  }
+
   // ---- widgets ----
 
   class CheckWidget extends WidgetType {
@@ -1011,6 +1028,8 @@
         parent: root,
         state: this.makeState(''),
         dispatch: (tr, view) => {
+          // A read-only note (not UTF-8 text) never changes, whatever asks.
+          if (this.readOnly && tr.docChanged && !this.loading) return;
           view.update([tr]);
           this.trackSlash(tr);
           if (tr.docChanged && !this.loading) this.changed();
@@ -1042,6 +1061,7 @@
         doc,
         extensions: [
           history(),
+          EditorView.editable.of(!this.readOnly),
           EditorView.lineWrapping,
           markdown({ base: markdownLanguage, extensions: [Strikethrough, Table, TaskList], addKeymap: false }),
           Prec.highest(keymap.of(this.suggestKeys)),
@@ -1092,8 +1112,9 @@
 
     // ---- load and save ----
 
-    load(body, title) {
+    load(body, title, opts = {}) {
       this.flushTimer();
+      this.readOnly = !!opts.readOnly;
       this.closeSlash();
       this.prefix = '';
       const parts = M.split(body);
@@ -1133,6 +1154,15 @@
       if (!this.dirty) return;
       this.dirty = false;
       this.opts.onChange?.(this.markdown());
+    }
+
+    /** A save of this text failed: it's unsaved again, so the next flush tries once more. */
+    markDirty() { this.dirty = true; }
+
+    /** The note was retitled while its text was being edited: a leading `# Title` heading that
+     * the editor keeps out of view follows the new title, as the saved file's did. */
+    retitlePrefix(title) {
+      if (/^#\s/.test(this.prefix)) this.prefix = this.prefix.replace(/^#\s+[^\n]*/, `# ${title}`);
     }
 
     focus(atEnd) {
@@ -1454,10 +1484,18 @@
     /** Marks every match of q and selects the current one. Returns { count, index }. */
     setFind(q, opts = {}) {
       const doc = this.view.state.doc.toString();
-      const hay = opts.matchCase ? doc : doc.toLowerCase();
       const needle = opts.matchCase ? q : q.toLowerCase();
       const ranges = [];
-      if (needle) for (let i = hay.indexOf(needle); i >= 0 && ranges.length < 5000; i = hay.indexOf(needle, i + needle.length)) ranges.push([i, i + needle.length]);
+      if (needle) {
+        if (opts.matchCase) {
+          for (let i = doc.indexOf(needle); i >= 0; i = doc.indexOf(needle, i + needle.length)) ranges.push([i, i + needle.length]);
+        } else {
+          // Lowercasing can change a character's length ("İ" becomes two), so matches in the
+          // lowercased text are mapped back to the characters they came from in the note.
+          const { hay, from, to } = lowerWithMap(doc);
+          for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length)) ranges.push([from[i], to[i + needle.length - 1]]);
+        }
+      }
       const head = this.view.state.selection.main.from;
       let index = this.find && this.find.q === q && this.find.matchCase === !!opts.matchCase ? this.find.index : ranges.findIndex(r => r[0] >= head);
       if (index < 0) index = 0;
@@ -1469,7 +1507,10 @@
 
     drawFind(reveal) {
       const f = this.find;
-      const deco = f && f.ranges.length ? Decoration.set(f.ranges.map(([a, b], i) => Decoration.mark({ class: i === f.index ? 'cm-find cm-find-current' : 'cm-find' }).range(a, b))) : Decoration.none;
+      // Every match is counted and replaced; only those near the current one are highlighted.
+      const lo = f ? Math.max(0, f.index - 2500) : 0;
+      const shown = f ? f.ranges.slice(lo, lo + 5000) : [];
+      const deco = shown.length ? Decoration.set(shown.map(([a, b], i) => Decoration.mark({ class: i + lo === f.index ? 'cm-find cm-find-current' : 'cm-find' }).range(a, b))) : Decoration.none;
       const effects = [setFind.of(deco)];
       const cur = f?.ranges[f.index];
       if (cur && reveal) effects.push(EditorView.scrollIntoView(cur[0], { y: 'center' }));

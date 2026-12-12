@@ -29,6 +29,8 @@ function installMock(sample) {
     return { path: p, title: prop(f.raw, 'title') || stem(p), preview: body.split('\n').find(l => l.trim() && !l.startsWith('#'))?.replace(/\[\[|\]\]/g, '') || '',
       topics, ownTopics: t, tags: [], starred: prop(f.raw, 'starred') === 'true', agent: prop(f.raw, 'agent') || '', modified: f.m };
   };
+  const rev = raw => { let h = 0; for (const c of raw) h = (Math.imul(h, 31) + c.codePointAt(0)) >>> 0; return `${h}-${raw.length}`; };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
   const all = () => Object.keys(files).map(summary).sort((a, b) => b.modified - a.modified);
   const COLORS = ['#9a6510', '#a2452f', '#6a56a3', '#246d93', '#3f6b4b', '#8a5a2b', '#2f6f6a', '#93466e', '#5b6b2f'];
   // Same as library.rs color_for: a stable color per top-level topic.
@@ -82,12 +84,22 @@ function installMock(sample) {
           if (!files[a.path]) throw new Error('That note is gone.');
           const s = summary(a.path);
           const backlinks = all().filter(n => n.path !== a.path && files[n.path].raw.includes(`[[${s.title}]]`)).map(n => ({ path: n.path, title: n.title, topics: n.topics }));
-          return { ...s, raw: files[a.path].raw, props: props(files[a.path].raw), backlinks };
+          return { ...s, raw: files[a.path].raw, props: props(files[a.path].raw), backlinks, revision: rev(files[a.path].raw), library: '/Users/you/Notes', readOnly: !!files[a.path].readOnly };
         }
         case 'resolve_link': { const hit = Object.keys(files).find(p => stem(p).toLowerCase() === a.target.toLowerCase()); if (!hit) throw new Error('missing'); return hit; }
-        case 'create_note': { const base = a.title || 'Untitled'; let p = `${base}.md`, i = 2; while (files[p]) p = `${base} ${i++}.md`; files[p] = { m: Date.now(), raw: a.topics.length ? `---\ntopics: [${a.topics.join(', ')}]\n---\n` : '' }; return { ...summary(p), raw: files[p].raw, props: props(files[p].raw), backlinks: [] }; }
-        case 'save_note': files[a.path].raw = a.raw; files[a.path].m = Date.now(); return { path: a.path, modified: files[a.path].m, notice: null };
-        case 'set_title': { const np = a.path.replace(/[^/]*\.md$/, a.title + '.md'); files[np] = files[a.path]; if (np !== a.path) delete files[a.path]; files[np].m = Date.now(); return { path: np, modified: files[np].m }; }
+        case 'create_note': { const base = a.title || 'Untitled'; let p = `${base}.md`, i = 2; while (files[p]) p = `${base} ${i++}.md`; files[p] = { m: Date.now(), raw: a.topics.length ? `---\ntopics: [${a.topics.join(', ')}]\n---\n` : '' }; return { ...summary(p), raw: files[p].raw, props: props(files[p].raw), backlinks: [], revision: rev(files[p].raw), library: '/Users/you/Notes' }; }
+        // testState.failSaves makes saves fail (a locked file, a full disk); saveDelay slows them.
+        case 'save_note': {
+          if (testState.saveDelay) await sleep(testState.saveDelay);
+          if (testState.failSaves) throw 'Couldn’t save: the file is locked.';
+          if (a.library && a.library !== '/Users/you/Notes') throw 'This note is from a notes folder that is no longer open.';
+          files[a.path] = files[a.path] || { m: 0, raw: '' };
+          files[a.path].raw = a.raw; files[a.path].m = Date.now(); return { path: a.path, modified: files[a.path].m, revision: rev(a.raw), notice: null };
+        }
+        case 'flush_done': testState.flushed = (testState.flushed || []).concat({ id: a.id, ok: a.ok }); return null;
+        case 'quit_app': testState.quit = true; return null;
+        case 'set_title': {
+          if (testState.titleDelay) await sleep(testState.titleDelay); const np = a.path.replace(/[^/]*\.md$/, a.title + '.md'); files[np] = files[a.path]; if (np !== a.path) delete files[a.path]; files[np].m = Date.now(); return { path: np, modified: files[np].m }; }
         case 'set_note_topics': setProp(a.path, 'topics', a.topics.length ? `[${a.topics.join(', ')}]` : null); return { path: a.path, modified: files[a.path].m };
         case 'set_starred': setProp(a.path, 'starred', a.starred ? 'true' : null); return { path: a.path, modified: files[a.path].m };
         case 'trash_note': delete files[a.path]; return null;

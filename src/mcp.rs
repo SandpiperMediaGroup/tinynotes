@@ -42,7 +42,7 @@ pub fn run() {
             }
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({ "tools": tools() })),
-            "tools/call" if !crate::assistants::access_on() => Ok(text(crate::assistants::off_message().to_string(), true)),
+            "tools/call" if !crate::assistants::access_on() => Ok(text(crate::assistants::off_message(), true)),
             "tools/call" => Ok(call(&client, &mut lib, params)),
             _ => Err(json!({"code": -32601, "message": format!("method not found: {method}")})),
         };
@@ -138,6 +138,57 @@ fn note_path(lib: &Library, args: &Value) -> Res<String> {
     Err("Give the note's path (or title).".into())
 }
 
+/// The new text of a note for update_note. The path never changes: a new title goes in the
+/// `title` property (and a leading `# Title` heading), never the file name.
+#[allow(clippy::too_many_arguments)]
+fn update_text(raw: &str, rel: &str, body: Option<&str>, append: Option<&str>, add: &[String], remove: &[String], title: Option<&str>, client: &str) -> Res<String> {
+    use crate::frontmatter as fm;
+    let mut text = raw.to_string();
+    if body.is_some() || append.is_some() {
+        let sp = fm::split(&text);
+        let nl = sp.nl;
+        let mut head = text[..text.len() - sp.body.len()].to_string();
+        // A closing fence at the very end of the file has no newline yet.
+        if !head.is_empty() && !head.ends_with('\n') { head.push_str(nl); }
+        let with_nl = |s: &str| if nl == "\r\n" { s.replace("\r\n", "\n").replace('\n', "\r\n") } else { s.to_string() };
+        let new_body = match (body, append) {
+            (Some(b), _) => with_nl(b),
+            (_, Some(a)) => {
+                // Keep the existing body exactly; add only the line breaks needed for a new paragraph.
+                let mut s = sp.body.to_string();
+                if !s.trim().is_empty() {
+                    if !s.ends_with('\n') { s.push_str(nl); }
+                    if !(s.ends_with("\n\n") || s.ends_with("\n\r\n")) { s.push_str(nl); }
+                }
+                s.push_str(&with_nl(a.trim_end()));
+                s
+            }
+            _ => unreachable!(),
+        };
+        text = format!("{head}{new_body}");
+        if !text.ends_with('\n') { text.push_str(nl); }
+    }
+    if !add.is_empty() || !remove.is_empty() {
+        let props = fm::split(&text).block.map(fm::props).unwrap_or_default();
+        let mut ts = fm::list(&props, "topics");
+        ts.retain(|t| !remove.iter().any(|r| r.trim().eq_ignore_ascii_case(t.trim())));
+        ts.extend(add.iter().cloned());
+        let mut clean = Vec::new();
+        for t in &ts { clean.push(library::valid_topic(t)?); }
+        let clean = library::clean_topics(&clean);
+        text = fm::set(&text, "topics", (!clean.is_empty()).then(|| fm::list_value(&clean)).as_deref());
+    }
+    if let Some(t) = title {
+        let old = library::parse(rel, &text, 0).title;
+        if old != t {
+            text = library::retitle_heading(&text, &old, t);
+            text = library::title_prop(&text, rel, t);
+        }
+    }
+    if text != raw && !client.is_empty() { text = fm::set(&text, "agent", Some(&fm::scalar(client))); }
+    Ok(text)
+}
+
 fn run_tool(client: &str, lib: &mut Library, name: &str, args: &Value) -> Res<Value> {
     match name {
         "list_topics" => Ok(json!(lib.topics().into_iter().map(|t| json!({"name": t.name, "count": t.count})).collect::<Vec<_>>())),
@@ -177,40 +228,20 @@ fn run_tool(client: &str, lib: &mut Library, name: &str, args: &Value) -> Res<Va
             Ok(json!({"path": rel}))
         }
         "update_note" => {
-            let mut rel = note_path(lib, args)?;
+            let rel = note_path(lib, args)?;
             let body = str_arg(args, "body");
             let append = str_arg(args, "append");
             if body.is_some() && append.is_some() { return Err("Give body (replace) or append, not both.".into()); }
             let add = strings(args, "add_topics")?;
             let remove = strings(args, "remove_topics")?;
             for t in &add { library::valid_topic(t)?; }
-            if body.is_some() || append.is_some() {
-                let raw = lib.raw(&rel)?;
-                let sp = crate::frontmatter::split(&raw);
-                let head = &raw[..raw.len() - sp.body.len()];
-                let new_body = match (body, append) {
-                    (Some(b), _) => b.to_string(),
-                    (_, Some(a)) => {
-                        let mut s = sp.body.trim_end().to_string();
-                        if !s.is_empty() { s.push_str("\n\n"); }
-                        s.push_str(a.trim_end());
-                        s
-                    }
-                    _ => unreachable!(),
-                };
-                let mut text = format!("{head}{new_body}");
-                if !text.ends_with('\n') { text.push('\n'); }
-                lib.save(&rel, &text, None, Some(client))?;
-            }
-            if !add.is_empty() || !remove.is_empty() {
-                let mut ts = lib.get(&rel).map(|n| n.topics.clone()).unwrap_or_default();
-                ts.retain(|t| !remove.iter().any(|r| r.trim().eq_ignore_ascii_case(t)));
-                ts.extend(add);
-                lib.set_topics(&rel, &ts, Some(client))?;
-            }
-            if let Some(t) = str_arg(args, "title") {
-                rel = lib.set_title(&rel, t)?;
-            }
+            let title = match str_arg(args, "title").map(str::trim) {
+                Some("") => return Err("A note needs a title.".into()),
+                t => t,
+            };
+            // Everything is checked above; the change is one read and one write under the lock,
+            // so another agent's write can't land in between and nothing is half done.
+            lib.transact(&rel, |raw| update_text(raw, &rel, body, append, &add, &remove, title, client))?;
             Ok(json!({"path": rel}))
         }
         "star_note" => {
@@ -220,5 +251,57 @@ fn run_tool(client: &str, lib: &mut Library, name: &str, args: &Value) -> Res<Va
             Ok(json!({"path": rel}))
         }
         _ => Err(format!("Unknown tool {name}.")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::tests::temp_library;
+    use std::fs;
+
+    #[test]
+    fn a_rejected_update_changes_nothing() {
+        let root = temp_library(&[("Plan.md", "---\ntopics: [A]\n---\nBody  \n")]);
+        let mut lib = Library::load(&root);
+        let before = fs::read(root.join("Plan.md")).unwrap();
+        assert!(run_tool("agent", &mut lib, "update_note", &json!({"path": "Plan.md", "body": "New", "title": "  "})).is_err());
+        assert!(run_tool("agent", &mut lib, "update_note", &json!({"path": "Plan.md", "append": "x", "add_topics": ["a, b"]})).is_err());
+        assert_eq!(fs::read(root.join("Plan.md")).unwrap(), before);
+    }
+
+    #[test]
+    fn one_update_is_one_write_and_keeps_the_path() {
+        let root = temp_library(&[("Plan.md", "---\ntopics: [A]\n---\n# Plan\n\nLine with a hard break  \n")]);
+        let mut lib = Library::load(&root);
+        let r = run_tool("bot", &mut lib, "update_note", &json!({"path": "Plan.md", "append": "More", "title": "Roadmap", "add_topics": ["B"], "remove_topics": ["a"]})).unwrap();
+        assert_eq!(r["path"], "Plan.md");
+        assert_eq!(fs::read_to_string(root.join("Plan.md")).unwrap(),
+            "---\ntopics: [B]\ntitle: Roadmap\nagent: bot\n---\n# Roadmap\n\nLine with a hard break  \n\nMore\n");
+    }
+
+    #[test]
+    fn appends_keep_crlf_and_a_closing_fence_at_the_end() {
+        let root = temp_library(&[("W.md", "---\r\na: 1\r\n---\r\nOne\r\n"), ("F.md", "---\na: 1\n---")]);
+        let mut lib = Library::load(&root);
+        run_tool("bot", &mut lib, "update_note", &json!({"path": "W.md", "append": "Two\nThree"})).unwrap();
+        assert_eq!(fs::read_to_string(root.join("W.md")).unwrap(), "---\r\na: 1\r\nagent: bot\r\n---\r\nOne\r\n\r\nTwo\r\nThree\r\n");
+        run_tool("bot", &mut lib, "update_note", &json!({"path": "F.md", "append": "Hi"})).unwrap();
+        assert_eq!(fs::read_to_string(root.join("F.md")).unwrap(), "---\na: 1\nagent: bot\n---\nHi\n");
+    }
+
+    #[test]
+    fn concurrent_appends_all_land() {
+        let root = temp_library(&[("Log.md", "Start\n")]);
+        let handles: Vec<_> = (0..8).map(|i| {
+            let root = root.clone();
+            std::thread::spawn(move || {
+                let mut lib = Library::load(&root);
+                run_tool("bot", &mut lib, "update_note", &json!({"path": "Log.md", "append": format!("Entry {i}")})).unwrap();
+            })
+        }).collect();
+        for h in handles { h.join().unwrap(); }
+        let text = fs::read_to_string(root.join("Log.md")).unwrap();
+        for i in 0..8 { assert!(text.contains(&format!("Entry {i}")), "missing entry {i} in {text}"); }
     }
 }

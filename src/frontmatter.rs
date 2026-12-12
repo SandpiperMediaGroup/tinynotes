@@ -11,6 +11,8 @@ pub struct Split<'a> {
     pub body: &'a str,
     /// Newline style of the file, so edits don't mix `\r\n` and `\n`.
     pub nl: &'static str,
+    /// Where `block` starts in the text: just after the opening fence line.
+    pub block_start: usize,
 }
 
 pub fn split(text: &str) -> Split<'_> {
@@ -18,8 +20,9 @@ pub fn split(text: &str) -> Split<'_> {
     let t = text.strip_prefix('\u{feff}').unwrap_or(text);
     let after = match t.strip_prefix("---\r\n").or_else(|| t.strip_prefix("---\n")) {
         Some(rest) => rest,
-        None => return Split { block: None, body: text, nl },
+        None => return Split { block: None, body: text, nl, block_start: 0 },
     };
+    let block_start = text.len() - after.len();
     // The closing fence: a line that is exactly `---` (or `...`).
     let mut offset = 0;
     for line in after.split_inclusive('\n') {
@@ -27,11 +30,11 @@ pub fn split(text: &str) -> Split<'_> {
         if bare == "---" || bare == "..." {
             let block = &after[..offset];
             let body = &after[offset + line.len()..];
-            return Split { block: Some(block), body, nl };
+            return Split { block: Some(block), body, nl, block_start };
         }
         offset += line.len();
     }
-    Split { block: None, body: text, nl }
+    Split { block: None, body: text, nl, block_start: 0 }
 }
 
 /// A property as written: its key and its value as display text, plus list items if it is a list.
@@ -70,8 +73,14 @@ fn inline_list(s: &str) -> Vec<String> {
     items.into_iter().filter(|s| !s.is_empty()).collect()
 }
 
+/// A block sequence item (`- x`, or a bare `-`), as opposed to a key that starts with a hyphen.
+fn is_item(line: &str) -> bool {
+    let t = line.trim_end_matches(['\r', '\n']);
+    t == "-" || t.starts_with("- ") || t.starts_with("-\t")
+}
+
 fn key_of(line: &str) -> Option<(&str, &str)> {
-    if line.starts_with([' ', '\t', '-', '#']) { return None; }
+    if line.starts_with([' ', '\t', '#']) || is_item(line) { return None; }
     let (k, v) = line.split_once(':')?;
     let k = k.trim();
     if k.is_empty() || k.contains(' ') && !k.starts_with('"') { return None; }
@@ -157,11 +166,13 @@ pub fn set(text: &str, key: &str, value: Option<&str>) -> String {
         Some(i) => {
             // The key's own line plus any indented or list continuation lines.
             let mut end = i + 1;
-            while end < lines.len() && lines[end].starts_with([' ', '\t', '-']) {
+            while end < lines.len() && (lines[end].starts_with([' ', '\t']) || is_item(&lines[end])) {
                 end += 1;
             }
             lines.splice(i..end, new_line);
         }
+        // Removing a key that isn't there changes nothing.
+        None if value.is_none() => return text.to_string(),
         None => {
             if let Some(l) = new_line {
                 if let Some(last) = lines.last_mut() {
@@ -172,17 +183,17 @@ pub fn set(text: &str, key: &str, value: Option<&str>) -> String {
         }
     }
     let new_block: String = lines.concat();
-    let prefix_len = text.len() - sp.body.len();
-    let head = &text[..prefix_len];
-    // Rebuild: keep the opening fence and BOM exactly, swap the block, keep the closing fence line.
-    let open_len = head.find(block).unwrap_or(0);
-    let close = &head[open_len + block.len()..];
+    // Rebuild from the split's own positions: the opening fence (and BOM) exactly as written, the
+    // new block, then the closing fence line and body exactly as written.
+    let open = &text[..sp.block_start];
+    let close_start = sp.block_start + block.len();
+    let rest = &text[close_start..];
     if new_block.trim().is_empty() && value.is_none() && props(&new_block).is_empty() {
         // Removing the last property: drop the empty front matter entirely.
         let bom = if text.starts_with('\u{feff}') { "\u{feff}" } else { "" };
         return format!("{bom}{}", sp.body);
     }
-    format!("{}{}{}{}", &head[..open_len], new_block, close, sp.body)
+    format!("{open}{new_block}{rest}")
 }
 
 #[cfg(test)]
@@ -236,6 +247,30 @@ mod tests {
         let t = "---\nno closing fence\n";
         assert!(split(t).block.is_none());
         assert!(split("Text\n---\nmore").block.is_none());
+    }
+
+    #[test]
+    fn empty_front_matter() {
+        // The new property goes inside the fences, not before them.
+        assert_eq!(set("---\n---\nHello\n", "starred", Some("true")), "---\nstarred: true\n---\nHello\n");
+        assert_eq!(set("---\r\n---\r\nHi\r\n", "starred", Some("true")), "---\r\nstarred: true\r\n---\r\nHi\r\n");
+        assert_eq!(set("\u{feff}---\n---\nHello\n", "topics", Some("[A]")), "\u{feff}---\ntopics: [A]\n---\nHello\n");
+        // Removing a key that isn't there leaves every byte alone, empty block included.
+        assert_eq!(set("---\n---\nHello\n", "starred", None), "---\n---\nHello\n");
+        assert_eq!(set(NOTE, "nothing", None), NOTE);
+        // Front matter whose block text also appears earlier can't confuse the rebuild.
+        let t = "---\na: 1\n---\na: 1\n";
+        assert_eq!(set(t, "b", Some("2")), "---\na: 1\nb: 2\n---\na: 1\n");
+    }
+
+    #[test]
+    fn hyphen_keys_are_not_list_items() {
+        let t = "---\ntopics:\n- A\n-  B\n-weird: kept\nstatus: x\n---\nBody\n";
+        let out = set(t, "topics", Some("[C]"));
+        assert_eq!(out, "---\ntopics: [C]\n-weird: kept\nstatus: x\n---\nBody\n");
+        let p = props(split(t).block.unwrap());
+        assert_eq!(list(&p, "topics"), vec!["A", "B"]);
+        assert_eq!(get(&p, "-weird").unwrap().text, "kept");
     }
 
     #[test]

@@ -54,8 +54,13 @@ pub fn drag_end(app: AppHandle, window: WebviewWindow) -> Res<bool> {
     let drag = DRAGS.lock().ok().and_then(|mut m| m.remove(window.label()));
     let _ = app.emit("stack-hover", "");
     let Some((_, Some(target))) = drag else { return Ok(false) };
-    let Some(onto) = app.get_webview_window(&target) else { return Ok(false) };
-    stack_onto(&app, &window, &onto)?;
+    if app.get_webview_window(&target).is_none() { return Ok(false) };
+    // The dragged window closes for good, so what was typed in it is saved first. If that fails,
+    // the notes don't stack and the window keeps its text.
+    std::thread::spawn(move || {
+        if !crate::app::flush_windows(&app, &[window.label().to_string()]).is_empty() { return; }
+        if let Some(onto) = app.get_webview_window(&target) { let _ = stack_onto(&app, &window, &onto); }
+    });
     Ok(true)
 }
 

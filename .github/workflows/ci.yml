@@ -49,6 +49,8 @@ jobs:
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/images-smoke.cjs
       - name: Panes and narrow layout smoke test
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/panes-smoke.cjs
+      - name: Saving smoke test
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/save-smoke.cjs
       - name: Keep screenshots
         if: always()
         uses: actions/upload-artifact@v7
