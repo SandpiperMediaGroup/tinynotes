@@ -247,7 +247,7 @@ fn run_tool(client: &str, lib: &mut Library, name: &str, args: &Value) -> Res<Va
         "star_note" => {
             let rel = note_path(lib, args)?;
             let on = args["starred"].as_bool().ok_or("starred must be true or false")?;
-            lib.set_starred(&rel, on)?;
+            lib.set_starred(&rel, on, Some(client))?;
             Ok(json!({"path": rel}))
         }
         _ => Err(format!("Unknown tool {name}.")),

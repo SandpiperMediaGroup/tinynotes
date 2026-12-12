@@ -97,18 +97,39 @@ fn update(f: impl FnOnce(&mut Vec<Entry>)) {
     if let Some(key) = library_key() { update_in(&key, f); }
 }
 
+/// Changes the saved list for one library. If `stickies.json` can't be read (damaged, locked,
+/// half written by a sync), it is left as it is rather than replaced with only what's open now.
 fn update_in(key: &str, f: impl FnOnce(&mut Vec<Entry>)) {
+    if let Err(e) = try_update_in(key, f) { eprintln!("TinyNotes: sticky notes weren't remembered: {e}"); }
+}
+
+fn try_update_in(key: &str, f: impl FnOnce(&mut Vec<Entry>)) -> Res<()> {
+    try_update_at(&file(), key, f)
+}
+
+fn try_update_at(file: &std::path::Path, key: &str, f: impl FnOnce(&mut Vec<Entry>)) -> Res<()> {
     let key = key.to_string();
-    let Ok(_guard) = LOCK.lock() else { return };
-    let mut saved: Saved = std::fs::read_to_string(file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let _guard = LOCK.lock().map_err(|_| "busy".to_string())?;
+    let mut saved = read_saved_at(file)?;
     let list = saved.libraries.entry(key.clone()).or_default();
     let before = list.clone();
     f(list);
-    if *list == before { return; }
+    if *list == before { return Ok(()); }
     if list.is_empty() { saved.libraries.remove(&key); }
-    if let Ok(json) = serde_json::to_string_pretty(&saved) {
-        let tmp = file().with_extension("json.tmp");
-        if std::fs::write(&tmp, json).is_ok() { let _ = std::fs::rename(&tmp, file()); }
+    let json = serde_json::to_string_pretty(&saved).map_err(|e| e.to_string())?;
+    library::atomic_write(file, &json)
+}
+
+/// `stickies.json`: empty when it doesn't exist yet, an error when it can't be read.
+fn read_saved() -> Res<Saved> {
+    read_saved_at(&file())
+}
+
+fn read_saved_at(file: &std::path::Path) -> Res<Saved> {
+    match std::fs::read_to_string(file) {
+        Ok(s) => serde_json::from_str(&s).map_err(|e| format!("{} can't be read: {e}", file.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Saved::default()),
+        Err(e) => Err(format!("Couldn't read {}: {e}", file.display())),
     }
 }
 
@@ -117,8 +138,7 @@ fn saved_list() -> Vec<Entry> {
 }
 
 fn saved_in(key: &str) -> Vec<Entry> {
-    let saved: Saved = std::fs::read_to_string(file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    saved.libraries.get(key).cloned().unwrap_or_default()
+    read_saved().ok().and_then(|s| s.libraries.get(key).cloned()).unwrap_or_default()
 }
 
 /// The window label for a note's sticky window.
@@ -195,13 +215,16 @@ pub enum Place {
     Default,
     /// Beside the sticky window it was made from, as a new note ready for its title.
     Beside(WebviewWindow),
+    /// Beside a sticky window, as an existing note (taken out of a stack): not a new one.
+    Next(WebviewWindow),
     /// Where it was before the app quit.
     Saved(Entry),
     /// With its top left at this screen point (physical pixels), as when dragged out of a stack.
     At(i32, i32),
 }
 
-/// Opens (or brings forward) the sticky window for a note.
+/// Opens (or brings forward) the sticky window for a note. A note stacked behind another comes
+/// to the front of its stack, so a note is never in two sticky windows.
 pub fn open(app: &AppHandle, path: &str, title: &str, place: Place) -> Res<()> {
     open_window(app, path, title, place, true)
 }
@@ -212,7 +235,14 @@ fn open_window(app: &AppHandle, path: &str, title: &str, place: Place, show: boo
     if show && !matches!(place, Place::Saved(_)) && crate::startup::stickies_hidden() {
         let _ = crate::arrange::set_stickies_visible(app.clone(), true);
     }
-    if let Some(window) = window_for(app, path) {
+    if let Some(window) = holder(app, path) {
+        if let Some(front) = path_of(&window).filter(|f| f != path) {
+            let mut stack = behind(window.label());
+            stack.retain(|p| p != path);
+            stack.push(front);
+            set_stack(&window, path, stack);
+            let _ = app.emit("stack-changed", window.label());
+        }
         window.unminimize().map_err(|e| e.to_string())?;
         window.show().map_err(|e| e.to_string())?;
         return window.set_focus().map_err(|e| e.to_string());
@@ -236,10 +266,11 @@ fn open_window(app: &AppHandle, path: &str, title: &str, place: Place, show: boo
         .disable_drag_drop_handler()
         .build()
         .map_err(|e| e.to_string())?;
+    crate::corner::watch(&window);
     match place {
         Place::Default => {}
         Place::At(x, y) => { let _ = window.set_position(PhysicalPosition::new(x, y)); }
-        Place::Beside(from) => {
+        Place::Beside(from) | Place::Next(from) => {
             if let (Some(src), Ok(size)) = (outer_rect(&from), from.inner_size()) {
                 let _ = window.set_size(PhysicalSize::new(size.width, size.height));
                 let scale = from.scale_factor().unwrap_or(1.0);
@@ -345,10 +376,16 @@ fn renamed_in(key: &str, old: &str, new: &str) {
 }
 
 /// Reopens the sticky notes that were open when the app last quit. `title` looks up a note's
-/// title, or None if the note is gone (then it's forgotten).
-/// With `show` false they come back hidden (they were hidden when the app quit).
-pub fn restore(app: &AppHandle, title: impl Fn(&str) -> Option<String>, show: bool) {
-    for mut e in saved_list() {
+/// title, or None if the note is gone (then it's forgotten). With `show` false they come back
+/// hidden (they were hidden when the app quit). If none of the saved notes can be found, the
+/// library is more likely not there yet (a drive still mounting) than every note deleted, so
+/// nothing is forgotten and this returns false to be tried again later.
+pub fn restore(app: &AppHandle, title: impl Fn(&str) -> Option<String>, show: bool) -> bool {
+    let saved = saved_list();
+    if !saved.is_empty() && !saved.iter().any(|e| title(&e.path).is_some() || e.stack.iter().any(|p| title(p).is_some())) {
+        return false;
+    }
+    for mut e in saved {
         e.stack.retain(|p| title(p).is_some());
         // The front note is gone but others were stacked behind it: the nearest comes forward.
         if title(&e.path).is_none() {
@@ -359,6 +396,7 @@ pub fn restore(app: &AppHandle, title: impl Fn(&str) -> Option<String>, show: bo
             None => forget(&e.path),
         }
     }
+    true
 }
 
 #[cfg(test)]
@@ -414,6 +452,19 @@ mod tests {
         forget_in(&key, "c.md");
         forget_in(&other, "b.md");
         assert!(saved_in(&key).is_empty());
+    }
+
+    #[test]
+    fn a_damaged_file_is_left_alone() {
+        let dir = std::env::temp_dir().join(format!("tinynotes-stickies-bad-{}-{}", std::process::id(), library::now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("stickies.json");
+        std::fs::write(&f, "{\"libraries\": {\"/x\": [").unwrap();
+        assert!(try_update_at(&f, "/x", |l| l.push(Entry { path: "a.md".into(), x: 0, y: 0, w: 1, h: 1, collapsed: false, stack: vec![] })).is_err());
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "{\"libraries\": {\"/x\": [");
+        std::fs::remove_file(&f).unwrap();
+        try_update_at(&f, "/x", |l| l.push(Entry { path: "a.md".into(), x: 0, y: 0, w: 1, h: 1, collapsed: false, stack: vec![] })).unwrap();
+        assert_eq!(read_saved_at(&f).unwrap().libraries["/x"].len(), 1);
     }
 
     #[test]

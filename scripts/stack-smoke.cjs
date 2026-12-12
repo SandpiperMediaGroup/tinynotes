@@ -30,6 +30,8 @@ const BOOKS = 'Reading/Books.md';
 
     // Notes behind show as title strips, furthest first, above the front note.
     assert.deepEqual(await page.locator('.stack-tab').allTextContents(), ['Books', 'Redirect map']);
+    assert.equal(await page.locator('#handle-title').textContent(), 'Launch day notes');
+    assert.ok(await page.locator('#handle-title').isVisible(), 'the front note shows its title in its strip');
     const fit = await page.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').pop()?.a);
     assert.deepEqual(fit, { collapsed: false, height: 420, min: 240 }, 'a restored stack keeps its size and gets a taller minimum');
     const [tabBox, handleBox] = [await page.locator('.stack-tab').last().boundingBox(), await page.locator('#note-handle').boundingBox()];
@@ -52,12 +54,16 @@ const BOOKS = 'Reading/Books.md';
     // Double-click the bottom-right corner: the default size, plus room for the strips.
     await page.locator('#size-reset').dblclick();
     assert.deepEqual(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').pop().a), { collapsed: false, height: 420, min: 240, width: 340 });
+    // On Windows the app passes on a double-click on the corner's resize border, for this note only.
+    await page.evaluate(() => { testState.calls.length = 0; testState.fire('size-reset', 'some-other-note'); testState.fire('size-reset', myLabel); });
+    assert.deepEqual(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').map(c => c.a)), [{ collapsed: false, height: 420, min: 240, width: 340 }]);
 
     // Click a strip: that note comes forward, the old front goes nearest behind.
     await page.locator('.stack-tab', { hasText: 'Books' }).click();
     await page.waitForFunction(() => document.querySelector('#title').textContent === 'Books');
     assert.ok(await page.evaluate(() => document.querySelector('#note').classList.contains('stack-swap')), 'switching animates');
     assert.deepEqual(await page.locator('.stack-tab').allTextContents(), ['Redirect map', 'Launch day notes']);
+    assert.equal(await page.locator('#handle-title').textContent(), 'Books', 'the front strip follows the new front note');
 
     // Rolled up: the strips stay, the window is the strip plus one per note behind.
     await page.locator('#note-handle').dblclick({ position: { x: 120, y: 10 } });
@@ -120,6 +126,15 @@ const BOOKS = 'Reading/Books.md';
     // Another note dragged over this one: an outline.
     await page.evaluate(() => testState.fire('stack-hover', ''));
     assert.ok(!(await page.evaluate(() => document.body.classList.contains('stack-target'))));
+
+    // A sticky note with no topics leaves no empty row under its title.
+    const plain = await browser.newPage({ viewport: { width: 340, height: 360 } });
+    plain.on('pageerror', e => errors.push(String(e)));
+    await plain.addInitScript(installMock, { files: { 'Inbox.md': { ago: 0, raw: 'Call Jo about the launch.\n' } } });
+    await plain.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + '?note=' + encodeURIComponent('Inbox.md'));
+    await plain.waitForFunction(() => document.querySelector('#title').textContent === 'Inbox');
+    assert.equal(await plain.locator('.note-meta').isVisible(), false, 'no topic row without topics');
+    assert.equal(await page.locator('.note-meta').isVisible(), true, 'the topic row shows when there are topics');
 
     assert.deepEqual(errors, []);
     console.log('stack smoke passed');

@@ -136,6 +136,27 @@ function splitRaw(raw) {
   return { head, body, crlf };
 }
 
+/** The text to save when `next` (with plain \n line breaks, as editors give it) replaces `base`
+ * (the file's text, whatever its line breaks). Only the part that was edited changes: untouched
+ * lines keep their \r\n or \n endings, and typed line breaks take the file's usual kind. So
+ * opening a Windows or mixed note and leaving it changes nothing. */
+function keepNewlines(base, next) {
+  if (!base.includes('\r')) return next;
+  const norm = base.replace(/\r\n?/g, '\n');
+  if (norm === next) return base;
+  const max = Math.min(norm.length, next.length);
+  let p = 0;
+  while (p < max && norm[p] === next[p]) p++;
+  let s = 0;
+  while (s < max - p && norm[norm.length - 1 - s] === next[next.length - 1 - s]) s++;
+  // Where position n of the normalized text is in the original.
+  const at = n => { let b = 0; for (let k = 0; k < n; k++) b += base[b] === '\r' && base[b + 1] === '\n' ? 2 : 1; return b; };
+  const crlf = (base.match(/\r\n/g) || []).length >= (base.match(/(^|[^\r])\n/g) || []).length;
+  const middle = next.slice(p, next.length - s).replace(/\n/g, crlf ? '\r\n' : '\n');
+  return base.slice(0, at(p)) + middle + base.slice(at(norm.length - s));
+}
+window.keepNewlines = keepNewlines; // for tests
+
 // ---- data ----
 
 async function loadAll() {
@@ -171,7 +192,11 @@ function viewTitle() {
 
 // ---- rendering: sidebar ----
 
+const sidebarMotionKey = el => el.dataset.topic != null ? `t${el.dataset.topic}` : `v${el.dataset.view}`;
 function renderSidebar() {
+  return motion.flip($('sidebar'), '#primary-nav > .nav-row, #topic-nav > .topic-row', sidebarMotionKey, renderSidebarNow);
+}
+function renderSidebarNow() {
   const counts = { recent: state.notes.length, stickies: state.notes.filter(n => state.stickies.has(n.path)).length, starred: state.notes.filter(n => n.starred).length, agents: state.notes.filter(n => n.agent).length };
   // Stickies, Starred and From Agents only show once they have notes (or are the open view).
   const shown = id => id === 'recent' || counts[id] > 0 || state.view.kind === id;
@@ -249,12 +274,15 @@ function toggleTopic(name) {
 }
 
 function setView(view) {
+  const switching = JSON.stringify(view) !== JSON.stringify(state.view);
   state.view = view;
   if (state.drawer) { state.drawer = false; applyPanes(); }
   store.set('view', view);
   if (state.query) closeSearch();
   renderSidebar();
-  renderList();
+  listSwitching = switching;
+  try { renderList(); } finally { listSwitching = false; }
+  if (switching) motion.fadeIn($('list'));
   renderHeader();
 }
 
@@ -330,7 +358,15 @@ function rowHtml(n, hit, group) {
   </div>`;
 }
 
+// Rows glide to their new places when notes arrive, leave or reorder, and new ones fade in. A newly
+// chosen view or topic fades in as a whole instead; search results just appear as you type.
+let listSwitching = false;
+const listMotionKey = el => el.dataset.path != null ? `p${el.dataset.path}` : `g${el.dataset.fold}`;
 function renderList() {
+  if (listSwitching || state.query || stickyPath) return renderListNow();
+  return motion.flip($('list'), '.row, .group-head', listMotionKey, renderListNow);
+}
+function renderListNow() {
   const list = $('list');
   let html = '';
   let count;
@@ -435,7 +471,8 @@ const editor = new Engine($('editor'), {
   onChange: body => save(body),
   onDirty: () => { editGen++; },
   onWikilink: target => openLink(target),
-  onLink: url => call('open_link', { url }).catch(() => {}),
+  // A Markdown link to a note (`[B](B.md)`, no scheme) opens that note; other links open outside.
+  onLink: url => isNoteLink(url) ? openLink(decodeURI(url), true) : call('open_link', { url }).catch(() => {}),
   askLink: () => askLink(),
   pickNote: (done, anchor) => openPicker({ anchor, placeholder: 'Link to note…', items: q => noteItems(q), onPick: item => done(item.title) }),
   linkItems: q => noteItems(q),
@@ -510,7 +547,7 @@ function showNote(data, opts = {}) {
     const r = document.createRange(); r.selectNodeContents(t);
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
   }
-  if (stickyPath) document.title = `${data.title} — TinyNotes`;
+  if (stickyPath) { document.title = `${data.title} — TinyNotes`; $('handle-title').textContent = data.title; }
   applyStickyColor();
 }
 
@@ -530,8 +567,7 @@ function clearNote() {
 function save(body) {
   const note = state.note;
   if (!note || note.readOnly) return state.saving;
-  const text = note.head + body;
-  const raw = note.crlf ? text.replace(/\n/g, '\r\n') : text;
+  const raw = keepNewlines(note.raw, note.head + body);
   if (raw === note.raw && !note.failed) return state.saving;
   note.raw = raw;
   state.saving = state.saving.then(async () => {
@@ -659,9 +695,13 @@ function renderBacklinks() {
   scheduleStatus();
 }
 
-async function openLink(target) {
+function isNoteLink(url) {
+  return !/^[a-z][a-z0-9+.-]*:/i.test(url) && /\.md$/i.test(url.split('#')[0]);
+}
+
+async function openLink(target, markdown = false) {
   try {
-    const path = await invoke('resolve_link', { target, from: state.note?.path || '' });
+    const path = await invoke('resolve_link', { target, from: state.note?.path || '', markdown });
     if (stickyPath) { await call('open_sticky', { path }); return; }
     await selectNote(path);
   } catch (err) {
@@ -672,7 +712,11 @@ async function openLink(target) {
 
 // Title edits: debounce, then retitle (which may rename a fresh note's file).
 let titleTimer = null;
-$('title').addEventListener('input', () => { clearTimeout(titleTimer); titleTimer = setTimeout(commitTitle, 700); });
+$('title').addEventListener('input', () => {
+  clearTimeout(titleTimer); titleTimer = setTimeout(commitTitle, 700);
+  // A stacked sticky note shows its title in its strip, so typing a new one changes it there too.
+  if (stickyPath) $('handle-title').textContent = $('title').textContent.replace(/\s+/g, ' ').trim();
+});
 $('title').addEventListener('blur', () => { clearTimeout(titleTimer); commitTitle(); });
 $('title').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); clearTimeout(titleTimer); commitTitle(); editor.focus(true); }
@@ -718,7 +762,8 @@ $('raw').addEventListener('blur', () => { clearTimeout(rawTimer); saveRaw(); });
 let rawTimer = null;
 function saveRaw() {
   const note = state.note;
-  if (!note || !state.rawMode || note.readOnly || ($('raw').value === note.raw && !note.failed)) return;
+  // The text box gives every line break as \n; compare and save against the file's own.
+  if (!note || !state.rawMode || note.readOnly || (keepNewlines(note.raw, $('raw').value) === note.raw && !note.failed)) return;
   const { head, body, crlf } = splitRaw($('raw').value);
   note.head = head; note.crlf = crlf;
   return save(body);
@@ -1179,6 +1224,22 @@ async function refresh() {
   return refreshing;
 }
 
+// Every save anywhere says which notes changed. A sticky note only cares about its own note, and
+// bursts (typing pauses in several windows, an agent writing many notes) are taken in together.
+let changedPaths = new Set(), changedAll = false, changedTimer = null;
+function libraryChanged(payload) {
+  const paths = payload?.paths;
+  if (!Array.isArray(paths)) { changedAll = true; TinyImages.clear(); }
+  else for (const p of paths) changedPaths.add(p);
+  clearTimeout(changedTimer);
+  changedTimer = setTimeout(() => {
+    const all = changedAll, mine = state.note && changedPaths.has(state.note.path);
+    changedPaths = new Set(); changedAll = false;
+    if (stickyPath && !all && !mine) return;
+    onLibraryChanged().then(applyStickyColor);
+  }, 150);
+}
+
 async function onLibraryChanged() {
   await refresh();
   const note = state.note;
@@ -1200,7 +1261,7 @@ async function onLibraryChanged() {
     if (!focused) { await rereadCurrent(); pane.scrollTop = top; }
   }
 }
-listen('notes-changed', () => onLibraryChanged().then(applyStickyColor));
+listen('notes-changed', e => libraryChanged(e.payload));
 // A sticky note opened, closed or joined a stack, or they were hidden or shown: update Stickies.
 if (!stickyPath) listen('stickies-changed', async () => {
   state.stickies = new Set(await invoke('open_sticky_notes').catch(() => []));
@@ -1298,10 +1359,14 @@ if (stickyPath) {
   };
   // Double-click the bottom-right corner: back to the default sticky note size.
   $('size-reset').hidden = false;
-  $('size-reset').addEventListener('dblclick', () => {
+  const resetSize = () => {
+    if (document.body.classList.contains('collapsed')) return;
     const extra = state.stack.length * TAB;
     invoke('collapse_note', { collapsed: false, height: 360 + extra, min: 180 + extra, width: 340 }).catch(() => {});
-  });
+  };
+  $('size-reset').addEventListener('dblclick', resetSize);
+  // On Windows the corner you grab is outside the page, so the app passes its double-click on.
+  listen('size-reset', e => { if (e.payload === myLabel) resetSize(); });
   // Right-click a strip (the front note's or one behind) to unstack that note, copy the stack, or
   // unstack all of it.
   for (const el of [$('note-handle'), $('stack-tabs')]) el.addEventListener('contextmenu', e => {
@@ -1623,19 +1688,21 @@ function applyPanes() {
   btn.setAttribute('aria-label', label);
   btn.title = `${label} (${mac ? '⌘\\' : 'Ctrl+\\'})`;
 }
+// Showing or hiding a pane: the panes beside it glide over (ui/motion.js).
+const movePanes = () => motion.sidebar($('sidebar'), [$('list-pane'), $('note-pane'), $('title-label')], applyPanes, { band: document.querySelector('header .head-side'), widths: [document.querySelector('header .head-left')] });
 function stepPanes() {
   const listShown = !document.body.classList.contains('no-list');
   if (compactMQ.matches) {
     if (!listShown) state.compactList = true; else state.drawer = !state.drawer;
-    applyPanes(); syncMenu(); return;
+    movePanes(); syncMenu(); return;
   }
   if (!sideRoom.matches) {
     if (listShown) state.drawer = !state.drawer; else state.panes = 2;
-    store.set('panes', state.panes); applyPanes(); syncMenu(); return;
+    store.set('panes', state.panes); movePanes(); syncMenu(); return;
   }
   state.panes = state.panes === 3 ? 2 : state.panes === 2 ? 1 : 3;
   store.set('panes', state.panes);
-  closeMenus(); applyPanes(); syncMenu();
+  closeMenus(); movePanes(); syncMenu();
 }
 $('panes-toggle').onclick = stepPanes;
 document.addEventListener('keydown', e => {
@@ -1688,9 +1755,17 @@ applyPanes();
 const TinyImages = (() => {
   const cache = new Map();
   const toSrc = p => /^https?:\/\//i.test(p) ? p : window.__TAURI__?.core?.convertFileSrc ? window.__TAURI__.core.convertFileSrc(p) : p;
+  // Images on the web load only when asked: fetching one tells its server the note was opened.
+  const allowed = new Set();
   async function fill(img) {
     const note = state.note?.path;
     if (!note || img.dataset.loading) return;
+    const ref = img.dataset.ref || '';
+    if (/^https?:\/\//i.test(ref)) {
+      if (allowed.has(ref)) img.src = ref;
+      else remote(img, ref);
+      return;
+    }
     img.dataset.loading = '1';
     const key = `${note}\n${img.dataset.ref}`;
     try {
@@ -1699,6 +1774,26 @@ const TinyImages = (() => {
       if (p) img.src = toSrc(p);
       else missing(img);
     } catch { missing(img); }
+  }
+  function remote(img, ref) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'note-img-remote';
+    let host = ref;
+    try { host = new URL(ref).host; } catch {}
+    b.textContent = `Load image from ${host}`;
+    b.title = ref;
+    b.contentEditable = 'false';
+    b.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
+    b.addEventListener('click', e => {
+      e.preventDefault(); e.stopPropagation();
+      allowed.add(ref);
+      const real = img.cloneNode(false);
+      delete real.dataset.loading;
+      real.src = ref;
+      b.replaceWith(real);
+    });
+    img.replaceWith(b);
   }
   // A file that can't be found shows as its name, not a broken-image icon.
   function missing(img) {
@@ -1746,7 +1841,6 @@ const TinyImages = (() => {
   }, true);
   return { scan, clear: () => cache.clear() };
 })();
-listen('notes-changed', () => TinyImages.clear()).catch?.(() => {});
 
 document.addEventListener('mousedown', e => {
   if (state.drawer && !e.target.closest('#sidebar, #panes-toggle, .menu')) { state.drawer = false; applyPanes(); }
@@ -1785,7 +1879,7 @@ function syncMenu() {
 function toggleSidebar() {
   if (sideRoom.matches && !compactMQ.matches) { state.panes = state.panes === 3 ? 2 : 3; store.set('panes', state.panes); }
   else state.drawer = !state.drawer;
-  applyPanes(); syncMenu();
+  movePanes(); syncMenu();
 }
 // A key can reach both the native menu and the page; act on it once.
 var lastMenu = { id: "", at: 0 };

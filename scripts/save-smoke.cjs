@@ -1,6 +1,7 @@
 // Saving safely, with a mocked backend: failed saves keep the text and keep the note open,
 // windows answer "save everything now" requests (quit, close, stack, switch folders), a reply
-// that arrives while typing doesn't wipe the typing, and find and replace with Unicode.
+// that arrives while typing doesn't wipe the typing, find and replace with Unicode, line
+// endings kept in Code style, Markdown links to notes, and sticky notes skipping other notes' saves.
 // Run with Playwright installed: node scripts/save-smoke.cjs
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -124,6 +125,38 @@ const { installMock } = require('./ui-mock.cjs');
     await page.waitForTimeout(100);
     assert.equal(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'save_note').length), saves);
 
+    // Line endings: opening a Windows (CRLF) or mixed note in Code style and leaving it changes
+    // nothing, and an edit keeps every untouched line's ending.
+    assert.equal(await page.evaluate(() => keepNewlines('a\r\nb\nc\r\n', 'a\nb\nc\n')), 'a\r\nb\nc\r\n');
+    assert.equal(await page.evaluate(() => keepNewlines('a\r\nb\nc\r\n', 'a\nbX\nc\n')), 'a\r\nbX\nc\r\n');
+    assert.equal(await page.evaluate(() => keepNewlines('a\r\nb\r\n', 'a\nb\nnew\n')), 'a\r\nb\r\nnew\r\n');
+    assert.equal(await page.evaluate(() => keepNewlines('a\nb\n', 'a\nb\nc\n')), 'a\nb\nc\n');
+    await page.evaluate(() => { testState.files['Windows.md'] = { m: Date.now(), raw: 'One\r\nTwo\nThree\r\n' }; testState.fire('library-switched'); });
+    await page.evaluate(() => testState.menu('mode:code'));
+    await page.locator('.row[data-path="Windows.md"]').first().click();
+    await page.waitForFunction(() => document.querySelector('#title').textContent === 'Windows');
+    await page.waitForSelector('#raw:not([hidden])');
+    const savesBefore = await page.evaluate(() => testState.calls.filter(c => c.cmd === 'save_note').length);
+    await page.locator('#raw').click();
+    await page.locator('#title').click();
+    await page.waitForTimeout(900);
+    assert.equal(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'save_note').length), savesBefore, 'leaving a CRLF note untouched saves nothing');
+    await page.locator('#raw').click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type('Four');
+    await page.evaluate(() => testState.fire('flush-request', 11));
+    await page.waitForFunction(() => testState.flushed?.some(f => f.id === 11));
+    assert.equal(await file('Windows.md'), 'One\r\nTwo\nThree\r\nFour');
+    await page.evaluate(() => testState.menu('mode:rich'));
+    await page.waitForSelector('#raw', { state: 'hidden' });
+
+    // A Markdown link to a note opens it, found from the linking note's folder.
+    await page.evaluate(() => window.tinyEditor.opts.onLink('Books.md'));
+    const linkCall = await page.evaluate(() => testState.calls.filter(c => c.cmd === 'resolve_link').pop().a);
+    assert.deepEqual([linkCall.target, linkCall.markdown, linkCall.from], ['Books.md', true, 'Windows.md']);
+    await page.waitForFunction(() => document.querySelector('#title').textContent === 'Books');
+    assert.equal(await page.evaluate(() => testState.calls.some(c => c.cmd === 'open_link')), false);
+
     // Sticky notes show save problems (and only problems).
     const sticky = await browser.newPage({ viewport: { width: 340, height: 360 } });
     await sticky.addInitScript(installMock);
@@ -135,6 +168,15 @@ const { installMock } = require('./ui-mock.cjs');
     await sticky.evaluate(() => window.tinyEditor.flush());
     await sticky.waitForFunction(() => document.querySelector('#notice').classList.contains('error'));
     assert.notEqual(await sticky.locator('#notice').evaluate(e => getComputedStyle(e).display), 'none');
+    // Another note's save doesn't make the sticky note read anything; its own note's does.
+    await sticky.waitForTimeout(300);
+    const reads = () => sticky.evaluate(() => testState.calls.filter(c => c.cmd === 'list_notes' || c.cmd === 'read_note').length);
+    const r0 = await reads();
+    await sticky.evaluate(() => testState.fire('notes-changed', { paths: ['Reading/Books.md'] }));
+    await sticky.waitForTimeout(400);
+    assert.equal(await reads(), r0, 'a sticky note skips changes to other notes');
+    await sticky.evaluate(p => testState.fire('notes-changed', { paths: [p] }), daily);
+    await sticky.waitForFunction(n => testState.calls.filter(c => c.cmd === 'list_notes' || c.cmd === 'read_note').length > n, r0);
     // Its X doesn't close it while the text is unsaved.
     await sticky.locator('#close-note').click({ force: true });
     await sticky.waitForTimeout(200);

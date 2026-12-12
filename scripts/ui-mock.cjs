@@ -92,7 +92,7 @@ function installMock(sample) {
           const backlinks = all().filter(n => n.path !== a.path && files[n.path].raw.includes(`[[${s.title}]]`)).map(n => ({ path: n.path, title: n.title, topics: n.topics }));
           return { ...s, raw: files[a.path].raw, props: props(files[a.path].raw), backlinks, revision: rev(files[a.path].raw), library: '/Users/you/Notes', readOnly: !!files[a.path].readOnly };
         }
-        case 'resolve_link': { const hit = Object.keys(files).find(p => stem(p).toLowerCase() === a.target.toLowerCase()); if (!hit) throw new Error('missing'); return hit; }
+        case 'resolve_link': { const hit = Object.keys(files).find(p => stem(p).toLowerCase() === a.target.replace(/\.md$/i, '').toLowerCase()); if (!hit) throw new Error('missing'); return hit; }
         case 'create_note': { const base = a.title || 'Untitled'; let p = `${base}.md`, i = 2; while (files[p]) p = `${base} ${i++}.md`; files[p] = { m: Date.now(), raw: a.topics.length ? `---\ntopics: [${a.topics.join(', ')}]\n---\n` : '' }; return { ...summary(p), raw: files[p].raw, props: props(files[p].raw), backlinks: [], revision: rev(files[p].raw), library: '/Users/you/Notes' }; }
         // testState.failSaves makes saves fail (a locked file, a full disk); saveDelay slows them.
         case 'save_note': {
@@ -119,7 +119,7 @@ function installMock(sample) {
           { id: 'codex', name: 'Codex', found: true, status: 'on', after: 'New Codex sessions will have it.' },
           { id: 'cursor', name: 'Cursor', found: false, status: 'off', after: '' }] }; return JSON.parse(JSON.stringify(testState.assistants));
         case 'set_ai_access': testState.assistants.on = a.on; return null;
-        case 'set_assistant': testState.assistants.apps.find(x => x.id === a.id).status = a.on ? 'on' : 'off'; return null;
+        case 'set_assistant': if (testState.assistantDelay) await sleep(testState.assistantDelay); if (testState.assistantNoop) return null; testState.assistants.apps.find(x => x.id === a.id).status = a.on ? 'on' : 'off'; return null;
         case 'app_info': return { version: '0.1.0', library: '/Users/you/Notes', mcp: { mcpServers: { tinynotes: { command: '/Applications/TinyNotes.app/Contents/MacOS/tinynotes', args: ['mcp'] } } } };
         case 'check_for_updates': return { current_version: '0.1.0', latest_version: '0.1.0', update_available: false };
         default: return null;

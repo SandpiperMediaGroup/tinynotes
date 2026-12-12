@@ -200,7 +200,7 @@ pub struct Assistant {
 pub struct AiAccess { on: bool, error: Option<String>, apps: Vec<Assistant> }
 
 #[tauri::command]
-pub fn ai_access() -> Res<AiAccess> {
+pub async fn ai_access() -> Res<AiAccess> {
     let exe = executable()?;
     let apps = targets().into_iter().map(|t| {
         let status = t.file.as_ref().map(|f| status_of(f, t.format, &exe)).unwrap_or("off");
@@ -211,14 +211,20 @@ pub fn ai_access() -> Res<AiAccess> {
     Ok(AiAccess { on: *state.as_ref().unwrap_or(&false), error: state.err(), apps })
 }
 
+// These commands run off the main thread (async), so a slow disk can't stall the windows while
+// the switch waits for its answer.
 #[tauri::command]
-pub fn set_ai_access(on: bool) -> Res<()> {
+pub async fn set_ai_access(on: bool) -> Res<()> {
+    write_ai_access(on)
+}
+
+fn write_ai_access(on: bool) -> Res<()> {
     let path = crate::library::data_dir().join("ai-access");
     crate::library::atomic_write(&path, if on { "on\n" } else { "off\n" })
 }
 
 #[tauri::command]
-pub fn set_assistant(id: String, on: bool) -> Res<()> {
+pub async fn set_assistant(id: String, on: bool) -> Res<()> {
     let target = targets().into_iter().find(|t| t.id == id).ok_or("Unknown app.")?;
     let file = target.file.ok_or("Couldn't find your home folder.")?;
     let exe = executable()?;
@@ -245,9 +251,9 @@ mod tests {
         let file = crate::library::data_dir().join("ai-access");
         let _ = std::fs::remove_file(&file);
         assert!(access_on(), "on by default");
-        set_ai_access(false).unwrap();
+        write_ai_access(false).unwrap();
         assert!(!access_on());
-        set_ai_access(true).unwrap();
+        write_ai_access(true).unwrap();
         assert!(access_on());
         // Anything but a clear on or off, like a half-written file, counts as off.
         for junk in ["", "of", "\u{0}\u{0}"] {
