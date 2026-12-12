@@ -38,25 +38,41 @@ fn score(n: &Note, words: &[String]) -> Option<i64> {
     Some(s)
 }
 
+/// `text` lowercased, with where each of its bytes came from in `text`: the start and end of the
+/// original character. Lowercasing can grow or shrink characters (`İ` becomes two, `ẞ` changes
+/// length), so offsets in the lowercased text can't be used on the original directly.
+fn lower_with_map(text: &str) -> (String, Vec<(usize, usize)>) {
+    let mut lower = String::with_capacity(text.len());
+    let mut map = Vec::with_capacity(text.len());
+    for (i, c) in text.char_indices() {
+        let end = i + c.len_utf8();
+        for l in c.to_lowercase() {
+            lower.push(l);
+            map.extend(std::iter::repeat_n((i, end), l.len_utf8()));
+        }
+    }
+    (lower, map)
+}
+
 /// A line of context around the first match in the body (or the preview for title-only hits).
 pub fn snippet(n: &Note, words: &[String]) -> Snippet {
     let body = &n.body;
-    let lower = body.to_lowercase();
-    // Lowercasing can change byte lengths for some scripts; only trust offsets when it didn't.
-    let aligned = lower.len() == body.len();
-    let found = words.iter().filter_map(|w| lower.find(w.as_str()).map(|i| (i, w.len()))).min();
-    let Some((i, len)) = found.filter(|_| aligned) else {
+    let (lower, map) = lower_with_map(body);
+    let found = words.iter().filter(|w| !w.is_empty()).filter_map(|w| lower.find(w.as_str()).map(|i| (i, w.len()))).min();
+    let Some((li, llen)) = found else {
         return Snippet { pre: n.preview.clone(), hit: String::new(), post: String::new() };
     };
+    // The match in the original text: from the start of its first character to the end of its last.
+    let (i, end_hit) = (map[li].0, map[li + llen - 1].1);
     let line_start = body[..i].rfind('\n').map(|p| p + 1).unwrap_or(0);
-    let line_end = body[i..].find('\n').map(|p| i + p).unwrap_or(body.len());
+    let line_end = body[end_hit..].find('\n').map(|p| end_hit + p).unwrap_or(body.len());
     let mut start = line_start.max(i.saturating_sub(60));
     while !body.is_char_boundary(start) { start += 1; }
-    let mut end = line_end.min(i + len + 140);
+    let mut end = line_end.min(end_hit + 140).max(end_hit);
     while !body.is_char_boundary(end) { end -= 1; }
     let tidy = |s: &str| crate::links::plain(s).trim_start_matches(['#', '>', '-', '*', ' ']).to_string();
     let pre = format!("{}{}", if start > line_start { "…" } else { "" }, tidy(&body[start..i]));
-    Snippet { pre, hit: body[i..i + len].to_string(), post: crate::links::plain(&body[i + len..end]) }
+    Snippet { pre, hit: body[i..end_hit].to_string(), post: crate::links::plain(&body[end_hit..end]) }
 }
 
 pub fn search(lib: &Library, query: &str, limit: usize) -> Vec<Hit> {
@@ -96,6 +112,21 @@ mod tests {
         assert_eq!(search(&lib, "#ops", 10).len(), 1);
         assert!(search(&lib, "  ", 10).is_empty());
         assert!(search(&lib, "zzz", 10).is_empty());
+    }
+
+    #[test]
+    fn unicode_that_changes_length_when_lowercased() {
+        // "İ" lowercases to two characters and "ẞ" to a shorter one: the total length can match
+        // while the character boundaries don't.
+        let root = temp_library(&[("A.md", "İaẞ"), ("B.md", "xİİİ ab ẞẞẞ"), ("C.md", "Straße ΣΑΣ")]);
+        let lib = Library::load(&root);
+        let hits = search(&lib, "a", 10);
+        assert_eq!(hits.len(), 3);
+        for h in &hits { assert_eq!(h.snippet.hit.to_lowercase(), "a"); }
+        let b = search(&lib, "ab", 10);
+        assert_eq!(b[0].snippet.hit, "ab");
+        assert_eq!(b[0].snippet.pre, "xİİİ ");
+        assert_eq!(search(&lib, "i̇", 10).iter().map(|h| h.path.as_str()).collect::<Vec<_>>().len(), 2);
     }
 
     #[test]

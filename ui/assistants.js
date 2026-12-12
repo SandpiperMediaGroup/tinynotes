@@ -37,9 +37,11 @@ window.tinyAssistants = (() => {
   }
 
   async function render(list, status) {
-    let access = { on: true, apps: [] };
+    let access = { on: false, apps: [] };
     try { access = await invoke("ai_access"); } catch (err) { status.textContent = String(err); status.hidden = false; }
     const say = text => { status.textContent = text; status.hidden = !text; };
+    // A setting that can't be read counts as off until it's set again.
+    if (access.error) say(`${access.error} AI access is off until you turn it on again.`);
     const redo = () => render(list, status);
     list.replaceChildren();
 

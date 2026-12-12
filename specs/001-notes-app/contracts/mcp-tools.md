@@ -18,7 +18,7 @@ All results are `content: [{type: "text", text}]`; the text is JSON for reads. E
 | `search_notes` | `query`, `limit?` (default 20) | `[{path, title, topics, snippet}]`, title matches first. |
 | `read_note` | `path` or `title` | `{path, title, topics, properties, body, backlinks}`. |
 | `create_note` | `title`, `body?`, `topics?` (array) | `{path}`. Fails if a note with that title already exists, naming it. |
-| `update_note` | `path`, and any of `body` (replace), `append` (adds a paragraph at the end), `title`, `add_topics`, `remove_topics` | `{path}`. `body` and `append` together are rejected. |
+| `update_note` | `path`, and any of `body` (replace), `append` (adds a paragraph at the end), `title`, `add_topics`, `remove_topics` | `{path}`. `body` and `append` together are rejected. The whole request is checked first and written once, so a rejected request changes nothing. A new `title` is written as the `title` property; the path never changes. |
 | `star_note` | `path`, `starred` (bool) | `{path}`. |
 
 Compatibility: this is version 1 of the contract. Future tools are additive; existing argument names

@@ -64,6 +64,7 @@ pub fn init(_app: &AppHandle) -> bool {
 #[cfg(windows)]
 fn start_menu_shortcut() -> windows::core::Result<bool> {
     use windows::core::{Interface, HSTRING, PWSTR};
+    use windows::Win32::Foundation::E_OUTOFMEMORY;
     use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
     use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemAlloc, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
@@ -89,6 +90,7 @@ fn start_menu_shortcut() -> windows::core::Result<bool> {
         // (freed by PROPVARIANT's Drop via PropVariantClear).
         let wide: Vec<u16> = AUMID.encode_utf16().chain(Some(0)).collect();
         let buf = CoTaskMemAlloc(wide.len() * 2) as *mut u16;
+        if buf.is_null() { return Err(windows::core::Error::from(E_OUTOFMEMORY)); }
         std::ptr::copy_nonoverlapping(wide.as_ptr(), buf, wide.len());
         let mut pv = PROPVARIANT::default();
         (*pv.Anonymous.Anonymous).vt = VT_LPWSTR;

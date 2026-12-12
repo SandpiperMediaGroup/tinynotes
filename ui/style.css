@@ -328,7 +328,7 @@ body.wide-notes #note { max-width: none; }
 .sticky-note { --bg: var(--note-bg); --bg-hover: var(--note-hover); }
 /* A sticky note is one color; its strip is the same color a small step darker (or lighter in dark). */
 body.sticky-note { background: var(--note-surface); }
-.sticky-note header, .sticky-note #sidebar, .sticky-note #list-pane, .sticky-note #notice, .sticky-note #backlinks, .sticky-note #props, .sticky-note #no-note { display: none !important; }
+.sticky-note header, .sticky-note #sidebar, .sticky-note #list-pane, .sticky-note #notice:not(.error), .sticky-note #backlinks, .sticky-note #props, .sticky-note #no-note { display: none !important; }
 #note-handle { position: relative; height: 24px; flex: none; cursor: grab; background: var(--note-strip); }
 #note-handle:active { cursor: grabbing; }
 #new-sticky { position: absolute; top: 2px; left: 4px; width: 20px; height: 20px; border-radius: 0; opacity: .4; }

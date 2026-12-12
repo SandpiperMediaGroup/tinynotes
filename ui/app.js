@@ -65,11 +65,13 @@ function topicIcon(topic) {
 
 // A small toast at the bottom of the window: it doesn't push anything down, fades after a few
 // seconds (longer for errors to read), stays while the pointer is on it, and closes on click.
-function notice(text) {
+function notice(text, error = false) {
   const n = $('notice');
   clearTimeout(notice.timer);
   if (!text) { n.classList.remove('show'); return; }
   n.textContent = text;
+  // Sticky notes only show problems, such as a save that failed.
+  n.classList.toggle('error', !!error);
   n.hidden = false;
   requestAnimationFrame(() => n.classList.add('show'));
   const hide = () => { n.classList.remove('show'); };
@@ -421,6 +423,7 @@ state.rawMode = state.mode === 'code';
 const editor = new Engine($('editor'), {
   revealSyntax: state.mode === 'markdown',
   onChange: body => save(body),
+  onDirty: () => { editGen++; },
   onWikilink: target => openLink(target),
   onLink: url => call('open_link', { url }).catch(() => {}),
   askLink: () => askLink(),
@@ -448,11 +451,14 @@ function askLink() {
 
 async function selectNote(path, opts = {}) {
   if (!path) return;
-  editor.flush();
-  await state.saving;
+  // Unsaved edits stay on screen: the note doesn't change until they're saved.
+  if (!(await leaveNote())) return;
+  const seq = ++selectNote.seq;
   let data;
   try { data = await invoke('read_note', { path }); }
   catch (err) { notice(String(err)); return; }
+  // A later click won while this one was reading.
+  if (seq !== selectNote.seq) return;
   const switching = state.selected !== path;
   state.selected = path;
   state.compactList = false;
@@ -460,6 +466,8 @@ async function selectNote(path, opts = {}) {
   if (switching) replay($('note'), 'note-enter');
   for (const row of $('list').querySelectorAll('.row')) row.setAttribute('aria-selected', String(row.dataset.path === path));
 }
+
+selectNote.seq = 0;
 
 /** Restart a one-shot CSS animation on an element that stays in the page. */
 function replay(el, cls) {
@@ -470,14 +478,16 @@ function replay(el, cls) {
 
 function showNote(data, opts = {}) {
   const { head, body, crlf } = splitRaw(data.raw);
-  state.note = { ...data, head, crlf };
+  // `saved` is the text last known to be in the file; `raw` is the text last sent to be saved.
+  state.note = { ...data, head, crlf, saved: data.raw, failed: false };
   $('note').hidden = false;
   $('no-note').hidden = true;
   if (document.activeElement !== $('title') || opts.force) $('title').textContent = data.title;
   renderChips();
   renderProps();
-  if (state.rawMode) { $('raw').value = data.raw; }
-  else editor.load(body, data.title);
+  if (state.rawMode) { $('raw').value = data.raw; $('raw').readOnly = !!data.readOnly; }
+  else editor.load(body, data.title, { readOnly: !!data.readOnly });
+  if (data.readOnly) notice('This note isn’t saved as UTF-8 text, so it’s read-only here.');
   $('editor').hidden = state.rawMode;
   $('raw').hidden = !state.rawMode;
   renderBacklinks();
@@ -503,27 +513,89 @@ function clearNote() {
   renderHeader();
 }
 
+// Saving. Saves run one at a time, in order. One that fails leaves the note unsaved: the text
+// stays in the editor, marked to save again, and leaving the note, closing its window or quitting
+// waits until it's saved (or the user chooses to lose it).
 function save(body) {
   const note = state.note;
-  if (!note) return;
+  if (!note || note.readOnly) return state.saving;
   const text = note.head + body;
   const raw = note.crlf ? text.replace(/\n/g, '\r\n') : text;
-  if (raw === note.raw) return;
+  if (raw === note.raw && !note.failed) return state.saving;
   note.raw = raw;
-  const path = note.path;
   state.saving = state.saving.then(async () => {
     try {
-      const r = await invoke('save_note', { path, raw, expectedModified: note.modified });
-      if (state.note?.path === path) state.note.modified = r.modified;
+      const r = await invoke('save_note', { path: note.path, raw, expectedRevision: note.revision, library: note.library });
+      note.saved = raw;
+      note.revision = r.revision;
+      note.modified = r.modified;
+      note.failed = false;
       if (r.notice) notice(r.notice);
-    } catch (err) { notice(String(err)); }
+    } catch (err) {
+      // Only the newest text matters: an older save failing doesn't undo a newer one.
+      if (note.raw === raw) {
+        note.failed = true;
+        note.raw = note.saved;
+        if (state.note === note && !state.rawMode) editor.markDirty();
+      }
+      notice(`Couldn’t save “${note.title}”. Your text is still here. ${err}`, true);
+    }
   });
   return state.saving;
 }
 
+/** Saves everything typed in this window (text, Code style text and title) and waits for it.
+ * True when nothing is left unsaved. */
+async function flushAll() {
+  clearTimeout(titleTimer); clearTimeout(rawTimer);
+  if (state.rawMode) saveRaw(); else editor.flush();
+  await state.saving;
+  const titled = await commitTitle();
+  await state.saving;
+  const note = state.note;
+  return !note || note.readOnly || (!note.failed && titled !== false && (state.rawMode || !editor.dirty));
+}
+
+/** Before showing another note (or none): true once this one is saved. */
+async function leaveNote() {
+  if (await flushAll()) return true;
+  notice('Your last edits couldn’t be saved, so this note stays open. Check the notes folder, then try again.', true);
+  return false;
+}
+
+// Anything typed bumps this, so a reply that arrives later can tell the text moved on meanwhile.
+let editGen = 0;
+
+/** Shows the note again as it is on disk, unless its text was edited while reading: then only
+ * what can't clash with those edits is taken (path, title, properties, revision). */
 async function rereadCurrent(opts = {}) {
-  if (!state.note) return;
-  try { showNote(await invoke('read_note', { path: state.note.path }), opts); } catch {}
+  const note = state.note;
+  if (!note) return;
+  const gen = editGen;
+  let data;
+  try { data = await invoke('read_note', { path: note.path }); } catch { return; }
+  if (state.note !== note) return;
+  if (gen === editGen && !editor.dirty && !note.failed) { showNote(data, opts); return; }
+  adoptFromDisk(note, data);
+}
+
+/** Takes a newer version's path, title, properties and front matter while keeping the text being
+ * edited. In Code style the whole file is being edited, so only the path and title are taken;
+ * the next save then keeps the other version as a conflict copy. */
+function adoptFromDisk(note, data) {
+  const renamed = note.path !== data.path;
+  Object.assign(note, { path: data.path, title: data.title, topics: data.topics, ownTopics: data.ownTopics, starred: data.starred,
+    agent: data.agent, props: data.props, backlinks: data.backlinks, modified: data.modified });
+  if (!state.rawMode) {
+    const { head, crlf } = splitRaw(data.raw);
+    Object.assign(note, { head, crlf, revision: data.revision, saved: data.raw, raw: data.raw });
+    editor.retitlePrefix?.(data.title);
+    editor.markDirty();
+    editor.flush();
+  }
+  if (document.activeElement !== $('title')) $('title').textContent = data.title;
+  if (renamed) state.selected = data.path;
+  renderChips(); renderProps(); renderBacklinks(); renderHeader();
 }
 
 function renderChips() {
@@ -552,10 +624,9 @@ function renderChips() {
 
 async function setTopics(topics) {
   if (!state.note) return;
-  editor.flush();
-  await state.saving;
+  if (!(await leaveNote())) return;
   try {
-    await call('set_note_topics', { path: state.note.path, topics });
+    await call('set_note_topics', { path: state.note.path, topics, library: state.note.library });
     await rereadCurrent();
     await refresh();
   } catch {}
@@ -596,33 +667,39 @@ $('title').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); clearTimeout(titleTimer); commitTitle(); editor.focus(true); }
 });
 $('title').addEventListener('paste', e => { e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s+/g, ' ')); });
-let titleChain = Promise.resolve();
+let titleChain = Promise.resolve(true);
 function commitTitle() {
   // One retitle at a time: Enter and the blur that follows must not both rename the same file.
   titleChain = titleChain.then(retitle, retitle);
   return titleChain;
 }
+/** Saves a new title. True when there was nothing to do or it was saved. */
 async function retitle() {
   const note = state.note;
-  if (!note) return;
+  if (!note || note.readOnly) return true;
   const title = $('title').textContent.replace(/\s+/g, ' ').trim();
-  if (!title) { if (document.activeElement !== $('title')) $('title').textContent = note.title; return; }
-  if (title === note.title) return;
-  editor.flush();
+  if (!title) { if (document.activeElement !== $('title')) $('title').textContent = note.title; return true; }
+  if (title === note.title) return true;
+  if (state.rawMode) saveRaw(); else editor.flush();
   await state.saving;
+  if (note.failed) return false;
   try {
-    const r = await invoke('set_title', { path: note.path, title });
+    const r = await invoke('set_title', { path: note.path, title, library: note.library });
+    // From here on, saves go to the note's new path, even before it's read again.
+    const moved = r.path !== note.path;
+    note.path = r.path;
     state.selected = r.path;
-    if (stickyPath && r.path !== note.path) history.replaceState(null, '', '?note=' + encodeURIComponent(r.path));
-    const data = await invoke('read_note', { path: r.path });
+    if (stickyPath && moved) history.replaceState(null, '', '?note=' + encodeURIComponent(r.path));
     const focused = document.activeElement === $('title');
-    if (state.note === note) showNote(data);
+    if (state.note === note) await rereadCurrent();
     if (focused) $('title').focus();
     await refresh();
-  } catch (err) { notice(String(err)); }
+    return true;
+  } catch (err) { notice(String(err), true); return false; }
 }
 
 $('raw').addEventListener('input', () => {
+  editGen++;
   clearTimeout(rawTimer);
   rawTimer = setTimeout(saveRaw, 700);
 });
@@ -630,7 +707,7 @@ $('raw').addEventListener('blur', () => { clearTimeout(rawTimer); saveRaw(); });
 let rawTimer = null;
 function saveRaw() {
   const note = state.note;
-  if (!note || !state.rawMode || $('raw').value === note.raw) return;
+  if (!note || !state.rawMode || note.readOnly || ($('raw').value === note.raw && !note.failed)) return;
   const { head, body, crlf } = splitRaw($('raw').value);
   note.head = head; note.crlf = crlf;
   return save(body);
@@ -638,8 +715,7 @@ function saveRaw() {
 
 async function setMode(mode) {
   if (!MODES.includes(mode) || mode === state.mode) return;
-  if (state.rawMode) saveRaw(); else editor.flush();
-  await state.saving;
+  if (!(await leaveNote())) return;
   state.mode = mode;
   store.set('editMode', mode);
   editor.setReveal?.(mode === 'markdown');
@@ -655,8 +731,8 @@ for (const b of $('note-menu').querySelectorAll('[data-mode]')) b.onclick = () =
 $('star-toggle').onclick = () => toggleStar(state.note?.path, !state.note?.starred);
 async function toggleStar(path, on) {
   if (!path) return;
-  if (state.note?.path === path) { editor.flush(); await state.saving; }
-  try { await call('set_starred', { path, starred: on }); if (state.note?.path === path) await rereadCurrent(); await refresh(); } catch {}
+  if (state.note?.path === path && !(await leaveNote())) return;
+  try { await call('set_starred', { path, starred: on, library: state.note?.path === path ? state.note.library : state.lib?.root }); if (state.note?.path === path) await rereadCurrent(); await refresh(); } catch {}
 }
 $('copy-note').onclick = () => { closeMenus(); copyNote(); };
 $('sticky-open').onclick = () => { closeMenus(); state.note && call('open_sticky', { path: state.note.path }).catch(() => {}); };
@@ -674,9 +750,9 @@ $('wide-toggle').onclick = () => { closeMenus(); setWide(!state.wide); };
 $('reveal-note').onclick = () => { closeMenus(); state.note && call('reveal_note', { path: state.note.path }).catch(() => {}); };
 $('trash-note').onclick = () => { closeMenus(); state.note && trash(state.note.path); };
 async function trash(path) {
-  if (state.note?.path === path) { editor.flush(); await state.saving; }
+  if (state.note?.path === path) await flushAll();
   try {
-    await call('trash_note', { path });
+    await call('trash_note', { path, library: state.lib?.root });
     if (state.note?.path === path) clearNote();
     notice('Moved to trash');
     await refresh();
@@ -687,8 +763,7 @@ async function trash(path) {
 
 async function newNote() {
   if (!state.lib?.chosen || state.lib.missing) return;
-  editor.flush();
-  await state.saving;
+  if (!(await leaveNote())) return;
   const topics = state.view.kind === 'topic' ? [state.view.topic] : [];
   try {
     const data = await call('create_note', { title: 'Untitled', topics });
@@ -850,7 +925,7 @@ $('topic-menu').onclick = async e => {
       return;
     }
     closeMenus();
-    if (state.note) { editor.flush(); await state.saving; }
+    if (state.note && !(await leaveNote())) return;
     try {
       await call('remove_topic', { name });
       if (state.view.kind === 'topic' && under(state.view.topic, name)) setView({ kind: 'recent' });
@@ -937,7 +1012,7 @@ function inlineTopicInput({ parent, rename }) {
         if (rename) {
           const base = rename.includes('/') ? rename.slice(0, rename.lastIndexOf('/') + 1) : '';
           const newName = base + value;
-          if (state.note) { editor.flush(); await state.saving; }
+          if (state.note && !(await leaveNote())) return;
           await call('rename_topic', { name: rename, newName });
           if (state.view.kind === 'topic' && under(state.view.topic, rename)) state.view = { kind: 'topic', topic: newName + state.view.topic.slice(rename.length) };
           await rereadCurrent();
@@ -1035,6 +1110,8 @@ async function pickFolder() {
   } catch {}
 }
 async function librarySwitched() {
+  // The edits were saved (or the user chose to lose them) before the folder changed.
+  editor.load('', '');
   clearNote();
   state.view = { kind: 'recent' };
   await refresh();
@@ -1083,6 +1160,8 @@ async function onLibraryChanged() {
   const summary = state.notes.find(n => n.path === note.path);
   if (!summary) {
     if (!state.lib?.chosen) return;
+    // Text that isn't saved yet is kept: the next save writes the note back.
+    if (editor.dirty || note.failed || note.raw !== note.saved) return;
     notice('This note was moved or deleted outside TinyNotes.');
     clearNote();
     return;
@@ -1102,7 +1181,12 @@ if (!stickyPath) listen('stickies-changed', async () => {
   renderSidebar(); if (state.view.kind === 'stickies') renderList();
 });
 listen('new-note', () => newNote());
-listen('flush-before-quit', () => editor.flush());
+// Quitting, closing this window, stacking it or switching folders: save everything, then say so.
+listen('flush-request', async e => {
+  let ok = false;
+  try { ok = await flushAll(); } catch {}
+  invoke('flush_done', { id: e.payload, ok }).catch(() => {});
+});
 window.addEventListener('blur', () => editor.flush());
 window.addEventListener('beforeunload', () => editor.flush());
 
@@ -1116,7 +1200,7 @@ document.addEventListener('keydown', e => {
   else if (mod && key === 'n' && !e.shiftKey && stickyPath) { e.preventDefault(); newSticky(); }
   else if (mod && key === 'n' && !e.shiftKey && !stickyPath) { e.preventDefault(); runMenu('new-note'); }
   else if (mod && key === ',') { e.preventDefault(); runMenu('settings'); }
-  else if (mod && key === 'w' && stickyPath) { e.preventDefault(); editor.flush(); state.saving.then(() => invoke('close_note')); }
+  else if (mod && key === 'w' && stickyPath) { e.preventDefault(); closeSticky(); }
   else if (mod && e.shiftKey && key === 'm' && state.note) { e.preventDefault(); setMode(MODES[(MODES.indexOf(state.mode) + 1) % MODES.length]); }
   else if (e.key === 'Escape') closeMenus();
 });
@@ -1132,7 +1216,7 @@ if (stickyPath) {
   });
   // A double-click collapses the note to its title strip.
   $('note-handle').addEventListener('dblclick', e => { if (!e.target.closest('button')) toggleCollapsed(); });
-  $('close-note').onclick = () => { editor.flush(); state.saving.then(() => invoke('close_note')); };
+  $('close-note').onclick = () => closeSticky();
   $('new-sticky').onclick = newSticky;
   $('copy-sticky').onclick = () => copyNote();
   // Double-click the bottom-right corner: back to the default sticky note size.
@@ -1184,6 +1268,11 @@ function dragWindow(e) {
   el.addEventListener('pointermove', move);
   el.addEventListener('pointerup', up);
   el.addEventListener('pointercancel', up);
+}
+
+/** X or Cmd+W on a sticky note: it closes once its text is saved. */
+async function closeSticky() {
+  if (await leaveNote()) invoke('close_note').catch(() => {});
 }
 
 // ---- stacks ----
@@ -1250,8 +1339,7 @@ function tabDown(e) {
 
 async function bringForward(path) {
   endPreview();
-  editor.flush();
-  await state.saving;
+  if (!(await leaveNote())) return;
   try { await invoke('stack_front', { path }); } catch { return; }
   await loadStack(true);
   replay($('note'), 'stack-swap');
@@ -1309,8 +1397,7 @@ const startCollapsed = new URLSearchParams(location.search).has('collapsed');
 
 /** The + on a sticky note: a new note in the same topics, as a sticky note beside this one. */
 async function newSticky() {
-  editor.flush();
-  await state.saving;
+  await flushAll();
   try { await call('new_sticky', { topics: state.note?.ownTopics || [] }); } catch {}
 }
 
@@ -1335,7 +1422,7 @@ function toggleCollapsed(force) {
 // same for every open sticky note, one after another.
 
 async function noteForCopy(path) {
-  if (path === state.note?.path) { editor.flush(); await state.saving; }
+  if (path === state.note?.path) await flushAll();
   const data = await invoke('read_note', { path });
   const { body } = splitRaw(data.raw);
   const image = ref => invoke('image_data', { note: path, target: ref });
@@ -1550,13 +1637,18 @@ const TinyImages = (() => {
   const imageFiles = dt => [...(dt?.files || [])].filter(f => /^image\//.test(f.type));
   const b64 = f => new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = fail; r.readAsDataURL(f); });
   async function addImages(files) {
-    const note = state.note?.path;
+    const current = state.note, note = current?.path;
     if (!note || !files.length) return;
     for (const f of files) {
       const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
       const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', ' ');
       const name = f.name && f.name !== 'image.png' ? f.name : `Pasted image ${stamp}.${ext}`;
-      try { editor.cmd('image', await invoke('save_image', { note, name, data: await b64(f) })); }
+      try {
+        const link = await invoke('save_image', { note, name, data: await b64(f), library: current.library });
+        // The link goes only into the note the image was saved beside.
+        if (state.note !== current) { notice(`The image was saved beside “${current.title}”, which is no longer open.`); return; }
+        editor.cmd('image', link);
+      }
       catch (err) { notice(`Couldn’t add the image: ${err}`); }
     }
   }
@@ -1705,7 +1797,7 @@ if (document.body.classList.contains('own-titlebar')) {
       : !e.altKey && !e.shiftKey && k === 'q' ? 'quit' : null;
     if (!id) return;
     e.preventDefault();
-    if (id === 'quit') { editor.flush(); state.saving.then(() => invoke('quit_app')); } else runMenu(id);
+    if (id === 'quit') invoke('quit_app'); else runMenu(id);
   });
 }
 
@@ -1737,8 +1829,7 @@ $('note-pane').addEventListener('scroll', markScrolled, { passive: true });
 async function newNoteTitled(title) {
   title = title.trim();
   if (!title || !state.lib?.chosen || state.lib.missing) return;
-  editor.flush();
-  await state.saving;
+  if (!(await leaveNote())) return;
   const topics = state.view.kind === 'topic' ? [state.view.topic] : [];
   try {
     const data = await call('create_note', { title, topics });

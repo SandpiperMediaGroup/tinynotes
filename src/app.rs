@@ -17,13 +17,80 @@ use tauri_plugin_dialog::DialogExt;
 
 static QUIT_FLUSHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+// ---- saving before windows go away ----
+// Quitting, closing a sticky note, stacking one onto another and switching folders all first ask
+// the windows involved to save everything typed (editor, Code style text, title) and wait for
+// each to answer that it did. A window that can't save, or doesn't answer, stops the step until
+// the user chooses to go ahead anyway.
+
+static FLUSH_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// Requests waiting for answers: request id → where each window's (label, saved) answer goes.
+type Waiting = std::collections::HashMap<u64, std::sync::mpsc::Sender<(String, bool)>>;
+static FLUSHES: Mutex<Option<Waiting>> = Mutex::new(None);
+
+/// The windows that edit notes: the main window and every sticky note.
+pub fn editing_windows(app: &AppHandle) -> Vec<String> {
+    app.webview_windows().into_keys().filter(|l| l == "main" || stickies::is_sticky(l)).collect()
+}
+
+/// Asks these windows to save and waits for their answers. Returns the ones that couldn't save
+/// or didn't answer in time. Never call it on the main thread: the answers arrive there.
+pub fn flush_windows(app: &AppHandle, labels: &[String]) -> Vec<String> {
+    if labels.is_empty() { return Vec::new(); }
+    let id = FLUSH_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let (tx, rx) = std::sync::mpsc::channel();
+    if let Ok(mut f) = FLUSHES.lock() { f.get_or_insert_with(Default::default).insert(id, tx); }
+    for label in labels { let _ = app.emit_to(label.as_str(), "flush-request", id); }
+    let mut pending: HashSet<String> = labels.iter().cloned().collect();
+    let mut failed = Vec::new();
+    // Long enough for a slow network or cloud drive; a window that never answers counts as failed.
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while !pending.is_empty() {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left) {
+            Ok((label, ok)) => { if pending.remove(&label) && !ok { failed.push(label); } }
+            Err(_) => break,
+        }
+    }
+    if let Ok(mut f) = FLUSHES.lock() { if let Some(m) = f.as_mut() { m.remove(&id); } }
+    failed.extend(pending);
+    failed
+}
+
+/// A window's answer to `flush-request`: whether everything it had was saved.
+#[tauri::command]
+fn flush_done(window: tauri::WebviewWindow, id: u64, ok: bool) {
+    if let Ok(f) = FLUSHES.lock() {
+        if let Some(tx) = f.as_ref().and_then(|m| m.get(&id)) { let _ = tx.send((window.label().to_string(), ok)); }
+    }
+}
+
+/// Asks before a step that would throw away edits that couldn't be saved. Not on the main thread.
+pub fn confirm_unsaved(app: &AppHandle, message: &str, go: &str) -> bool {
+    use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
+    show(app);
+    app.dialog().message(message).title("Some edits aren't saved").kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(go.to_string(), "Cancel".to_string()))
+        .blocking_show()
+}
+
 #[derive(Default)]
 struct Shared(Mutex<Option<Library>>);
 
 impl Shared {
     /// Runs `f` on the current library, loading it if needed (or if the chosen folder changed).
     fn with<R>(&self, f: impl FnOnce(&mut Library) -> Res<R>) -> Res<R> {
+        self.with_in(None, f)
+    }
+
+    /// Like `with`, for a change to a note a window loaded from `library` (the folder it came
+    /// from, as `read_note` reported it). If the notes folder has changed since, the change is
+    /// refused rather than written to a note with the same path in the other folder.
+    fn with_in<R>(&self, library: Option<&str>, f: impl FnOnce(&mut Library) -> Res<R>) -> Res<R> {
         let root = library::require_root()?;
+        if library.is_some_and(|l| l != root.to_string_lossy()) {
+            return Err("This note is from a notes folder that is no longer open, so the change wasn't made.".into());
+        }
         let mut guard = self.0.lock().map_err(|_| "TinyNotes is busy. Try again.".to_string())?;
         if guard.as_ref().is_none_or(|l| l.root != root) {
             *guard = Some(Library::load(&root));
@@ -53,7 +120,7 @@ pub fn run(background: bool) {
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
             stickies::open_sticky_notes,
-            library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
+            flush_done, library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
             create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
             open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
@@ -121,9 +188,20 @@ pub fn run(background: bool) {
                     let _ = window.hide();
                 }
                 // Closing a sticky note (X, Cmd+W, Alt+F4) means it shouldn't come back after a
-                // restart. Quitting keeps them, like Windows Sticky Notes.
-                WindowEvent::CloseRequested { .. } if stickies::is_sticky(window.label()) && !quitting => {
-                    if let Some(w) = window.app_handle().get_webview_window(window.label()) { stickies::forget_window(&w); }
+                // restart. Quitting keeps them, like Windows Sticky Notes. The note saves first;
+                // if it can't, the window stays unless the user chooses to close it anyway.
+                WindowEvent::CloseRequested { api, .. } if stickies::is_sticky(window.label()) && !quitting => {
+                    api.prevent_close();
+                    let app = window.app_handle().clone();
+                    let label = window.label().to_string();
+                    std::thread::spawn(move || {
+                        let failed = flush_windows(&app, std::slice::from_ref(&label));
+                        if !failed.is_empty() && !confirm_unsaved(&app, "This sticky note has edits that couldn't be saved. Close it anyway and lose them?", "Close anyway") { return; }
+                        if let Some(w) = app.get_webview_window(&label) {
+                            stickies::forget_window(&w);
+                            let _ = w.destroy();
+                        }
+                    });
                 }
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) if stickies::is_sticky(window.label()) && !quitting => {
                     if let Some(w) = window.app_handle().get_webview_window(window.label()) { stickies::remember(&w); }
@@ -139,15 +217,18 @@ pub fn run(background: bool) {
         .build(tauri::generate_context!())
         .expect("error while building TinyNotes")
         .run(|_app, event| match event {
-            // Before quitting (tray, Cmd+Q), give every window a moment to save what was typed in
-            // the last second, which is otherwise still waiting for its pause-in-typing save.
+            // Before quitting (tray, Cmd+Q), every window saves what was typed and says so. If one
+            // can't, TinyNotes stays open unless the user chooses to quit anyway.
             tauri::RunEvent::ExitRequested { api, .. } if !QUIT_FLUSHED.swap(true, std::sync::atomic::Ordering::SeqCst) => {
                 api.prevent_exit();
-                let _ = _app.emit("flush-before-quit", ());
                 let app = _app.clone();
                 std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(400));
-                    app.exit(0);
+                    let failed = flush_windows(&app, &editing_windows(&app));
+                    if failed.is_empty() || confirm_unsaved(&app, "Some edits couldn't be saved. Quit anyway and lose them?", "Quit anyway") {
+                        app.exit(0);
+                    } else {
+                        QUIT_FLUSHED.store(false, std::sync::atomic::Ordering::SeqCst);
+                    }
                 });
             }
             // However we exit (tray, Cmd+Q, logoff), tell agents we're gone so they relaunch us.
@@ -258,6 +339,12 @@ async fn pick_library(app: AppHandle, window: tauri::WebviewWindow, state: State
     dialog = dialog.set_parent(&window);
     if let Some(r) = library::root() { dialog = dialog.set_directory(r); }
     let Some(dir) = dialog.blocking_pick_folder().and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    if !dir.is_dir() { return Err(format!("{} isn't a folder.", dir.display())); }
+    // Everything typed in the current folder is saved there before the folder changes.
+    let failed = flush_windows(&app, &editing_windows(&app));
+    if !failed.is_empty() && !confirm_unsaved(&app, "Some edits couldn't be saved. Switch folders anyway and lose them?", "Switch anyway") {
+        return Ok(None);
+    }
     library::set_root(&dir)?;
     crate::menu::set_folder(&app, &dir.to_string_lossy());
     if let Ok(mut g) = state.0.lock() { *g = Some(Library::load(&dir)); }
@@ -306,11 +393,13 @@ fn search(state: State<Shared>, query: String) -> Res<Vec<search::Hit>> {
 fn read_note(state: State<Shared>, path: String) -> Res<Value> {
     state.with(|l| {
         library::check_rel(&path)?;
-        let raw = l.raw(&path)?;
+        let (raw, revision, editable) = l.read_for_display(&path)?;
         let n = l.get(&path).ok_or("That note is gone.")?;
-        let props: Vec<(String, String)> = l.props(&path)?.into_iter().map(|p| (p.key, p.text)).collect();
+        let props: Vec<(String, String)> = crate::frontmatter::split(&raw).block.map(crate::frontmatter::props).unwrap_or_default()
+            .into_iter().map(|p| (p.key, p.text)).collect();
         Ok(json!({
             "path": n.path, "title": n.title, "raw": raw, "props": props, "topics": l.effective_topics(n),
+            "revision": revision, "readOnly": !editable, "library": l.root.to_string_lossy(),
             "ownTopics": n.topics, "starred": n.starred, "agent": n.agent, "modified": n.modified,
             "backlinks": links::backlinks(l, &path),
         }))
@@ -331,42 +420,41 @@ fn create_note(app: AppHandle, state: State<Shared>, title: String, topics: Vec<
     read_note(state, path)
 }
 
+/// Saves the editor's text. `expected_revision` is the revision the window loaded (or last
+/// saved); `library` is the folder it came from.
 #[tauri::command]
-fn save_note(app: AppHandle, state: State<Shared>, path: String, raw: String, expected_modified: Option<i64>) -> Res<Value> {
-    let (notice, modified) = state.with(|l| {
-        let notice = l.save(&path, &raw, expected_modified, None)?;
-        Ok((notice, l.modified_of(&path)))
-    })?;
+fn save_note(app: AppHandle, state: State<Shared>, path: String, raw: String, expected_revision: Option<String>, library: Option<String>) -> Res<Value> {
+    let saved = state.with_in(library.as_deref(), |l| l.save(&path, &raw, expected_revision.as_deref(), None))?;
     changed(&app);
-    Ok(json!({"path": path, "modified": modified, "notice": notice}))
+    Ok(json!({"path": path, "modified": saved.modified, "revision": saved.revision, "notice": saved.notice}))
 }
 
 #[tauri::command]
-fn set_title(app: AppHandle, state: State<Shared>, path: String, title: String) -> Res<Value> {
+fn set_title(app: AppHandle, state: State<Shared>, path: String, title: String, library: Option<String>) -> Res<Value> {
     let old = path.clone();
-    let (path, modified) = state.with(|l| { let p = l.set_title(&path, &title)?; let m = l.modified_of(&p); Ok((p, m)) })?;
+    let (path, modified) = state.with_in(library.as_deref(), |l| { let p = l.set_title(&path, &title)?; let m = l.modified_of(&p); Ok((p, m)) })?;
     stickies::renamed(&old, &path);
     changed(&app);
     Ok(json!({"path": path, "modified": modified}))
 }
 
 #[tauri::command]
-fn set_note_topics(app: AppHandle, state: State<Shared>, path: String, topics: Vec<String>) -> Res<Value> {
-    let modified = state.with(|l| { l.set_topics(&path, &topics, None)?; Ok(l.modified_of(&path)) })?;
+fn set_note_topics(app: AppHandle, state: State<Shared>, path: String, topics: Vec<String>, library: Option<String>) -> Res<Value> {
+    let modified = state.with_in(library.as_deref(), |l| { l.set_topics(&path, &topics, None)?; Ok(l.modified_of(&path)) })?;
     changed(&app);
     Ok(json!({"path": path, "modified": modified}))
 }
 
 #[tauri::command]
-fn set_starred(app: AppHandle, state: State<Shared>, path: String, starred: bool) -> Res<Value> {
-    let modified = state.with(|l| { l.set_starred(&path, starred)?; Ok(l.modified_of(&path)) })?;
+fn set_starred(app: AppHandle, state: State<Shared>, path: String, starred: bool, library: Option<String>) -> Res<Value> {
+    let modified = state.with_in(library.as_deref(), |l| { l.set_starred(&path, starred)?; Ok(l.modified_of(&path)) })?;
     changed(&app);
     Ok(json!({"path": path, "modified": modified}))
 }
 
 #[tauri::command]
-fn trash_note(app: AppHandle, state: State<Shared>, path: String) -> Res<()> {
-    state.with(|l| l.trash(&path))?;
+fn trash_note(app: AppHandle, state: State<Shared>, path: String, library: Option<String>) -> Res<()> {
+    state.with_in(library.as_deref(), |l| l.trash(&path))?;
     if !crate::stacks::let_go(&app, &path) {
         if let Some(w) = stickies::window_for(&app, &path) { let _ = w.close(); }
     }
@@ -480,9 +568,12 @@ fn resolve_image(app: AppHandle, note: String, target: String) -> Res<Option<Str
 
 /// Saves a pasted or dropped image beside the note and returns the link to insert.
 #[tauri::command]
-fn save_image(note: String, name: String, data: String) -> Res<String> {
+fn save_image(note: String, name: String, data: String, library: Option<String>) -> Res<String> {
     use base64::Engine;
     let root = library::require_root()?;
+    if library.is_some_and(|l| l != root.to_string_lossy()) {
+        return Err("This note is from a notes folder that is no longer open, so the image wasn't saved.".into());
+    }
     library::check_rel(&note)?;
     let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(|e| e.to_string())?;
     if bytes.len() > 50 * 1024 * 1024 { return Err("That image is over 50 MB.".into()); }
