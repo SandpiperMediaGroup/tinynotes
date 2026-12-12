@@ -1250,10 +1250,14 @@ if (stickyPath) {
   $('copy-sticky').onclick = () => copyNote();
   // Double-click the bottom-right corner: back to the default sticky note size.
   $('size-reset').hidden = false;
-  $('size-reset').addEventListener('dblclick', () => {
+  const resetSize = () => {
+    if (document.body.classList.contains('collapsed')) return;
     const extra = state.stack.length * TAB;
     invoke('collapse_note', { collapsed: false, height: 360 + extra, min: 180 + extra, width: 340 }).catch(() => {});
-  });
+  };
+  $('size-reset').addEventListener('dblclick', resetSize);
+  // On Windows the corner you grab is outside the page, so the app passes its double-click on.
+  listen('size-reset', e => { if (e.payload === myLabel) resetSize(); });
   // Right-click a strip (the front note's or one behind) to unstack that note, copy the stack, or
   // unstack all of it.
   for (const el of [$('note-handle'), $('stack-tabs')]) el.addEventListener('contextmenu', e => {

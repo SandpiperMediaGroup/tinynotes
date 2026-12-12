@@ -236,6 +236,7 @@ fn open_window(app: &AppHandle, path: &str, title: &str, place: Place, show: boo
         .disable_drag_drop_handler()
         .build()
         .map_err(|e| e.to_string())?;
+    crate::corner::watch(&window);
     match place {
         Place::Default => {}
         Place::At(x, y) => { let _ = window.set_position(PhysicalPosition::new(x, y)); }
