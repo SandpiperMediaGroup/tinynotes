@@ -96,6 +96,9 @@ body:not(.has-note) .head-right > :not(.spacer) { visibility: hidden; }
   background: var(--side-surface); color: var(--ink); border-right: 1px solid var(--line);
 }
 #sidebar input { color: var(--page-ink); }
+/* The title bar's sidebar stretch and the sidebar paint one surface: both pin it to the window, so a
+   gradient runs once from the top of the window to the bottom instead of starting again below the bar. */
+#sidebar, body:not(.no-sidebar) .head-side { background-attachment: fixed; }
 body.no-sidebar #sidebar { display: none; }
 /* The sidebar's color runs up through the title bar: the header's first stretch is the sidebar's
    own top, with the window buttons and the sidebar button on it. The view title starts over the list. */
@@ -845,6 +848,7 @@ html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidde
   background-size: 90px 90px, 90px 90px, 70px 70px, 100% auto, 100% 100%;
   background-repeat: repeat, repeat, repeat, no-repeat, no-repeat;
   background-position: 0 0, 0 0, 0 0, center bottom, 0 0;
+  background-attachment: scroll, scroll, scroll, scroll, fixed;
   animation: snowfall 50s linear infinite;
 }
 @keyframes snowfall { to { background-position: 90px 450px, 90px 450px, -70px 350px, center bottom, 0 0; } }
