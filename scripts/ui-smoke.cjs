@@ -223,8 +223,15 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(await page.locator('.row-preview').count(), 4);
 
     // New note in a topic, Markdown shortcuts, title rename.
+    // The sidebar's Create new row makes it; hover must not move anything or change the text's weight.
     await page.locator('.topic-row[data-topic="Ideas"]').click();
-    await page.click('#new-note');
+    const createNewLook = () => page.evaluate(() => { const b = document.getElementById('create-new'), r = b.getBoundingClientRect(), n = document.querySelector('#primary-nav .nav-row').getBoundingClientRect();
+      return [r.x, r.y, r.width, r.height, n.y, getComputedStyle(b).fontWeight, b.textContent.trim()]; });
+    const createNewBefore = await createNewLook();
+    assert.equal(createNewBefore[6], 'New note');
+    await page.hover('#create-new');
+    assert.deepEqual(await createNewLook(), createNewBefore);
+    await page.click('#create-new');
     await page.waitForFunction(() => document.activeElement.id === 'title');
     await page.keyboard.type('Groceries');
     await page.keyboard.press('Enter');
