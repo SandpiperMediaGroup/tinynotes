@@ -42,7 +42,23 @@
     element.style.setProperty('--shadow', p.scheme === 'dark' ? '0 6px 24px #0006, 0 1px 3px #0004' : '0 6px 24px #30281024, 0 1px 3px #30281018');
     element.style.colorScheme = p.scheme;
   }
+  // A new theme fades its colors in instead of swapping at once (theme-fading in style.css).
+  // The change itself is immediate, so anything reading the theme sees the new one right away.
+  // Nothing fades at startup or with reduced motion.
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let painted = false;
   function apply(value) {
+    const change = () => applyNow(value);
+    const fade = painted && !reduced.matches && !document.hidden;
+    painted = true;
+    if (!fade) return change();
+    const root = document.documentElement;
+    root.classList.add('theme-fading');
+    change();
+    clearTimeout(apply.timer);
+    apply.timer = setTimeout(() => root.classList.remove('theme-fading'), 320);
+  }
+  function applyNow(value) {
     preference = normalize(value);
     document.documentElement.dataset.theme = preference.theme;
     document.documentElement.dataset.appearance = preference.mode;

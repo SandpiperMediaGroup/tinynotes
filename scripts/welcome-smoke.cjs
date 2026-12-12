@@ -79,6 +79,7 @@ const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
     for (const theme of await page.evaluate(() => tinyThemes.catalog.map(t => t.id))) {
       for (const mode of ['light', 'dark']) {
         await page.evaluate(([t, m]) => { tinyThemes.select(t); tinyThemes.setMode(m); }, [theme, mode]);
+        await page.waitForFunction(() => !document.documentElement.classList.contains('theme-fading')); // colors fade in first
         const c = await page.evaluate(() => {
           const cs = el => getComputedStyle(document.querySelector(el));
           const root = getComputedStyle(document.documentElement);

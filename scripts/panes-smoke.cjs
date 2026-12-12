@@ -12,7 +12,8 @@ const { installMock } = require('./ui-mock.cjs');
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
   const errors = [];
   try {
-    const ctx = await browser.newContext({ viewport: { width: 1100, height: 700 } });
+    // Panes glide when they show or hide (ui/motion.js); measure without it. motion-smoke checks the glide.
+    const ctx = await browser.newContext({ viewport: { width: 1100, height: 700 }, reducedMotion: 'reduce' });
     await ctx.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }));
     await ctx.addInitScript(installMock);
     const page = await ctx.newPage();

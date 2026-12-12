@@ -7,7 +7,7 @@
   const buttons = [...nav.querySelectorAll('[data-section]')];
   const body = document.querySelector('.settings-body');
   const storeKey = 'settings-section';
-  let current = null;
+  let current = null, shown = false;
   function show(id, { focus = false } = {}) {
     const button = buttons.find(b => b.dataset.section === id) || buttons[0];
     if (!button) return null;
@@ -16,8 +16,12 @@
       const on = b === button;
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
       const page = document.getElementById(`${b.dataset.section}-page`);
-      if (page) page.hidden = !on;
+      if (page) {
+        if (on && page.hidden && shown) window.motion?.riseIn(page);
+        page.hidden = !on;
+      }
     }
+    shown = true;
     if (body) body.scrollTop = 0;
     if (focus) button.focus();
     try { localStorage.setItem(storeKey, current); } catch {}

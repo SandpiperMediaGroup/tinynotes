@@ -1,0 +1,76 @@
+// Motion (ui/motion.js): rows glide and fade in, views fade, panes glide, themes fade, Settings
+// sections rise in, and none of it happens with reduced motion. Run: node scripts/motion-smoke.cjs
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { installMock } = require('./ui-mock.cjs');
+const ui = name => pathToFileURL(path.join(__dirname, '..', 'ui', name)).href;
+
+(async () => {
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+  const errors = [];
+  try {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 760 }, reducedMotion: 'no-preference' });
+    await context.addInitScript(installMock);
+    await context.addInitScript(() => {
+      const animate = Element.prototype.animate;
+      window.__anims = [];
+      Element.prototype.animate = function (frames, options) {
+        window.__anims.push({ id: this.id, path: this.dataset?.path, frames: JSON.stringify(frames) });
+        return animate.call(this, frames, options);
+      };
+    });
+    const page = await context.newPage(); page.setDefaultTimeout(8000);
+    page.on('pageerror', e => errors.push(e.message));
+    const anims = () => page.evaluate(() => window.__anims.splice(0));
+    const settle = () => page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity));
+    await page.goto(ui('index.html'));
+    await page.waitForSelector('.row'); await settle(); await anims();
+
+    // Reversing the order: every note glides to its new place.
+    await page.evaluate(() => setLayout({ orderDesc: !state.layout.orderDesc })); await settle();
+    let seen = await anims();
+    assert.ok(seen.filter(a => a.path && a.frames.includes('translateY')).length >= 2, 'notes glide when the order changes');
+
+    // A new note fades in; the notes below it glide down.
+    await page.click('#new-note');
+    await page.waitForFunction(() => document.querySelector('#list .row[data-path^="Untitled"]')); await settle();
+    seen = await anims();
+    assert.ok(seen.some(a => a.path?.startsWith('Untitled') && a.frames.includes('opacity')), `a new note fades in: ${JSON.stringify(seen)}`);
+
+    // Another view fades in as a whole.
+    await page.locator('#primary-nav .nav-row[data-view="starred"]').click(); await settle();
+    seen = await anims();
+    assert.ok(seen.some(a => a.id === 'list' && a.frames.includes('opacity')), 'a new view fades in');
+    assert.ok(!seen.some(a => a.path && a.frames.includes('translateY')), 'rows of a new view do not glide in from the old one');
+
+    // Hiding and showing the sidebar: the panes glide over and the sidebar slides in.
+    await page.click('#panes-toggle'); await settle();
+    seen = await anims();
+    assert.ok(seen.some(a => a.id === 'list-pane' && a.frames.includes('translateX')), 'the notes list glides as the sidebar hides');
+    await page.click('#panes-toggle'); await page.click('#panes-toggle'); await settle();
+    seen = await anims();
+    assert.ok(seen.some(a => a.id === 'sidebar' && a.frames.includes('translateX')), 'the sidebar slides in');
+
+    // Reduced motion: none of it.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.locator('#primary-nav .nav-row[data-view="recent"]').click();
+    await page.evaluate(() => setLayout({ orderDesc: !state.layout.orderDesc }));
+    assert.deepEqual(await anims(), [], 'no motion when the computer asks for reduced motion');
+
+    // Settings: a new section rises in, and a new theme fades its colors in.
+    const settings = await context.newPage(); settings.on('pageerror', e => errors.push(e.message));
+    await settings.goto(ui('settings.html'));
+    await settings.locator('.settings-nav [data-section="general"]').click();
+    await settings.evaluate(() => window.__anims.splice(0));
+    await settings.locator('.settings-nav [data-section="appearance"]').click();
+    assert.ok((await settings.evaluate(() => window.__anims.splice(0))).some(a => a.id === 'appearance-page'), 'a Settings section rises in');
+    await settings.locator('.theme-card:has(input[value="harbor"])').click();
+    assert.equal(await settings.evaluate(() => document.documentElement.classList.contains('theme-fading')), true, 'a new theme fades in');
+    assert.equal(await settings.evaluate(() => document.documentElement.dataset.theme), 'harbor', 'the theme changes right away');
+    await settings.waitForFunction(() => !document.documentElement.classList.contains('theme-fading'));
+    assert.deepEqual(errors, []);
+    console.log('PASS: motion: notes glide when reordered, new notes fade in, views fade, panes glide, the sidebar slides, Settings sections rise, themes fade, reduced motion turns it off.');
+  } finally { await browser.close(); }
+})().catch(e => { console.error(e); process.exitCode = 1; });

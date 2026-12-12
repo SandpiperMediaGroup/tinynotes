@@ -486,6 +486,10 @@ body.no-folder #onboard { background: var(--bg); }
 .row-star { transition: transform .2s cubic-bezier(.3, 1.6, .5, 1); }
 #star-toggle svg { transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), fill .12s; }
 #star-toggle:active svg { transform: scale(.85); }
+/* A new theme fades its colors in (themes.js). */
+.theme-fading, .theme-fading *, .theme-fading *::before, .theme-fading *::after {
+  transition: background-color .24s ease, color .24s ease, border-color .24s ease, fill .24s ease, stroke .24s ease !important;
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }

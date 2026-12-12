@@ -171,7 +171,11 @@ function viewTitle() {
 
 // ---- rendering: sidebar ----
 
+const sidebarMotionKey = el => el.dataset.topic != null ? `t${el.dataset.topic}` : `v${el.dataset.view}`;
 function renderSidebar() {
+  return motion.flip($('sidebar'), '#primary-nav > .nav-row, #topic-nav > .topic-row', sidebarMotionKey, renderSidebarNow);
+}
+function renderSidebarNow() {
   const counts = { recent: state.notes.length, stickies: state.notes.filter(n => state.stickies.has(n.path)).length, starred: state.notes.filter(n => n.starred).length, agents: state.notes.filter(n => n.agent).length };
   // Stickies, Starred and From Agents only show once they have notes (or are the open view).
   const shown = id => id === 'recent' || counts[id] > 0 || state.view.kind === id;
@@ -249,12 +253,15 @@ function toggleTopic(name) {
 }
 
 function setView(view) {
+  const switching = JSON.stringify(view) !== JSON.stringify(state.view);
   state.view = view;
   if (state.drawer) { state.drawer = false; applyPanes(); }
   store.set('view', view);
   if (state.query) closeSearch();
   renderSidebar();
-  renderList();
+  listSwitching = switching;
+  try { renderList(); } finally { listSwitching = false; }
+  if (switching) motion.fadeIn($('list'));
   renderHeader();
 }
 
@@ -330,7 +337,15 @@ function rowHtml(n, hit, group) {
   </div>`;
 }
 
+// Rows glide to their new places when notes arrive, leave or reorder, and new ones fade in. A newly
+// chosen view or topic fades in as a whole instead; search results just appear as you type.
+let listSwitching = false;
+const listMotionKey = el => el.dataset.path != null ? `p${el.dataset.path}` : `g${el.dataset.fold}`;
 function renderList() {
+  if (listSwitching || state.query || stickyPath) return renderListNow();
+  return motion.flip($('list'), '.row, .group-head', listMotionKey, renderListNow);
+}
+function renderListNow() {
   const list = $('list');
   let html = '';
   let count;
@@ -1571,19 +1586,21 @@ function applyPanes() {
   btn.setAttribute('aria-label', label);
   btn.title = `${label} (${mac ? '⌘\\' : 'Ctrl+\\'})`;
 }
+// Showing or hiding a pane: the panes beside it glide over (ui/motion.js).
+const movePanes = () => motion.sidebar($('sidebar'), [$('list-pane'), $('note-pane')], applyPanes);
 function stepPanes() {
   const listShown = !document.body.classList.contains('no-list');
   if (compactMQ.matches) {
     if (!listShown) state.compactList = true; else state.drawer = !state.drawer;
-    applyPanes(); syncMenu(); return;
+    movePanes(); syncMenu(); return;
   }
   if (!sideRoom.matches) {
     if (listShown) state.drawer = !state.drawer; else state.panes = 2;
-    store.set('panes', state.panes); applyPanes(); syncMenu(); return;
+    store.set('panes', state.panes); movePanes(); syncMenu(); return;
   }
   state.panes = state.panes === 3 ? 2 : state.panes === 2 ? 1 : 3;
   store.set('panes', state.panes);
-  closeMenus(); applyPanes(); syncMenu();
+  closeMenus(); movePanes(); syncMenu();
 }
 $('panes-toggle').onclick = stepPanes;
 document.addEventListener('keydown', e => {
@@ -1733,7 +1750,7 @@ function syncMenu() {
 function toggleSidebar() {
   if (sideRoom.matches && !compactMQ.matches) { state.panes = state.panes === 3 ? 2 : 3; store.set('panes', state.panes); }
   else state.drawer = !state.drawer;
-  applyPanes(); syncMenu();
+  movePanes(); syncMenu();
 }
 // A key can reach both the native menu and the page; act on it once.
 var lastMenu = { id: "", at: 0 };
