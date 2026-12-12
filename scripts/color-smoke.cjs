@@ -12,6 +12,7 @@ const out = path.join(__dirname, '..', 'artifacts', 'color-smoke');
 fs.mkdirSync(out, { recursive: true });
 const NOTE = 'Projects/Website refresh/Launch day notes.md';
 const MAP = 'Projects/Website refresh/Redirect map.md';
+const BOOKS = 'Reading/Books.md';
 const url = q => pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + q;
 const raw = (page, p) => page.evaluate(p => testState.files[p].raw, p);
 
@@ -58,6 +59,23 @@ const raw = (page, p) => page.evaluate(p => testState.files[p].raw, p);
     await page.waitForFunction(() => !document.body.dataset.color);
     assert.ok(!/color:/.test(await raw(page, NOTE)));
     await page.close();
+
+    // A stack keeps each note's own color: its strip, and the front note's strip and chips.
+    const stack = await browser.newPage({ viewport: { width: 340, height: 420 }, deviceScaleFactor: 2 });
+    stack.on('pageerror', e => errors.push(String(e)));
+    await stack.addInitScript(installMock);
+    await stack.addInitScript(([f, b]) => { const t = setInterval(() => { if (window.testState) { testState.stack = { front: f, behind: b }; clearInterval(t); } }, 0); }, [NOTE, [BOOKS, MAP]]);
+    await stack.addInitScript(([n, m]) => { const t = setInterval(() => { if (window.testState) { for (const [p, c] of [[n, 'purple'], [m, 'pink']]) testState.files[p].raw = testState.files[p].raw.replace(/^---\n/, `---\ncolor: ${c}\n`); clearInterval(t); } }, 0); }, [NOTE, MAP]);
+    await stack.goto(url('?note=' + encodeURIComponent(NOTE)));
+    await stack.waitForFunction(() => document.querySelectorAll('.stack-tab').length === 2 && document.body.dataset.color === 'purple');
+    const look = await stack.evaluate(() => {
+      const bg = el => getComputedStyle(el).backgroundColor;
+      return { tabs: [...document.querySelectorAll('.stack-tab')].map(bg), handle: getComputedStyle(document.querySelector('#note-handle')).backgroundImage + bg(document.querySelector('#note-handle')), body: bg(document.body) };
+    });
+    assert.notEqual(look.tabs[0], look.tabs[1], 'Books (theme color) and Redirect map (pink) differ');
+    assert.ok(look.handle.includes(look.body), "the front strip is the front note's color");
+    await stack.screenshot({ path: path.join(out, '05-multicolor-stack.png') });
+    await stack.close();
 
     // Main window: the color bar sits under Style in the note menu; the note itself looks the same.
     const main = await browser.newPage({ viewport: { width: 1120, height: 720 }, deviceScaleFactor: 2 });

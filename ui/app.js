@@ -1323,8 +1323,14 @@ async function setColor(path, color) {
   } catch {}
   applyStickyColor();
 }
+/** A note's own sticky color as a CSS value, for its strip and preview in a stack. */
+function noteTone(path) {
+  const color = colorOf(path);
+  return color ? `var(--sticky-${color})` : 'var(--theme-note-bg)';
+}
 function applyStickyColor() {
   if (!stickyPath) return;
+  if (state.stack?.length) renderStack();
   const color = colorOf(state.note?.path);
   if (color) document.body.dataset.color = color; else delete document.body.dataset.color;
 }
@@ -1456,6 +1462,7 @@ function renderStack() {
     b.textContent = titleOf(path);
     b.title = 'Click to bring to front. Right-click to unstack.';
     b.style.zIndex = String(i + 1);
+    b.style.setProperty('--tab-bg', noteTone(path)); // each note keeps its own color in a stack
     b.addEventListener('pointerdown', tabDown);
     b.addEventListener('mouseenter', () => previewSoon(path));
     b.addEventListener('mouseleave', endPreview);
@@ -1510,6 +1517,7 @@ async function showPreview(path) {
   try { data = await invoke('read_note', { path }); } catch { return; }
   if (previewFor !== path) return;
   const p = $('stack-preview');
+  p.style.setProperty('--tab-bg', noteTone(path));
   p.querySelector('h2').textContent = data.title;
   p.querySelector('.preview-body').innerHTML = TinyClipboard.htmlNow(TinyClipboard.stripTitle(splitRaw(data.raw).body, data.title));
   p.hidden = false;
