@@ -173,6 +173,8 @@ pub struct Note {
     pub tags: Vec<String>,
     pub aliases: Vec<String>,
     pub starred: bool,
+    /// A Marp slide deck: `marp: true` in the front matter.
+    pub marp: bool,
     pub agent: String,
     pub modified: i64,
     /// `[[wikilink]]` targets.
@@ -261,6 +263,7 @@ pub fn parse(rel: &str, text: &str, modified: i64) -> Note {
     let aliases = fm::list(&props, "aliases");
     let topics = clean_topics(&fm::list(&props, "topics"));
     let starred = fm::get(&props, "starred").is_some_and(|p| p.text.eq_ignore_ascii_case("true"));
+    let marp = fm::get(&props, "marp").is_some_and(|p| p.text.trim().eq_ignore_ascii_case("true"));
     let agent = fm::get(&props, "agent").map(|p| p.text.clone()).unwrap_or_default();
     let mut haystack = String::with_capacity(text.len() + 64);
     haystack.push_str(&title.to_lowercase());
@@ -277,6 +280,7 @@ pub fn parse(rel: &str, text: &str, modified: i64) -> Note {
         tags,
         aliases,
         starred,
+        marp,
         agent,
         modified,
         links: crate::links::extract(sp.body),
@@ -651,6 +655,11 @@ impl Library {
     }
 
     pub fn create(&mut self, title: &str, body: &str, topics: &[String], agent: Option<&str>) -> Res<String> {
+        self.create_with(title, body, topics, agent, false)
+    }
+
+    /// `create`, and with `slides` the note starts as a Marp slide deck (`marp: true`).
+    pub fn create_with(&mut self, title: &str, body: &str, topics: &[String], agent: Option<&str>, slides: bool) -> Res<String> {
         let title = title.trim();
         let title = if title.is_empty() { "Untitled" } else { title };
         let _l = lock()?;
@@ -661,6 +670,7 @@ impl Library {
         if stem(&rel) != title { edits.push(("title", Some(fm::scalar(title)))); }
         if !topics.is_empty() { edits.push(("topics", Some(fm::list_value(&topics)))); }
         if let Some(a) = agent.filter(|a| !a.is_empty()) { edits.push(("agent", Some(fm::scalar(a)))); }
+        if slides { edits.insert(0, ("marp", Some("true".into()))); }
         text.push_str(body);
         if !text.is_empty() && !text.ends_with('\n') { text.push('\n'); }
         for (k, v) in &edits { text = fm::set(&text, k, v.as_deref()); }
@@ -965,6 +975,14 @@ pub mod tests {
             ("Daily/2026-12-07.md", "Walked through [[Launch day notes]].\n"),
             ("Inbox.md", "---\ntitle: My inbox\n---\nThings\n"),
         ])
+    }
+
+    #[test]
+    fn marp_true_makes_a_slide_deck() {
+        assert!(parse("a.md", "---\nmarp: true\ntheme: gaia\n---\n# Hi\n", 0).marp);
+        assert!(parse("a.md", "---\nmarp: True \n---\n", 0).marp);
+        assert!(!parse("a.md", "---\nmarp: false\n---\n", 0).marp);
+        assert!(!parse("a.md", "# Hi\n\n---\n\nmarp: true\n", 0).marp, "only front matter counts");
     }
 
     #[test]

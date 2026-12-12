@@ -11,12 +11,13 @@ look and behave like it: same themes, header menu, sizes, sticky notes and agent
 
 - **Rust + Tauri 2** in `src/`: `app.rs` (window, tray and commands), `menu.rs` (the menu bar on macOS, the header's menu button on Windows and Linux; items send a `menu` event to the main window), `library.rs` (reading and writing
   notes), `clipboard.rs` (rich copy), `arrange.rs` (sticky notes as a group), `stacks.rs` (sticky note stacks), `layers.rs` (keeps sticky notes back when the main window comes forward on macOS), `frontmatter.rs`, `images.rs` (finding and saving images), `links.rs` (wikilinks and backlinks), `assistants.rs` (connects AI apps' MCP settings), `appicon.rs` (the app icon per theme), `search.rs`, `mcp.rs` (the
-  `tinynotes mcp` stdio server), `launch.rs`, `notify.rs`, `updates.rs`.
+  `tinynotes mcp` stdio server), `launch.rs`, `notify.rs`, `updates.rs`, `present.rs` (the full-screen slide window for Marp decks).
 - **Vanilla JavaScript UI** in `ui/` with no build step. `app.js` runs the main window, `cm-editor.js` is
   the editor (CodeMirror drawn as rich text), `markdown.js` renders Markdown, and `clipboard.js` turns it into HTML for copying.
   `settings.html`, `basics.html` and `welcome.html` (the first-start guide) are their own windows.
   `ui/vendor/codemirror.js` is a committed bundle; rebuild it with `npm run build:codemirror` only
-  when changing `ui-src/`.
+  when changing `ui-src/`. `present.html` shows Marp slide decks with `ui/vendor/marp.js`, another
+  committed bundle (`npm run build:marp`).
 - **Specs** in `specs/NNN-*/` follow Spec Kit (`.specify/`, skills in `.agents/skills/speckit-*`).
   New features get a spec, plan and tasks there first.
 
@@ -52,6 +53,7 @@ node scripts/settings-smoke.cjs              # Settings sections sidebar
 node scripts/touches-smoke.cjs               # [[ list, find in note, word count, all commands, create from search
 node scripts/welcome-smoke.cjs               # first start (folder, look, AI apps), theme cards, theme contrast
 node scripts/save-smoke.cjs                  # failed saves, save-before-quit/close, edits during a rename, Unicode find
+node scripts/present-smoke.cjs               # Marp slides: play button, menus, the slide window
 node scripts/motion-smoke.cjs                # rows glide and fade in, views fade, panes glide, themes fade, reduced motion
 ```
 

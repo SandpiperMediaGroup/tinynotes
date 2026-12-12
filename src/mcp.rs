@@ -7,7 +7,10 @@ use crate::{links, search};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
-const INSTRUCTIONS: &str = "TinyNotes is the user's Markdown notes library. Search before creating to avoid duplicates, and prefer updating an existing note. Organize with topics (write a subtopic as Parent/Child) and reuse existing topics from list_topics. A note can be in several topics. Never move or rename files; note paths are stable identifiers relative to the library.";
+const INSTRUCTIONS: &str = "TinyNotes is the user's Markdown notes library. Search before creating to avoid duplicates, and prefer updating an existing note. Organize with topics (write a subtopic as Parent/Child) and reuse existing topics from list_topics. A note can be in several topics. Never move or rename files; note paths are stable identifiers relative to the library. A note can be a slide deck in Marp format (marp: true in its front matter; create one with create_note slides=true) that the user presents from TinyNotes; present_slides opens it full screen when the user asks.";
+
+/// How to write a Marp deck, for the tools that make one.
+const MARP: &str = "Marp Markdown: slides are separated by a line with only ---. The first slide starts right after the front matter. Global settings go in the front matter, which TinyNotes keeps: theme (default, gaia or uncover), paginate: true, size (16:9 or 4:3), backgroundColor, color, header, footer. Per-slide settings are HTML comments such as <!-- _class: lead --> (a centered title slide in gaia and uncover), <!-- _paginate: false --> or <!-- _backgroundColor: #123 -->. Images: ![w:400](path) sizes one, ![bg](path) fills the background, ![bg right:40%](path) splits the slide. Paths are relative to the note's folder, or https URLs. Text inside <!-- --> that isn't a setting is a speaker note. Keep each slide short: a heading and a few bullets.";
 
 pub fn run() {
     let mut client = String::from("agent");
@@ -64,18 +67,22 @@ fn tools() -> Value {
     let topics = json!({"type":"array","items":{"type":"string"},"description":"Topic names. Write a subtopic as Parent/Child."});
     json!([
         {"name":"list_topics","description":"List every topic and subtopic with how many notes each holds (subtopics included).","inputSchema":{"type":"object","properties":{}}},
-        {"name":"list_notes","description":"List notes, newest first. Optionally only those in a topic (including its subtopics) or only starred ones.","inputSchema":{"type":"object","properties":{
-            "topic":{"type":"string"},"starred":{"type":"boolean"},"limit":{"type":"integer","minimum":1,"maximum":500}}}},
+        {"name":"list_notes","description":"List notes, newest first. Optionally only those in a topic (including its subtopics), only starred ones, or only slide decks.","inputSchema":{"type":"object","properties":{
+            "topic":{"type":"string"},"starred":{"type":"boolean"},"slides":{"type":"boolean","description":"Only Marp slide decks."},"limit":{"type":"integer","minimum":1,"maximum":500}}}},
         {"name":"search_notes","description":"Full-text search over titles, aliases, tags and note text. Every word must match; title matches rank first.","inputSchema":{"type":"object","properties":{
             "query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["query"]}},
         {"name":"read_note","description":"Read a note's Markdown body, properties, topics and the notes that link to it. Give path, or title.","inputSchema":{"type":"object","properties":{
             "path":path.clone(),"title":{"type":"string"}}}},
         {"name":"create_note","description":"Create a new note at the library root. Search first: this fails if a note with the same title exists. Body is Markdown; [[Wikilinks]] to other notes are fine.","inputSchema":{"type":"object","properties":{
-            "title":{"type":"string"},"body":{"type":"string"},"topics":topics.clone()},"required":["title"]}},
+            "title":{"type":"string"},"body":{"type":"string"},"topics":topics.clone(),
+            "slides":{"type":"boolean","description":format!("Make the note a Marp slide deck (adds marp: true to its front matter) that the user can present from TinyNotes. Write the body as slides. {MARP}")}},"required":["title"]}},
         {"name":"update_note","description":"Change a note: replace its body, or append a paragraph, retitle it, or add/remove topics. Front matter properties you don't change are kept.","inputSchema":{"type":"object","properties":{
             "path":path.clone(),"body":{"type":"string","description":"Replaces the whole body (front matter is kept)."},
             "append":{"type":"string","description":"Markdown added at the end of the note."},
-            "title":{"type":"string"},"add_topics":topics.clone(),"remove_topics":topics},"required":["path"]}},
+            "title":{"type":"string"},"add_topics":topics.clone(),"remove_topics":topics,
+            "slides":{"type":"boolean","description":"true makes the note a Marp slide deck (marp: true in its front matter); false makes it an ordinary note again."}},"required":["path"]}},
+        {"name":"present_slides","description":"Open a Marp slide deck full screen in TinyNotes, starting TinyNotes if needed. Only when the user asks to present or see the slides. Give path, or title.","inputSchema":{"type":"object","properties":{
+            "path":path.clone(),"title":{"type":"string"}}}},
         {"name":"star_note","description":"Star or unstar a note.","inputSchema":{"type":"object","properties":{
             "path":path,"starred":{"type":"boolean"}},"required":["path","starred"]}}
     ])
@@ -141,9 +148,14 @@ fn note_path(lib: &Library, args: &Value) -> Res<String> {
 /// The new text of a note for update_note. The path never changes: a new title goes in the
 /// `title` property (and a leading `# Title` heading), never the file name.
 #[allow(clippy::too_many_arguments)]
-fn update_text(raw: &str, rel: &str, body: Option<&str>, append: Option<&str>, add: &[String], remove: &[String], title: Option<&str>, client: &str) -> Res<String> {
+#[allow(clippy::too_many_arguments)]
+fn update_text(raw: &str, rel: &str, body: Option<&str>, append: Option<&str>, add: &[String], remove: &[String], title: Option<&str>, slides: Option<bool>, client: &str) -> Res<String> {
     use crate::frontmatter as fm;
     let mut text = raw.to_string();
+    if let Some(on) = slides {
+        let now = library::parse(rel, &text, 0).marp;
+        if on != now { text = fm::set(&text, "marp", on.then_some("true")); }
+    }
     if body.is_some() || append.is_some() {
         let sp = fm::split(&text);
         let nl = sp.nl;
@@ -195,12 +207,14 @@ fn run_tool(client: &str, lib: &mut Library, name: &str, args: &Value) -> Res<Va
         "list_notes" => {
             let topic = str_arg(args, "topic");
             let starred = args["starred"].as_bool().unwrap_or(false);
+            let slides = args["slides"].as_bool().unwrap_or(false);
             let n = limit(args, 50, 500);
             let out: Vec<Value> = lib.notes.iter()
                 .filter(|x| topic.is_none_or(|t| lib.in_topic(x, t)))
                 .filter(|x| !starred || x.starred)
+                .filter(|x| !slides || x.marp)
                 .take(n)
-                .map(|x| json!({"path": x.path, "title": x.title, "topics": lib.effective_topics(x), "modified": x.modified, "agent": x.agent, "starred": x.starred}))
+                .map(|x| json!({"path": x.path, "title": x.title, "topics": lib.effective_topics(x), "modified": x.modified, "agent": x.agent, "starred": x.starred, "slides": x.marp}))
                 .collect();
             Ok(json!(out))
         }
@@ -224,7 +238,8 @@ fn run_tool(client: &str, lib: &mut Library, name: &str, args: &Value) -> Res<Va
             }
             let topics = strings(args, "topics")?;
             for t in &topics { library::valid_topic(t)?; }
-            let rel = lib.create(title, str_arg(args, "body").unwrap_or(""), &topics, Some(client))?;
+            let slides = args["slides"].as_bool().unwrap_or(false);
+            let rel = lib.create_with(title, str_arg(args, "body").unwrap_or(""), &topics, Some(client), slides)?;
             Ok(json!({"path": rel}))
         }
         "update_note" => {
@@ -241,7 +256,8 @@ fn run_tool(client: &str, lib: &mut Library, name: &str, args: &Value) -> Res<Va
             };
             // Everything is checked above; the change is one read and one write under the lock,
             // so another agent's write can't land in between and nothing is half done.
-            lib.transact(&rel, |raw| update_text(raw, &rel, body, append, &add, &remove, title, client))?;
+            let slides = args["slides"].as_bool();
+            lib.transact(&rel, |raw| update_text(raw, &rel, body, append, &add, &remove, title, slides, client))?;
             Ok(json!({"path": rel}))
         }
         "star_note" => {
@@ -249,6 +265,15 @@ fn run_tool(client: &str, lib: &mut Library, name: &str, args: &Value) -> Res<Va
             let on = args["starred"].as_bool().ok_or("starred must be true or false")?;
             lib.set_starred(&rel, on, Some(client))?;
             Ok(json!({"path": rel}))
+        }
+        "present_slides" => {
+            let rel = note_path(lib, args)?;
+            if !lib.get(&rel).is_some_and(|n| n.marp) {
+                return Err(format!("{rel} isn't a slide deck. Make it one with update_note slides=true first."));
+            }
+            crate::present::request(&rel, &lib.root.to_string_lossy())?;
+            crate::launch::ensure_app_running();
+            Ok(json!(format!("Presenting {rel} in TinyNotes. The user moves through it with the arrow keys and leaves with Esc.")))
         }
         _ => Err(format!("Unknown tool {name}.")),
     }

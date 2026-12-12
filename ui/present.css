@@ -1,0 +1,25 @@
+/* The slide window: one slide at a time, as large as fits, on black. */
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+body.idle, body.idle * { cursor: none !important; }
+#deck { position: fixed; inset: 0; }
+#deck > .marpit { position: absolute; inset: 0; }
+#deck svg[data-marpit-svg] { position: absolute; inset: 0; width: 100%; height: 100%; display: none; }
+#deck svg[data-marpit-svg].current { display: block; }
+#present-message { position: fixed; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; color: #bbb; font-size: 15px; text-align: center; padding: 24px; }
+#present-message[hidden] { display: none; }
+/* Controls fade in while the mouse moves and fade out when it rests. Fading never moves anything. */
+#present-bar {
+  position: fixed; right: 16px; bottom: 16px; display: flex; align-items: center; gap: 2px;
+  padding: 4px; border-radius: 10px; background: rgba(20, 20, 20, .72); color: #eee;
+  font-size: 13px; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .2s ease;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+body.active #present-bar { opacity: 1; }
+body:not(.active) #present-bar { pointer-events: none; }
+#present-count { min-width: 56px; text-align: center; padding: 0 4px; }
+#present-bar button { width: 30px; height: 30px; border: 0; border-radius: 7px; background: transparent; color: inherit; display: grid; place-items: center; padding: 0; cursor: pointer; }
+#present-bar button:hover { background: rgba(255, 255, 255, .14); }
+#present-bar button:disabled { opacity: .35; cursor: default; background: transparent; }
+#present-bar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+@media (prefers-reduced-motion: reduce) { #present-bar { transition: none; } }

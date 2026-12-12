@@ -16,6 +16,7 @@ mod links;
 mod mcp;
 mod menu;
 mod notify;
+mod present;
 mod search;
 mod stacks;
 mod startup;
