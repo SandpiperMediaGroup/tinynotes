@@ -89,7 +89,9 @@ pub fn merged(target_front: &str, target_behind: &[String], top: &str, top_behin
     behind.push(target_front.to_string());
     behind.extend(top_behind.iter().cloned());
     behind.retain(|p| p != top);
-    behind.dedup();
+    // A note can only be in a stack once, wherever the copies were.
+    let mut seen = std::collections::HashSet::new();
+    behind.retain(|p| seen.insert(p.clone()));
     (top.to_string(), behind)
 }
 
@@ -119,9 +121,11 @@ pub fn stack_front(window: WebviewWindow, path: String) -> Res<()> {
 }
 
 /// Takes a note (in front or behind) out of the stack as its own sticky note: at a screen point
-/// (logical pixels) when one is given, otherwise beside the stack.
+/// (logical pixels) when one is given, otherwise beside the stack. Async, because it makes a
+/// window: a synchronous command runs on the main thread, where making a webview can deadlock on
+/// Windows.
 #[tauri::command]
-pub fn unstack(app: AppHandle, window: WebviewWindow, path: String, title: String, x: Option<f64>, y: Option<f64>) -> Res<()> {
+pub async fn unstack(app: AppHandle, window: WebviewWindow, path: String, title: String, x: Option<f64>, y: Option<f64>) -> Res<()> {
     sticky(&window)?;
     let Some(mut front) = path_of(&window) else { return Ok(()) };
     let mut behind = stickies::behind(window.label());
@@ -166,6 +170,7 @@ mod tests {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         assert_eq!(merged("b", &[], "a", &[]), ("a".into(), s(&["b"])));
         assert_eq!(merged("b", &s(&["c"]), "a", &s(&["d"])), ("a".into(), s(&["c", "b", "d"])));
+        assert_eq!(merged("b", &s(&["c", "d"]), "a", &s(&["c"])), ("a".into(), s(&["c", "d", "b"])));
     }
 
     #[test]

@@ -71,7 +71,8 @@ assert note["properties"]["agent"] == "smoke-agent"
 
 tool("star_note", path="Projects/Launch day notes.md", starred=True)
 launch = (lib / "Projects" / "Launch day notes.md").read_text()
-assert launch == "---\nstatus: final\ntopics: [Launches]\nstarred: true\n---\nThe [[Redirect map]] is final.\n", launch
+# Starring is the agent's change too, so the note shows under From Agents.
+assert launch == "---\nstatus: final\ntopics: [Launches]\nstarred: true\nagent: smoke-agent\n---\nThe [[Redirect map]] is final.\n", launch
 assert [x["title"] for x in tool("list_notes", starred=True)] == ["Launch day notes"]
 assert [x["title"] for x in tool("list_notes", topic="Projects")] == ["Redirect map"]
 
