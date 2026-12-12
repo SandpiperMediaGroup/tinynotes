@@ -549,6 +549,7 @@ function showNote(data, opts = {}) {
   }
   if (stickyPath) { document.title = `${data.title} — TinyNotes`; $('handle-title').textContent = data.title; }
   applyStickyColor();
+  requestAnimationFrame(() => markScrolled());
 }
 
 function clearNote() {
@@ -556,6 +557,7 @@ function clearNote() {
   state.selected = null;
   $('note').hidden = true;
   $('no-note').hidden = !!stickyPath || !state.lib?.chosen;
+  document.body.classList.remove('note-title-up');
   closeFind();
   scheduleStatus();
   renderHeader();
@@ -2187,9 +2189,19 @@ $('note-pane').addEventListener('mousedown', e => {
   view.dispatch({ selection: { anchor: pos ?? view.state.doc.length } });
 });
 
-// Once the note scrolls under the header strip, Star and ⋯ get a small island behind them.
-const markScrolled = () => document.body.classList.toggle('note-scrolled', $('note-pane').scrollTop > 2);
+// Once the note scrolls under the header strip, Star and ⋯ get a small island behind them. Once the
+// title itself has scrolled out of sight, it fades into the header as one line.
+const markScrolled = () => {
+  const pane = $('note-pane'), title = $('title');
+  document.body.classList.toggle('note-scrolled', pane.scrollTop > 2);
+  const header = document.querySelector('header');
+  const up = pane.scrollTop > 0 && !$('note').hidden && !document.body.classList.contains('sticky-note') &&
+    title.getBoundingClientRect().bottom <= header.getBoundingClientRect().bottom;
+  if (up) $('scroll-title').textContent = title.textContent.trim() || 'Untitled';
+  document.body.classList.toggle('note-title-up', up);
+};
 $('note-pane').addEventListener('scroll', markScrolled, { passive: true });
+$('title').addEventListener('input', markScrolled);
 
 // ---- touches borrowed from Obsidian: create from search, find in note, counts, all commands ----
 
