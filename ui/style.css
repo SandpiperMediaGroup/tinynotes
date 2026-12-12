@@ -740,8 +740,9 @@ body.own-titlebar.compact-list #win-controls { margin-left: auto; }
 html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidden; }
 
 /* ---- Tables edit in place: a grid of rich-text cells ---- */
-/* Room on the right and below for the + bars; grips sit on the table's top and left edges. */
-.cm-table { position: relative; cursor: default; padding: 6px 22px 22px 0; margin: -6px 0 -16px; }
+/* Room on the right for the + column bar; the + row bar and the grips hang over the lines around it.
+   No margins: CodeMirror measures the box without them, and clicks below a table would land a line too high. */
+.cm-table { position: relative; cursor: default; padding: 0 22px 6px 0; }
 .cm-table table { max-width: 100%; }
 .cm-table th, .cm-table td { cursor: text; outline: none; transition: background-color .12s ease; }
 .cm-table th:focus, .cm-table td:focus { box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: 2px; }
