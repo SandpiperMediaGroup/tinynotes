@@ -119,7 +119,7 @@ pub fn run(background: bool) {
     builder
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            stickies::open_sticky_notes,
+            stickies::open_sticky_notes, crate::startup::get_startup, crate::startup::set_startup,
             flush_done, library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
             create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
@@ -171,11 +171,15 @@ pub fn run(background: bool) {
             #[cfg(not(target_os = "macos"))]
             if let Some(w) = app.get_webview_window("main") { let _ = w.set_decorations(false); }
             if let Some(r) = library::root() { crate::menu::set_folder(app.handle(), &r.to_string_lossy()); }
-            if !background { show(app.handle()); }
+            // Settings can start TinyNotes without the main window, for using it as sticky notes
+            // only. The tray (Windows, Linux) or the Dock (macOS) brings it back. Before a notes
+            // folder is chosen, the window always shows.
+            let start_hidden = crate::startup::start_hidden() && library::root().is_some();
+            if !background && !start_hidden { show(app.handle()); }
             // Bring back the sticky notes that were open when TinyNotes last quit.
             let handle = app.handle().clone();
             let titles = app.state::<Shared>().with(|l| Ok(l.notes.iter().map(|n| (n.path.clone(), n.title.clone())).collect::<std::collections::HashMap<_, _>>())).unwrap_or_default();
-            stickies::restore(&handle, |p| titles.get(p).cloned());
+            stickies::restore(&handle, |p| titles.get(p).cloned(), crate::startup::stickies_at_start());
             watch(app.handle().clone(), identity_just_registered);
             Ok(())
         })

@@ -17,6 +17,7 @@ mod menu;
 mod notify;
 mod search;
 mod stacks;
+mod startup;
 mod stickies;
 mod updates;
 

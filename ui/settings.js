@@ -1,7 +1,20 @@
 const { invoke } = window.__TAURI__.core;
 const $ = id => document.getElementById(id);
 const settings = document.body;
-if (/Mac/.test(navigator.platform)) settings.classList.add("mac-titlebar");
+if (/Mac/.test(navigator.platform)) {
+  settings.classList.add("mac-titlebar");
+  $("start-hidden-description").textContent = "Click TinyNotes in the Dock to bring the window back.";
+}
+// Startup: both saved per computer.
+const startHidden = $("start-hidden"), startStickies = $("start-stickies");
+invoke("get_startup").then(s => { startHidden.checked = s.hidden; startStickies.checked = s.stickies; })
+  .catch(() => { startHidden.checked = false; startStickies.checked = true; });
+for (const [input, key] of [[startHidden, "hidden"], [startStickies, "stickies"]]) {
+  input.onchange = async () => {
+    try { await invoke("set_startup", { [key]: input.checked }); }
+    catch { input.checked = !input.checked; }
+  };
+}
 for (const link of settings.querySelectorAll("[data-about-link]")) {
   link.onclick = async e => {
     e.preventDefault();

@@ -55,6 +55,15 @@ const sample = { topics: [], icons: {}, files: { 'A.md': { ago: 1000, raw: 'Hell
     assert.equal(await page.evaluate(() => document.querySelector('.settings-body').scrollTop), 0);
     await page.screenshot({ path: path.join(out, 'agents.png') });
 
+    // General: the startup settings, off and on by default, each saved on change.
+    await page.click('.settings-nav [data-section="general"]');
+    assert.equal(await page.isChecked('#start-hidden'), false);
+    assert.equal(await page.isChecked('#start-stickies'), true);
+    await page.check('#start-hidden');
+    await page.uncheck('#start-stickies');
+    assert.deepEqual(await page.evaluate(() => testState.startup), { hidden: true, stickies: false });
+    await page.screenshot({ path: path.join(out, 'general.png') });
+
     // Narrow windows keep icons, and the buttons keep their names.
     await page.setViewportSize({ width: 480, height: 600 });
     assert.equal(await page.isVisible('.settings-nav .label'), false);
