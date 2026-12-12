@@ -856,6 +856,15 @@ html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidde
 @media (prefers-reduced-motion: reduce) { [data-scene="snowfall"] #sidebar { animation: none; } }
 
 /* First start: step count, and AI apps (also in Settings > Agents). */
+.welcome-icon { display: block; width: 56px; height: 56px; margin: 4px 0 18px; }
+.maker-note { margin: 0 0 22px; padding: 18px 20px; border-radius: 10px; background: var(--bg-hover); color: var(--ink); font-size: 13.5px; line-height: 1.6; }
+.maker-note figcaption { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.maker-note p { margin: 0 0 10px; }
+.maker-note .maker-sign { margin: 14px 0 12px; font-style: italic; color: var(--soft); }
+.maker-note .maker-sign::before { content: "— "; }
+.maker-note a { color: var(--ink); font-size: 13px; font-weight: 600; text-decoration: none; }
+.maker-note a:hover { text-decoration: underline; }
+#feedback-error { margin: 8px 0 0; color: var(--danger); font-size: 12.5px; }
 .step-count { margin: 0 0 14px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .welcome-body #appearance-modes { margin-bottom: 18px; }
 .welcome-body .onboard-actions { gap: 10px; margin-top: 22px; }

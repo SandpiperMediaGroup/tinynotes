@@ -1,14 +1,15 @@
-// The first-start guide, in its own window: choose a folder (and how to organize it), pick a
+// The first-start guide, in its own window: a welcome with a note from Evan, choose a folder (and how to organize it), pick a
 // look, and let AI apps use the notes. Only the folder step comes back if the folder goes missing.
 const { invoke } = window.__TAURI__.core;
 const $ = id => document.getElementById(id);
 if (/Mac/.test(navigator.platform)) document.body.classList.add("mac-titlebar");
 
 let lib = null;
+let hello = false;
 const needFolderNow = () => !lib || !lib.chosen || lib.missing;
 const onboarded = () => { try { return localStorage.getItem("onboarded") != null; } catch { return true; } };
 function step(name) {
-  for (const s of ["folder", "look", "ai"]) $(`step-${s}`).hidden = s !== name;
+  for (const s of ["hello", "folder", "look", "ai"]) $(`step-${s}`).hidden = s !== name;
   const n = { look: 2, ai: 3 }[name];
   $("step-count").hidden = !n;
   if (n) $("step-count").textContent = `Step ${n} of 3`;
@@ -26,6 +27,13 @@ async function finish() {
 tinyThemeCards($("appearance-modes"), $("themes"));
 $("look-next").onclick = () => step("ai");
 $("ai-done").onclick = finish;
+$("hello-next").onclick = () => { hello = false; step("folder"); render(); };
+$("send-feedback").onclick = async e => {
+  e.preventDefault();
+  $("feedback-error").hidden = true;
+  try { await invoke("open_about_link", { destination: "feedback" }); }
+  catch (err) { $("feedback-error").textContent = `Couldn't open the link: ${String(err)}`; $("feedback-error").hidden = false; }
+};
 $("copy-setup").onclick = async () => {
   try {
     const info = await invoke("app_info");
@@ -36,7 +44,7 @@ $("copy-setup").onclick = async () => {
 };
 async function render() {
   try { lib = await invoke("library_state"); } catch { return; }
-  if (needFolderNow() || !$("step-folder").hidden) step("folder");
+  if (!hello && (needFolderNow() || !$("step-folder").hidden)) step("folder");
   const needFolder = !lib.chosen || lib.missing;
   $("onboard-title").textContent = lib.missing ? "Your notes folder can’t be found" : needFolder ? "Open your notes" : "Organize your notes";
   $("onboard-error").hidden = !lib.missing;
@@ -83,4 +91,6 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape" || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "w")) { e.preventDefault(); invoke("close_welcome").catch(() => {}); }
 });
 window.__TAURI__.event.listen("welcome-refresh", render);
+// Only a brand-new start opens on the welcome; a missing folder goes straight to the folder step.
+if (!onboarded()) { hello = true; step("hello"); }
 render();
