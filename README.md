@@ -126,6 +126,7 @@ sticky notes moves into a OneNote page in one paste.
   Obsidian finds them. Paste or drop an image into a note to save it in an `attachments/` folder next to
   the note. An image from the web shows as a button until you click it, so opening a note never
   contacts another site.
+- **New note** at the top of the sidebar starts a note, in the open topic when you're in one.
 - **Double-click** empty space in the note list to start a note, or in the sidebar to add a topic.
 - **Topics** live in the sidebar. A topic shows its own notes plus its subtopics' notes. Clicking a topic
   opens it and shows its subtopics; click it again to fold them. Hover a topic to swap its icon for a

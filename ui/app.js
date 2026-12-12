@@ -831,6 +831,7 @@ async function newNote() {
   } catch {}
 }
 $('new-note').onclick = newNote;
+$('create-new').onclick = newNote;
 
 // ---- search ----
 
