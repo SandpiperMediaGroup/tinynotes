@@ -303,6 +303,13 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
     await page.keyboard.press('Enter');
     await page.keyboard.type('Point');
     await page.waitForFunction(() => Object.values(testState.files).some(f => /^- \[ \] Nice$/m.test(f.raw) && /^- Point$/m.test(f.raw) && /^1\. First$/m.test(f.raw)), null, { timeout: 4000 });
+    // A click below a table lands on the line under the pointer, not the one above it.
+    for (const t of ['Nice', 'Point']) {
+      const box = await lineOf(page, t).boundingBox();
+      await page.mouse.click(box.x + box.width - 4, box.y + box.height * 0.3);
+      await page.keyboard.type('!');
+    }
+    await page.waitForFunction(() => Object.values(testState.files).some(f => /^- \[ \] Nice!$/m.test(f.raw) && /^- Point!$/m.test(f.raw)), null, { timeout: 4000 });
 
     assert.deepEqual(errors, []);
     console.log('cm smoke: ok, screenshots in', out);

@@ -751,8 +751,9 @@ body.own-titlebar.compact-list #win-controls { margin-left: auto; }
 html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidden; }
 
 /* ---- Tables edit in place: a grid of rich-text cells ---- */
-/* Room on the right and below for the + bars; grips sit on the table's top and left edges. */
-.cm-table { position: relative; cursor: default; padding: 6px 22px 22px 0; margin: -6px 0 -16px; }
+/* Room on the right for the + column bar; the + row bar and the grips hang over the lines around it.
+   No margins: CodeMirror measures the box without them, and clicks below a table would land a line too high. */
+.cm-table { position: relative; cursor: default; padding: 0 22px 6px 0; }
 .cm-table table { max-width: 100%; }
 .cm-table th, .cm-table td { cursor: text; outline: none; transition: background-color .12s ease; }
 .cm-table th:focus, .cm-table td:focus { box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: 2px; }
@@ -981,4 +982,17 @@ body.sticky-note[data-color="gray"] { --color-bg: var(--sticky-gray); }
 .switch:active input:checked:not(:disabled) + .switch-track::after { transform: translateX(10px); }
 @media (prefers-reduced-motion: reduce) {
   :is(.icon, #win-controls button, #app-menu, .stack-tab, .row-more, .nav-row .more, .format-bar button, .cm-add), :is(.settings-actions button, .welcome-body button, #onboard button, #find-bar .text-btn, .prompt-actions button, .add-chip), .theme-card { scale: none !important; }
+}
+
+/* Copy buttons (the organize prompt, setup for AI apps): tinted in the theme's accent so they stand
+   out from plain buttons without competing with the step's main button. */
+:is(#copy-prompt, #copy-setup, #copy-mcp):not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-menu)); border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  color: var(--link); font-weight: 600;
+}
+:is(#copy-prompt, #copy-setup, #copy-mcp):not(:disabled):hover { border-color: var(--accent); filter: none; }
+:is(#copy-prompt, #copy-setup, #copy-mcp)::before {
+  content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='8' y='8' width='12' height='12' rx='2'/%3E%3Cpath d='M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='8' y='8' width='12' height='12' rx='2'/%3E%3Cpath d='M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2'/%3E%3C/svg%3E") center / contain no-repeat;
 }
