@@ -69,7 +69,8 @@ Add a stdio MCP server named `tinynotes` with the executable and the argument `m
 ```
 
 Tools: `list_topics`, `list_notes`, `search_notes`, `read_note`, `create_note`, `update_note`,
-`star_note`. `update_note` checks the whole request first and writes the note once, so a rejected
+`present_slides`, `star_note`. `create_note` with `slides: true` makes a Marp slide deck the user can
+present full screen; `present_slides` opens one when the user asks. `update_note` checks the whole request first and writes the note once, so a rejected
 request changes nothing; a new title goes in the `title` property, and note paths never change.
 The server works whether or not the app is running; creating or updating a note
 starts the app quietly in the background if it isn't, so the user gets a notification for new notes.

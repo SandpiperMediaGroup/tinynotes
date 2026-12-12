@@ -150,6 +150,11 @@ sticky notes moves into a OneNote page in one paste.
   sticky note, copies it, adds a topic, shows properties, turns on wide width, picks the editing style and text size, shows the file,
   or moves it to the trash. Wide width is one switch for the whole app: when it's on, every note fills
   the pane; when it's off, every note keeps the regular reading width.
+- **Slides.** A note with `marp: true` in its front matter is a [Marp](https://marp.app) slide deck.
+  It gets a play button beside the star, and **Present slides** in a row's right-click menu and in All
+  commands. Slides open full screen with Marp's own themes, `paginate`, background images and math,
+  all bundled so they work offline. Arrow keys, space or a click move on; Esc stops. Edits made while
+  presenting, by you or an agent, show up on the same slide.
 - **⌘K** (Ctrl+K on Windows) searches every note as you type: all words must match, titles rank first,
   and arrow keys plus Enter open a result. If no note has that exact title, a **Create** row at the end
   of the results makes one.
@@ -198,8 +203,9 @@ Dot, Claude Desktop, and other clients: use the client's local MCP settings and 
 { "mcpServers": { "tinynotes": { "command": "/absolute/path/to/tinynotes", "args": ["mcp"] } } }
 ```
 
-Agents get `list_topics`, `list_notes`, `search_notes`, `read_note`, `create_note`, `update_note` and
-`star_note`. See [the tool contract](specs/001-notes-app/contracts/mcp-tools.md). Save an instruction
+Agents get `list_topics`, `list_notes`, `search_notes`, `read_note`, `create_note`, `update_note`,
+`present_slides` and `star_note`. Ask one to “make me a slide deck about the launch” and it writes a
+Marp deck you can present; ask it to “present it” and it opens full screen. See [the tool contract](specs/001-notes-app/contracts/mcp-tools.md). Save an instruction
 like this in each agent's persistent memory or instructions (for example `CLAUDE.md` or `AGENTS.md`):
 
 > When I ask you to write something down, keep notes, or look up what I wrote, use the TinyNotes MCP.
@@ -259,7 +265,9 @@ checks the `[[` list, find and replace in a note, the word count, all commands, 
 from search. CodeMirror is
 bundled into `ui/vendor/codemirror.js`, committed so the app needs no build step; after changing
 `ui-src/codemirror-entry.js` or the versions in `package.json`, run `npm install` and
-`npm run build:codemirror`.
+`npm run build:codemirror`. Marp is bundled the same way into `ui/vendor/marp.js` (with KaTeX's
+fonts in `ui/vendor/katex/`); rebuild it with `npm run build:marp`. `node scripts/present-smoke.cjs`
+checks the play button, the menus and the slide window.
 
 `node scripts/docs-screenshots.cjs` refreshes the README previews from the current UI using fictional
 notes. It does not open or modify your real notes.

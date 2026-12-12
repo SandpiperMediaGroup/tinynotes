@@ -439,11 +439,26 @@ function moveSelection(step, focus) {
   if (focus) rows[i].focus();
 }
 
+// Marp slide decks (`marp: true` in the front matter) can be presented full screen. The list's
+// copy is the freshest after a save, so it's asked first.
+function isSlides(note) {
+  if (!note) return false;
+  const summary = state.notes.find(n => n.path === note.path);
+  return !!(summary ? summary.marp : note.marp);
+}
+async function present(path) {
+  if (!path) return;
+  // Unsaved typing goes into the file first, so the slides show it.
+  if (path === state.note?.path) await flushAll();
+  call('open_presentation', { path }).catch(err => notice(String(err)));
+}
+
 function renderHeader() {
   $('heading').textContent = state.query ? 'Search' : viewTitle();
   const note = state.note;
   document.body.classList.toggle('has-note', !!note);
   applyPanes();
+  $('present-note').hidden = !isSlides(note);
   if (note) {
     $('star-toggle').setAttribute('aria-pressed', String(note.starred));
     $('star-toggle').title = $('star-toggle').ariaLabel = note.starred ? 'Unstar' : 'Star';
@@ -784,6 +799,7 @@ async function setMode(mode) {
 }
 for (const b of $('note-menu').querySelectorAll('[data-mode]')) b.onclick = () => { closeMenus(); setMode(b.dataset.mode); };
 $('star-toggle').onclick = () => toggleStar(state.note?.path, !state.note?.starred);
+$('present-note').onclick = () => present(state.note?.path);
 async function toggleStar(path, on) {
   if (!path) return;
   if (state.note?.path === path && !(await leaveNote())) return;
@@ -1113,6 +1129,7 @@ function openRowMenu(path, x, y, button) {
   const menu = $('row-menu');
   menu.dataset.path = path;
   menu.querySelector('[data-action="star"]').textContent = note?.starred ? 'Unstar' : 'Star';
+  menu.querySelector('[data-action="present"]').hidden = !note?.marp;
   menu.hidden = false;
   placeFloating(menu, button ? x - menu.offsetWidth : x, y); // from the ⋯, the menu's right edge lines up with it
 }
@@ -1124,6 +1141,7 @@ $('row-menu').onclick = e => {
   closeMenus();
   if (b.dataset.action === 'sticky') call('open_sticky', { path }).catch(() => {});
   if (b.dataset.action === 'star') toggleStar(path, !note?.starred);
+  if (b.dataset.action === 'present') present(path);
   if (b.dataset.action === 'trash') trash(path);
   if (b.dataset.action === 'reveal') call('reveal_note', { path }).catch(() => {});
   if (b.dataset.action === 'open-file') call('open_note_file', { path }).catch(() => {});
@@ -1864,6 +1882,7 @@ function runMenu(id) {
     case 'new-note': if (ready) newNote(); break;
     case 'new-topic': if (ready) { if (document.body.classList.contains('no-sidebar')) { state.drawer = true; applyPanes(); } inlineTopicInput({}); } break;
     case 'sticky': $('sticky-open').click(); break;
+    case 'present': if (!stickyPath && isSlides(state.note)) present(state.note.path); break;
     case 'stickies-copy': if (!stickyPath) copyAllStickies(); break;
     case 'find': if (ready) openSearch(); break;
     case 'insert-table': if (state.note && !state.rawMode) editor.cmd('table'); break;
@@ -2056,6 +2075,7 @@ function commandList() {
     ['find', 'Search notes', ready],
     ['find-note', 'Find in note', note && !state.rawMode],
     ['sticky', 'Open as sticky note', note],
+    ['present', 'Present slides', isSlides(state.note)],
     ['toggle-props', state.showProps ? 'Hide properties' : 'Show properties', note],
     ['mode:rich', 'Editing style: Rich text', note],
     ['mode:markdown', 'Editing style: Markdown', note],

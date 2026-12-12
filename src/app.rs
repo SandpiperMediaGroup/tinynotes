@@ -126,6 +126,7 @@ pub fn run(background: bool) {
             open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
             crate::clipboard::copy_rich, crate::clipboard::image_data, crate::assistants::ai_access, crate::assistants::set_ai_access, crate::assistants::set_assistant,
             crate::arrange::sticky_paths, crate::arrange::arrange_stickies, crate::arrange::set_stickies_visible, crate::arrange::stickies_hidden, crate::arrange::collapse_note,
+            crate::present::open_presentation, crate::present::close_presentation,
             crate::stacks::stack_state, crate::stacks::drag_start, crate::stacks::drag_to, crate::stacks::drag_end, crate::stacks::stack_front, crate::stacks::unstack
         ])
         .setup(move |app| {
@@ -314,6 +315,11 @@ fn watch(app: AppHandle, identity_just_registered: bool, mut restored: bool) {
             let mut fresh = Vec::new();
             let mut changes = library::Changes::default();
             if let Some(root) = library::root().filter(|r| r.is_dir()) {
+                // An agent asked to present a slide deck (see present.rs).
+                if let Some(path) = crate::present::take_request(&root) {
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move { let _ = crate::present::open(&app, &path); });
+                }
                 let stamps = state.0.lock().ok().and_then(|g| g.as_ref().filter(|l| l.root == root).map(|l| l.stamps()));
                 match stamps {
                     Some(stamps) => {
@@ -445,7 +451,7 @@ fn agent_prompt() -> Res<String> {
 fn list_notes(state: State<Shared>) -> Res<Vec<Value>> {
     state.with(|l| Ok(l.notes.iter().map(|n| json!({
         "path": n.path, "title": n.title, "preview": n.preview, "topics": l.effective_topics(n),
-        "ownTopics": n.topics, "tags": n.tags, "starred": n.starred, "agent": n.agent, "modified": n.modified,
+        "ownTopics": n.topics, "tags": n.tags, "starred": n.starred, "marp": n.marp, "agent": n.agent, "modified": n.modified,
     })).collect()))
 }
 
@@ -470,7 +476,7 @@ fn read_note(state: State<Shared>, path: String) -> Res<Value> {
         Ok(json!({
             "path": n.path, "title": n.title, "raw": raw, "props": props, "topics": l.effective_topics(n),
             "revision": revision, "readOnly": !editable, "library": l.root.to_string_lossy(),
-            "ownTopics": n.topics, "starred": n.starred, "agent": n.agent, "modified": n.modified,
+            "ownTopics": n.topics, "starred": n.starred, "marp": n.marp, "agent": n.agent, "modified": n.modified,
             "backlinks": links::backlinks(l, &path),
         }))
     })

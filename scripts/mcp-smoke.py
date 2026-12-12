@@ -43,7 +43,7 @@ def tool(name, **args):
 init = rpc("initialize", {"protocolVersion": "2025-06-18", "clientInfo": {"name": "smoke-agent"}})
 assert init["result"]["serverInfo"]["name"] == "tinynotes", init
 names = [t["name"] for t in rpc("tools/list")["result"]["tools"]]
-assert names == ["list_topics", "list_notes", "search_notes", "read_note", "create_note", "update_note", "star_note"], names
+assert names == ["list_topics", "list_notes", "search_notes", "read_note", "create_note", "update_note", "present_slides", "star_note"], names
 
 created = tool("create_note", title="Redirect map", body="Old blog paths move under /journal. #launch", topics=["Projects/Website refresh", "Launches"])
 path = created["path"]
@@ -81,6 +81,25 @@ assert bad[0] == "error", bad
 both = tool("update_note", path=path, body="x", append="y")
 assert both[0] == "error", both
 assert (lib / path).read_text() == text
+
+# Slide decks: made with slides=true, listed with slides=true, and presented through a request file.
+deck = tool("create_note", title="Quarterly plan", body="# Quarterly plan\n\n---\n\n## Goals\n", slides=True)
+deck_text = (lib / deck["path"]).read_text()
+assert deck_text.startswith("---\nmarp: true\n"), deck_text
+assert [x["title"] for x in tool("list_notes", slides=True)] == ["Quarterly plan"]
+assert all(x["slides"] == (x["title"] == "Quarterly plan") for x in tool("list_notes"))
+not_deck = tool("present_slides", title="Redirect map")
+assert not_deck[0] == "error" and "slides=true" in not_deck[1], not_deck
+assert not (data / "present-request.json").exists()
+shown = tool("present_slides", title="Quarterly plan")
+assert "Presenting" in shown, shown
+req = json.loads((data / "present-request.json").read_text())
+assert req["path"] == deck["path"] and req["library"] == str(lib), req
+tool("update_note", path="Redirect map.md", slides=True)
+assert "marp: true" in (lib / "Redirect map.md").read_text()
+assert len(tool("list_notes", slides=True)) == 2
+tool("update_note", path="Redirect map.md", slides=False)
+assert "marp" not in (lib / "Redirect map.md").read_text()
 
 proc.stdin.close()
 proc.wait(timeout=5)

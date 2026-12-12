@@ -71,6 +71,7 @@
     <div class="head-right" data-tauri-drag-region="deep">
       <span class="spacer" data-tauri-drag-region="deep"></span>
       <div class="note-tools">
+        <button id="present-note" class="icon" title="Present slides" aria-label="Present slides" hidden><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg></button>
         <button id="star-toggle" class="icon" aria-pressed="false" title="Star" aria-label="Star"><svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></button>
       <div class="menu-wrap">
         <button id="note-actions" class="icon" title="Note actions" aria-label="Note actions" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
@@ -175,6 +176,7 @@
     <button data-action="sticky" role="menuitem">Open as sticky note</button>
     <button data-action="copy-note" role="menuitem">Copy note</button>
     <button data-action="star" role="menuitem">Star</button>
+    <button data-action="present" role="menuitem" hidden>Present slides</button>
     <div class="menu-sep"></div>
     <button data-action="reveal" role="menuitem" class="reveal-label">Show in folder</button>
     <button data-action="open-file" role="menuitem">Open in default app</button>

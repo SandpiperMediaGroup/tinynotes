@@ -1,9 +1,10 @@
 {
   "name": "tinynotes-ui-build",
   "private": true,
-  "description": "Builds ui/vendor/codemirror.js. The app itself needs no build step; the bundle is committed.",
+  "description": "Builds ui/vendor/codemirror.js and ui/vendor/marp.js. The app itself needs no build step; the bundles are committed.",
   "scripts": {
-    "build:codemirror": "node scripts/build-codemirror.mjs"
+    "build:codemirror": "node scripts/build-codemirror.mjs",
+    "build:marp": "node scripts/build-marp.mjs"
   },
   "devDependencies": {
     "@codemirror/commands": "^6.8.1",
@@ -12,6 +13,7 @@
     "@codemirror/state": "^6.5.2",
     "@codemirror/view": "^6.38.6",
     "@lezer/markdown": "^1.4.3",
+    "@marp-team/marp-core": "^4.4.0",
     "esbuild": "^0.25.0"
   }
 }
