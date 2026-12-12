@@ -1,17 +1,18 @@
 const { invoke } = window.__TAURI__.core;
 const $ = id => document.getElementById(id);
 const settings = document.body;
-if (/Mac/.test(navigator.platform)) {
+// macOS has no TinyNotes tray icon; the Dock brings the window back.
+const mac = /Mac/.test(navigator.platform);
+if (mac) {
   settings.classList.add("mac-titlebar");
-  $("start-hidden-description").textContent = "Click TinyNotes in the Dock to bring the window back.";
+  $("show-tray-setting").hidden = true;
 }
-// Startup: both saved per computer.
-const startHidden = $("start-hidden"), startStickies = $("start-stickies");
-invoke("get_startup").then(s => { startHidden.checked = s.hidden; startStickies.checked = s.stickies; })
-  .catch(() => { startHidden.checked = false; startStickies.checked = true; });
-for (const [input, key] of [[startHidden, "hidden"], [startStickies, "stickies"]]) {
+// General: saved per computer.
+for (const [id, get, set] of [["show-tray", "get_show_tray", "set_show_tray"], ["open-at-start", "get_open_at_start", "set_open_at_start"]]) {
+  const input = $(id);
+  invoke(get).then(on => { input.checked = on; }).catch(() => { input.checked = true; });
   input.onchange = async () => {
-    try { await invoke("set_startup", { [key]: input.checked }); }
+    try { await invoke(set, { on: input.checked }); }
     catch { input.checked = !input.checked; }
   };
 }

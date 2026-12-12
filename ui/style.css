@@ -140,6 +140,10 @@ body:not(.no-sidebar) .head-side {
 .nav-row:hover .more, .nav-row:focus-within .more { display: grid; }
 .topic-row:hover .n, .topic-row:focus-within .n { display: none; }
 .nav-row .more:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+/* Sticky notes are hidden: an eye beside Stickies' count; clicking it shows them. */
+.nav-row .stickies-eye { display: grid; place-items: center; width: 20px; height: 16px; margin-block: -2px; border-radius: 5px; color: var(--muted); flex: none; }
+.nav-row .stickies-eye svg { width: 15px; height: 15px; }
+.nav-row .stickies-eye:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 #sidebar > .menu-sep { margin: 12px 0 7px; flex: none; }
 .sidebar-heading { display: flex; align-items: center; justify-content: space-between; color: var(--muted); padding-left: 8px; font-size: 11px; }
 .sidebar-heading .icon { width: 24px; height: 24px; display: grid; place-items: center; flex: none; padding: 0; }

@@ -206,8 +206,12 @@ pub fn open(app: &AppHandle, path: &str, title: &str, place: Place) -> Res<()> {
     open_window(app, path, title, place, true)
 }
 
-/// `show` false leaves a restored note out of sight until Hide or show sticky notes.
+/// `show` false leaves a restored note out of sight until sticky notes are shown again.
 fn open_window(app: &AppHandle, path: &str, title: &str, place: Place, show: bool) -> Res<()> {
+    // Opening a sticky note while they're hidden brings them all back out.
+    if show && !matches!(place, Place::Saved(_)) && crate::startup::stickies_hidden() {
+        let _ = crate::arrange::set_stickies_visible(app.clone(), true);
+    }
     if let Some(window) = window_for(app, path) {
         window.unminimize().map_err(|e| e.to_string())?;
         window.show().map_err(|e| e.to_string())?;
@@ -342,7 +346,7 @@ fn renamed_in(key: &str, old: &str, new: &str) {
 
 /// Reopens the sticky notes that were open when the app last quit. `title` looks up a note's
 /// title, or None if the note is gone (then it's forgotten).
-/// With `show` false they come back hidden (Settings → General → Show sticky notes at startup).
+/// With `show` false they come back hidden (they were hidden when the app quit).
 pub fn restore(app: &AppHandle, title: impl Fn(&str) -> Option<String>, show: bool) {
     for mut e in saved_list() {
         e.stack.retain(|p| title(p).is_some());

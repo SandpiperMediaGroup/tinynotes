@@ -65,8 +65,12 @@ function installMock(sample) {
         case 'save_image': { testState.images = (testState.images || []).concat(a.name); return 'attachments/' + encodeURIComponent(a.name).replace(/%2F/g, '/'); }
         case 'copy_rich': testState.rich = { html: a.html, text: a.text }; return null;
         case 'image_data': return /missing/.test(a.target) ? null : 'data:image/png;base64,iVBORw0KGgo=';
-        case 'get_startup': return { hidden: false, stickies: true, ...testState.startup };
-        case 'set_startup': testState.startup = { ...testState.startup, ...Object.fromEntries(Object.entries(a).filter(([, v]) => v !== undefined)) }; return null;
+        case 'get_open_at_start': return testState.openAtStart ?? true;
+        case 'set_open_at_start': testState.openAtStart = a.on; return null;
+        case 'get_show_tray': return testState.showTray ?? true;
+        case 'set_show_tray': testState.showTray = a.on; return null;
+        case 'stickies_hidden': return !!testState.stickiesHidden;
+        case 'set_stickies_visible': testState.stickiesHidden = !a.visible; setTimeout(() => testState.fire('stickies-changed')); return null;
         case 'open_sticky_notes': return testState.openStickies || [];
         case 'sticky_paths': return testState.stickies || [];
         case 'stack_state': return testState.stack || null;

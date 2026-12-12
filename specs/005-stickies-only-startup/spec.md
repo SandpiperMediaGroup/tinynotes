@@ -8,39 +8,40 @@
 
 **Input**: Evan: "I think some people may want settings for both apps where they can start it minimized
 in tray. And a setting to start with sticky notes out. So together the two would allow someone to treat
-either app as sticky notes only."
+either app as sticky notes only." Then, after a first version with longer settings: keep Settings to
+two plain checkboxes, and put hiding sticky notes on a right-click of **Stickies**, with an eye showing
+that they're hidden.
 
-Sticky notes already come back at startup (`specs/002-sticky-new-note`). This adds two per-computer
-settings in a new **General** section of Settings, under **Startup**.
+Sticky notes already come back at startup (`specs/002-sticky-new-note`).
 
 ## User Scenarios & Testing
 
 ### User Story 1 - Sticky notes only (Priority: P1)
 
-A person only wants sticky notes on their desktop. They turn on **Start with the main window hidden**
-and keep **Show sticky notes at startup** on. Next time TinyNotes starts, only their sticky notes
-appear.
+A person only wants sticky notes on their desktop. They turn off **Open the main window at startup**
+in Settings › General. Next time TinyNotes starts, only their sticky notes appear.
 
-**Acceptance Scenarios**:
-
-1. **Given** start hidden is on and a notes folder is chosen, **When** TinyNotes starts, **Then** the
-   main window stays hidden and the sticky notes that were open at quit come back.
+1. **Given** the setting is off and a notes folder is chosen, **When** TinyNotes starts, **Then** the
+   main window stays hidden and the sticky notes come back.
 2. **Given** the main window started hidden, **When** the person clicks the tray icon (Windows, Linux),
    clicks TinyNotes in the Dock (macOS) or opens TinyNotes again, **Then** the main window shows.
-3. **Given** no notes folder is chosen yet, **When** TinyNotes starts, **Then** the main window shows
-   anyway, so first start always works.
+3. **Given** no notes folder is chosen yet, **Then** the main window shows anyway.
+4. **Given** Windows or Linux with the tray icon off, nothing would show at startup, **Then** the main
+   window shows anyway, so TinyNotes never starts invisibly.
 
-### User Story 2 - Start with sticky notes tucked away (Priority: P2)
+### User Story 2 - Hide sticky notes, and see that they're hidden (Priority: P1)
 
-1. **Given** **Show sticky notes at startup** is off, **When** TinyNotes starts, **Then** the sticky
-   notes are reopened hidden in their places, and **Hide or show sticky notes** brings them out.
+1. **Given** sticky notes are open, **When** the person right-clicks **Stickies** in the sidebar and
+   picks **Hide sticky notes**, **Then** they all hide and an eye-off icon appears beside the count.
+2. **When** the person clicks the eye, or picks **Show sticky notes**, **Then** they all show again.
+3. **Given** sticky notes were hidden when TinyNotes quit, **Then** they come back hidden.
+4. **Given** sticky notes are hidden, **When** the person opens a note as a sticky note, **Then** they
+   all come back out.
+5. The menu bar's and tray's **Hide or show sticky notes** do the same and update the eye.
 
 ## Requirements
 
-- **FR-001**: Both settings are saved per computer as marker files in `~/.tinynotes`
-  (`start-hidden`, `start-stickies-hidden`), read before any window opens. Defaults keep today's
-  behavior: main window shows, sticky notes show.
-- **FR-002**: There is always a way back to the main window: the tray on Windows and Linux (TinyNotes
-  always has one there), the Dock on macOS, and a second launch everywhere.
-- **FR-003**: An agent's quiet launch (`--background`) is unchanged.
-- **FR-004**: No new keyboard shortcuts.
+- **FR-001**: Per-computer marker files in `~/.tinynotes`: `start-hidden`, `stickies-hidden`, and
+  `tray-off` (Settings › General › Show icon in the system tray, Windows and Linux only).
+- **FR-002**: An agent's quiet launch (`--background`) is unchanged.
+- **FR-003**: No new keyboard shortcuts. Settings has no descriptions under these checkboxes.
