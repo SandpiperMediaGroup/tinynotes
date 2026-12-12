@@ -54,6 +54,12 @@ const BOOKS = 'Reading/Books.md';
     // Double-click the bottom-right corner: the default size, plus room for the strips.
     await page.locator('#size-reset').dblclick();
     assert.deepEqual(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').pop().a), { collapsed: false, height: 420, min: 240, width: 340 });
+    // Any corner does it, the top ones too (not rolling the note up).
+    await page.evaluate(() => { testState.calls.length = 0; });
+    await page.mouse.dblclick(3, 3);
+    assert.deepEqual(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').map(c => c.a)), [{ collapsed: false, height: 420, min: 240, width: 340 }], 'the top-left corner resets the size');
+    await page.mouse.dblclick(3, 417);
+    assert.equal(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').length), 2, 'the bottom-left corner too');
     // On Windows the app passes on a double-click on the corner's resize border, for this note only.
     await page.evaluate(() => { testState.calls.length = 0; testState.fire('size-reset', 'some-other-note'); testState.fire('size-reset', myLabel); });
     assert.deepEqual(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').map(c => c.a)), [{ collapsed: false, height: 420, min: 240, width: 340 }]);

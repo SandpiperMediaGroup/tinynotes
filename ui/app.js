@@ -1239,7 +1239,7 @@ document.addEventListener('keydown', e => {
 if (stickyPath) {
   $('note-handle').hidden = false;
   $('note-handle').addEventListener('pointerdown', e => {
-    if (e.button !== 0 || e.target.closest('button')) return;
+    if (e.button !== 0 || e.target.closest('button') || atCorner(e)) return;
     // A press and drag moves it, and letting go over another sticky note stacks them.
     dragWindow(e);
   });
@@ -1255,7 +1255,12 @@ if (stickyPath) {
     const extra = state.stack.length * TAB;
     invoke('collapse_note', { collapsed: false, height: 360 + extra, min: 180 + extra, width: 340 }).catch(() => {});
   };
-  $('size-reset').addEventListener('dblclick', resetSize);
+  // Double-click any corner (the corners of the page, where resizing starts).
+  addEventListener('dblclick', e => {
+    if (!atCorner(e)) return;
+    e.preventDefault(); e.stopPropagation();
+    resetSize();
+  }, true);
   // On Windows the corner you grab is outside the page, so the app passes its double-click on.
   listen('size-reset', e => { if (e.payload === myLabel) resetSize(); });
   // Right-click a strip (the front note's or one behind) to unstack that note, copy the stack, or
@@ -1278,6 +1283,12 @@ if (stickyPath) {
   };
   listen('stack-hover', e => document.body.classList.toggle('stack-target', !!e.payload && e.payload === myLabel));
   listen('stack-changed', e => { if (e.payload === myLabel) loadStack(true); });
+}
+
+/** Whether a pointer event is on one of the window's corners (within 10px of both edges). */
+function atCorner(e) {
+  const n = 10;
+  return (e.clientX <= n || e.clientX >= innerWidth - n) && (e.clientY <= n || e.clientY >= innerHeight - n);
 }
 
 /** Moves the sticky window with the pointer (our own drag, so dropping on another note can stack). */
@@ -1361,7 +1372,8 @@ function fitStack(before) {
 
 /** A strip: a click brings that note forward; a drag moves the whole stack, like the front strip. */
 function tabDown(e) {
-  if (e.button !== 0) return;
+  // A corner is for double-clicking back to the default size, not for picking a note.
+  if (e.button !== 0 || atCorner(e)) return;
   const tab = e.currentTarget, path = tab.dataset.path, x0 = e.screenX, y0 = e.screenY;
   let moved = false;
   const move = ev => { if (!moved && Math.hypot(ev.screenX - x0, ev.screenY - y0) > 4) { moved = true; endPreview(); } };
