@@ -879,3 +879,25 @@ html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidde
 @media (prefers-reduced-motion: reduce) { .switch-track, .switch-track::after { transition: none; } }
 .assistant-none { margin: 0; font-size: 13px; line-height: 1.5; color: var(--soft); }
 #assistants-status { font-size: 13px; line-height: 1.5; color: var(--soft); margin: 4px 0 0; }
+
+/* ---- Scrollbars: the native ones are hidden and scrollbars.js draws a thin thumb that floats
+   over the content, like macOS overlay scrollbars, on Mac and Windows alike. It takes no room,
+   so nothing moves when it shows, and it takes the color of the text in its pane. ---- */
+::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.overlay-scrollbars { position: fixed; inset: 0; pointer-events: none; z-index: 2147483000; }
+.overlay-scrollbar {
+  position: fixed; box-sizing: border-box; opacity: 0; pointer-events: none;
+  transition: opacity .3s ease .1s;
+}
+.overlay-scrollbar.visible { opacity: 1; pointer-events: auto; transition-delay: 0s; transition-duration: .1s; }
+.overlay-scrollbar.y { width: 10px; padding: 0 2px 0 2px; }
+.overlay-scrollbar.x { height: 10px; padding: 2px 0 2px 0; }
+.overlay-scrollbar::before {
+  content: ""; display: block; width: 100%; height: 100%; border-radius: 10px;
+  background: color-mix(in srgb, currentColor 34%, transparent); transition: background-color .15s;
+}
+.overlay-scrollbar.y::before { width: 6px; margin-left: auto; transition: width .15s, background-color .15s; }
+.overlay-scrollbar.x::before { height: 6px; margin-top: auto; transition: height .15s, background-color .15s; }
+.overlay-scrollbar:hover::before, .overlay-scrollbar.dragging::before { background: color-mix(in srgb, currentColor 50%, transparent); }
+.overlay-scrollbar.y:hover::before, .overlay-scrollbar.y.dragging::before { width: 8px; }
+.overlay-scrollbar.x:hover::before, .overlay-scrollbar.x.dragging::before { height: 8px; }
