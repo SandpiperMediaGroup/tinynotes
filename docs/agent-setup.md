@@ -71,6 +71,9 @@ Add a stdio MCP server named `tinynotes` with the executable and the argument `m
 Tools: `list_topics`, `list_notes`, `search_notes`, `read_note`, `create_note`, `update_note`,
 `star_note`. `update_note` checks the whole request first and writes the note once, so a rejected
 request changes nothing; a new title goes in the `title` property, and note paths never change.
+Replacing a note's whole `body` needs the `revision` that `read_note` returned: if the note changed
+since (the user typing in it, say), nothing is replaced and the agent is asked to read it again.
+`append` needs no revision, since it adds to the note as it is when written.
 The server works whether or not the app is running; creating or updating a note
 starts the app quietly in the background if it isn't, so the user gets a notification for new notes.
 

@@ -1,6 +1,51 @@
 // A mocked Tauri backend for browser tests and documentation screenshots.
 // Pass { files: { path: { ago: ms, raw } }, topics: [] } for custom sample notes.
 function installMock(sample) {
+  /** Like merge.rs: line by line, and any two changes that touch the same or neighboring lines
+   * are a clash (null). */
+  function mockMerge(base, mine, theirs) {
+    if (mine === base || theirs === mine) return theirs;
+    if (theirs === base) return mine;
+    const split = s => s.match(/[^\n]*\n|[^\n]+$/g) || [];
+    const B = split(base);
+    const hunks = other => {
+      const O = split(other), n = B.length, m = O.length;
+      const L = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+      for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = B[i] === O[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+      const out = [];
+      let i = 0, j = 0, cur = null;
+      const flush = () => { if (cur) { out.push(cur); cur = null; } };
+      while (i < n || j < m) {
+        if (i < n && j < m && B[i] === O[j]) { flush(); i++; j++; }
+        else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) { cur = cur || { from: i, to: i, lines: [] }; cur.lines.push(O[j]); j++; }
+        else { cur = cur || { from: i, to: i, lines: [] }; cur.to = ++i; }
+      }
+      flush();
+      return out;
+    };
+    const hm = hunks(mine), ht = hunks(theirs);
+    for (const x of hm) for (const y of ht) if (x.from <= y.to && y.from <= x.to) return null;
+    const all = [...hm, ...ht].sort((x, y) => x.from - y.from);
+    let out = '', at = 0;
+    for (const h of all) { out += B.slice(at, h.from).join('') + h.lines.join(''); at = h.to; }
+    return out + B.slice(at).join('');
+  }
+  /** Like library.rs `save`: the text is based on `base` (revision `expectedRevision`); if the
+   * file changed since, both are merged, and on a clash nothing is written. */
+  function mockSave(files, a, rev) {
+    const f = files[a.path];
+    const cur = f?.raw;
+    const write = text => { files[a.path] = { ...(f || {}), m: Date.now(), raw: text }; window.__saved?.(a.path, text); };
+    if (cur == null) { write(a.raw); return { path: a.path, modified: files[a.path].m, revision: rev(a.raw), notice: null, text: null, conflict: null }; }
+    const fresh = !a.expectedRevision || a.expectedRevision === rev(cur);
+    if (cur === a.raw || (!fresh && a.base === a.raw)) return { path: a.path, modified: f.m, revision: rev(cur), notice: null, text: cur !== a.raw ? cur : null, conflict: null };
+    const text = fresh ? a.raw : a.base != null ? mockMerge(a.base, a.raw, cur) : null;
+    if (text == null) return { path: a.path, modified: f.m, revision: rev(cur), notice: null, text: null, conflict: { id: `c${Date.now()}`, theirs: cur, revision: rev(cur) } };
+    write(text);
+    return { path: a.path, modified: files[a.path].m, revision: rev(text), notice: null, text: text !== a.raw ? text : null, conflict: null };
+  }
+  window.__mockMerge = mockMerge;
+  window.__mockSave = mockSave;
   const now = Date.now();
   const day = 86400000;
   const files = sample ? Object.fromEntries(Object.entries(sample.files).map(([p, f]) => [p, { m: now - f.ago, raw: f.raw }])) : {
@@ -99,13 +144,11 @@ function installMock(sample) {
           if (testState.saveDelay) await sleep(testState.saveDelay);
           if (testState.failSaves) throw 'Couldn’t save: the file is locked.';
           if (a.library && a.library !== '/Users/you/Notes') throw 'This note is from a notes folder that is no longer open.';
-          files[a.path] = files[a.path] || { m: 0, raw: '' };
-          // Like library.rs: replacing a version other than the one the window loaded keeps that one.
-          if (a.expectedRevision && a.expectedRevision !== rev(files[a.path].raw) && files[a.path].raw !== a.raw) testState.conflicts = (testState.conflicts || []).concat(files[a.path].raw);
-          files[a.path].raw = a.raw; files[a.path].m = Date.now();
-          window.__saved?.(a.path, a.raw); // sync-smoke passes saves on to the other windows
-          return { path: a.path, modified: files[a.path].m, revision: rev(a.raw), notice: null };
+          const r = mockSave(files, a, rev);
+          if (r.conflict) testState.conflicts = (testState.conflicts || []).concat(r.conflict.theirs);
+          return r;
         }
+        case 'merge_text': return mockMerge(a.base, a.mine, a.theirs);
         case 'flush_done': testState.flushed = (testState.flushed || []).concat({ id: a.id, ok: a.ok }); return null;
         case 'quit_app': testState.quit = true; return null;
         case 'set_title': {

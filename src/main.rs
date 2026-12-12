@@ -12,6 +12,7 @@ mod images;
 mod launch;
 mod layers;
 mod library;
+mod merge;
 mod links;
 mod mcp;
 mod menu;

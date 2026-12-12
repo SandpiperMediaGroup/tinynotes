@@ -961,3 +961,14 @@ html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidde
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='8' y='8' width='12' height='12' rx='2'/%3E%3Cpath d='M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='8' y='8' width='12' height='12' rx='2'/%3E%3Cpath d='M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2'/%3E%3C/svg%3E") center / contain no-repeat;
 }
+
+/* A clash with a change made somewhere else: pick a version, or compare them. */
+.conflict { margin: 6px 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--danger); border-radius: 8px; font-size: 13px; }
+.conflict p { margin: 0 0 8px; }
+.conflict-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.conflict-actions button { padding: 4px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); font-size: 13px; }
+.conflict-actions button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+#compare { margin-top: 10px; }
+#compare .compare-label { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+#compare-text { margin: 0; max-height: 40vh; overflow: auto; white-space: pre-wrap; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+#compare-text .theirs { background: color-mix(in srgb, var(--accent) 22%, transparent); }

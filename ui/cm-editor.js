@@ -992,6 +992,88 @@
     provide: f => EditorView.decorations.from(f),
   });
 
+  /** The changes that turn `a` into `b`: one per stretch of changed lines (a line diff, Myers'
+   * algorithm), each trimmed to the characters that differ. Falls back to one change when the
+   * texts are too different to be worth it. */
+  function textChanges(a, b) {
+    const A = a.split('\n'), B = b.split('\n');
+    let pre = 0;
+    while (pre < A.length && pre < B.length && A[pre] === B[pre]) pre++;
+    let suf = 0;
+    while (suf < A.length - pre && suf < B.length - pre && A[A.length - 1 - suf] === B[B.length - 1 - suf]) suf++;
+    const a1 = A.slice(pre, A.length - suf), b1 = B.slice(pre, B.length - suf);
+    const offs = lines => { const o = [0]; for (const l of lines) o.push(o[o.length - 1] + l.length + 1); return o; };
+    const oa = offs(A), ob = offs(B);
+    // Line hunks [aFrom, aTo, bFrom, bTo) in whole-text line numbers.
+    let hunks = myers(a1, b1, 4000);
+    hunks = hunks ? hunks.map(([x0, x1, y0, y1]) => [x0 + pre, x1 + pre, y0 + pre, y1 + pre]) : [[pre, A.length - suf, pre, B.length - suf]];
+    const changes = [];
+    for (const [x0, x1, y0, y1] of hunks) {
+      // Character ranges, newline handling: a hunk covers whole lines.
+      let from = oa[x0], to = Math.max(from, oa[x1] - 1), iFrom = ob[y0], iTo = Math.max(iFrom, ob[y1] - 1);
+      if (x0 === x1) { to = from; iTo = ob[y1]; if (y1 === B.length) { from = Math.max(0, from - 1); to = from; iFrom = Math.max(0, iFrom - 1); iTo = ob[y1] - 1; } }
+      else if (y0 === y1) { iTo = iFrom; to = oa[x1]; if (x1 === A.length) { from = Math.max(0, from - 1); iFrom = Math.max(0, iFrom - 1); iTo = iFrom; to = oa[x1] - 1; } }
+      let ins = b.slice(iFrom, iTo), del = a.slice(from, to);
+      // Trim to the characters that differ, without splitting a surrogate pair.
+      let p = 0;
+      while (p < ins.length && p < del.length && ins.charCodeAt(p) === del.charCodeAt(p)) p++;
+      if (p > 0 && /[\uD800-\uDBFF]/.test(del[p - 1])) p--;
+      let q = 0;
+      while (q < ins.length - p && q < del.length - p && ins.charCodeAt(ins.length - 1 - q) === del.charCodeAt(del.length - 1 - q)) q++;
+      if (q > 0 && /[\uDC00-\uDFFF]/.test(del[del.length - q])) q--;
+      changes.push({ from: from + p, to: to - q, insert: ins.slice(p, ins.length - q) });
+    }
+    // Check: the changes must give exactly `b`; if not, one plain change does.
+    let out = '', at = 0;
+    for (const c of changes) { if (c.from < at) { out = null; break; } out += a.slice(at, c.from) + c.insert; at = c.to; }
+    if (out === null || out + a.slice(at) !== b) {
+      const max = Math.min(a.length, b.length);
+      let p = 0; while (p < max && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+      let q = 0; while (q < max - p && a.charCodeAt(a.length - 1 - q) === b.charCodeAt(b.length - 1 - q)) q++;
+      return [{ from: p, to: a.length - q, insert: b.slice(p, b.length - q) }];
+    }
+    return changes;
+  }
+
+  /** Myers' diff of two line arrays: the changed stretches as [aFrom, aTo, bFrom, bTo), or null
+   * when more than `maxD` lines differ. */
+  function myers(a, b, maxD) {
+    const n = a.length, m = b.length, max = Math.min(n + m, maxD), off = max + 1;
+    const v = new Int32Array(2 * max + 3), trace = [];
+    v[off + 1] = 0;
+    let found = -1;
+    for (let d = 0; d <= max && found < 0; d++) {
+      trace.push(v.slice());
+      for (let k = -d; k <= d; k += 2) {
+        let x = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1;
+        let y = x - k;
+        while (x < n && y < m && a[x] === b[y]) { x++; y++; }
+        v[off + k] = x;
+        if (x >= n && y >= m) { found = d; break; }
+      }
+    }
+    if (found < 0) return null;
+    // Walk back to find which lines were kept.
+    const keep = [];
+    let x = n, y = m;
+    for (let d = found; d > 0; d--) {
+      const pv = trace[d], k = x - y;
+      const prevK = k === -d || (k !== d && pv[off + k - 1] < pv[off + k + 1]) ? k + 1 : k - 1;
+      const px = pv[off + prevK], py = px - prevK;
+      while (x > px && y > py) { keep.push([x - 1, y - 1]); x--; y--; }
+      x = px; y = py;
+    }
+    while (x > 0 && y > 0) { keep.push([x - 1, y - 1]); x--; y--; }
+    keep.reverse();
+    const hunks = [];
+    let ax = 0, by = 0;
+    for (const [i, j] of [...keep, [n, m]]) {
+      if (i > ax || j > by) hunks.push([ax, i, by, j]);
+      ax = i + 1; by = j + 1;
+    }
+    return hunks;
+  }
+
   class CMEditor {
     constructor(root, opts = {}) {
       this.root = root;
@@ -1150,18 +1232,12 @@
       this.prefix = prefix;
       const cur = this.view.state.doc.toString();
       if (cur === next) return;
-      const max = Math.min(cur.length, next.length);
-      let p = 0;
-      while (p < max && cur.charCodeAt(p) === next.charCodeAt(p)) p++;
-      let s = 0;
-      while (s < max - p && cur.charCodeAt(cur.length - 1 - s) === next.charCodeAt(next.length - 1 - s)) s++;
-      // Don't split a surrogate pair.
-      if (p > 0 && /[\uD800-\uDBFF]/.test(cur[p - 1])) p--;
-      if (s > 0 && /[\uDC00-\uDFFF]/.test(cur[cur.length - s])) s--;
       const Transaction = this.view.state.update({}).constructor;
       this.loading = true;
       try {
-        this.view.dispatch({ changes: { from: p, to: cur.length - s, insert: next.slice(p, next.length - s) }, annotations: Transaction.addToHistory.of(false) });
+        // One change per changed stretch, so edits at both ends of the note leave the caret
+        // (and undo of what was typed here) between them alone.
+        this.view.dispatch({ changes: textChanges(cur, next), annotations: Transaction.addToHistory.of(false) });
       } finally { this.loading = false; }
     }
 
