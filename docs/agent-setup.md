@@ -69,7 +69,11 @@ Add a stdio MCP server named `tinynotes` with the executable and the argument `m
 ```
 
 Tools: `list_topics`, `list_notes`, `search_notes`, `read_note`, `create_note`, `update_note`,
-`star_note`. `update_note` checks the whole request first and writes the note once, so a rejected
+`star_note`, and sticky note tools for when the user asks: `list_stickies`, `open_sticky`,
+`move_sticky`, `arrange_stickies`, `stack_stickies`, `unstack_sticky`, `close_sticky`,
+`show_stickies`. For "put that on a sticky note", find or create the note, then `open_sticky` it.
+The sticky note tools work through the running app (they start it quietly if needed) and return the
+sticky notes as they are afterwards, in logical pixels. `update_note` checks the whole request first and writes the note once, so a rejected
 request changes nothing; a new title goes in the `title` property, and note paths never change.
 The server works whether or not the app is running; creating or updating a note
 starts the app quietly in the background if it isn't, so the user gets a notification for new notes.

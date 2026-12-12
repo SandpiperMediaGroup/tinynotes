@@ -76,6 +76,11 @@ pub fn holder(app: &AppHandle, path: &str) -> Option<WebviewWindow> {
     app.get_webview_window(&l)
 }
 
+/// A rolled-up sticky window's open height (physical pixels), or None when it is open.
+pub fn rolled_up(label: &str) -> Option<u32> {
+    COLLAPSED.lock().ok().and_then(|m| m.get(label).copied())
+}
+
 /// Notes that a sticky window was rolled up (with its open height) or opened again.
 pub fn set_collapsed(window: &WebviewWindow, open_height: Option<u32>) {
     if let Ok(mut m) = COLLAPSED.lock() {

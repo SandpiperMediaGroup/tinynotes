@@ -187,6 +187,7 @@ pub fn run(background: bool) {
                 show(app.handle());
             }
             watch(app.handle().clone(), identity_just_registered, restored);
+            crate::agent_stickies::serve(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {

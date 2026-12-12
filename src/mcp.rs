@@ -7,7 +7,7 @@ use crate::{links, search};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
-const INSTRUCTIONS: &str = "TinyNotes is the user's Markdown notes library. Search before creating to avoid duplicates, and prefer updating an existing note. Organize with topics (write a subtopic as Parent/Child) and reuse existing topics from list_topics. A note can be in several topics. Never move or rename files; note paths are stable identifiers relative to the library.";
+const INSTRUCTIONS: &str = "TinyNotes is the user's Markdown notes library. Search before creating to avoid duplicates, and prefer updating an existing note. Organize with topics (write a subtopic as Parent/Child) and reuse existing topics from list_topics. A note can be in several topics. Never move or rename files; note paths are stable identifiers relative to the library. The sticky note tools (list_stickies and the others) change windows on the user's screen: use them only when the user asks to put something on a sticky note or to look at or organize their sticky notes.";
 
 pub fn run() {
     let mut client = String::from("agent");
@@ -77,7 +77,21 @@ fn tools() -> Value {
             "append":{"type":"string","description":"Markdown added at the end of the note."},
             "title":{"type":"string"},"add_topics":topics.clone(),"remove_topics":topics},"required":["path"]}},
         {"name":"star_note","description":"Star or unstar a note.","inputSchema":{"type":"object","properties":{
-            "path":path,"starred":{"type":"boolean"}},"required":["path","starred"]}}
+            "path":path.clone(),"starred":{"type":"boolean"}},"required":["path","starred"]}},
+        {"name":"list_stickies","description":"See the user's sticky notes: each sticky note window on their desktop, top to bottom, with its front note, the notes stacked behind it (furthest first), where it is and its size, and the screens' usable areas. Positions and sizes are logical pixels. Read a note's text with read_note. Use the sticky note tools only when the user asks about their sticky notes.","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{}}},
+        {"name":"open_sticky","description":"Put a note on the user's desktop as a sticky note, or bring its sticky note forward (to the front of its stack). For \"put that on a sticky note\", find the note with search_notes (or make it with create_note) and then open it here. Without x and y it goes beside the other sticky notes. Only when the user asks.","inputSchema":{"type":"object","properties":{
+            "path":path.clone(),"title":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number","minimum":240},"height":{"type":"number","minimum":180}}}},
+        {"name":"move_sticky","description":"Move or resize the sticky note window holding a note (a stack moves as one). Give any of x, y (its top left), width and height, in logical pixels; see list_stickies for the screens. Only when the user asks.","inputSchema":{"type":"object","properties":{
+            "path":path.clone(),"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number","minimum":240},"height":{"type":"number","minimum":180}},"required":["path"]}},
+        {"name":"arrange_stickies","description":"Line up every sticky note in rows from the top right of the screen, keeping their sizes and reading order (the same as Arrange Sticky Notes in the app). Only when the user asks.","inputSchema":{"type":"object","properties":{}}},
+        {"name":"stack_stickies","description":"Stack notes into one sticky note window: the first in front, the rest behind it in the order given. Uses the window of the first of them that's already a sticky note; notes that aren't sticky notes yet join the stack. Only when the user asks.","inputSchema":{"type":"object","properties":{
+            "paths":{"type":"array","items":{"type":"string"},"minItems":2,"description":"Note paths, front first."}},"required":["paths"]}},
+        {"name":"unstack_sticky","description":"Take a note out of its stack as its own sticky note, beside the stack. Only when the user asks.","inputSchema":{"type":"object","properties":{
+            "path":path.clone()},"required":["path"]}},
+        {"name":"close_sticky","description":"Close a note's sticky note (only that note, when it's in a stack). The note itself stays in the library. Only when the user asks.","inputSchema":{"type":"object","properties":{
+            "path":path},"required":["path"]}},
+        {"name":"show_stickies","description":"Hide every sticky note, or show them all again. Only when the user asks.","inputSchema":{"type":"object","properties":{
+            "visible":{"type":"boolean"}},"required":["visible"]}}
     ])
 }
 
@@ -250,8 +264,48 @@ fn run_tool(client: &str, lib: &mut Library, name: &str, args: &Value) -> Res<Va
             lib.set_starred(&rel, on, Some(client))?;
             Ok(json!({"path": rel}))
         }
+        "list_stickies" | "open_sticky" | "move_sticky" | "arrange_stickies" | "stack_stickies" | "unstack_sticky" | "close_sticky" | "show_stickies" => stickies(lib, name, args),
         _ => Err(format!("Unknown tool {name}.")),
     }
+}
+
+/// The sticky note tools: the running app does the work (see agent_stickies.rs); here the notes
+/// are checked first and the answer gets their titles.
+fn stickies(lib: &Library, name: &str, args: &Value) -> Res<Value> {
+    use crate::agent_stickies::ask;
+    let title = |p: &str| lib.get(p).map(|n| n.title.clone()).unwrap_or_default();
+    let geometry = |mut v: Value| {
+        for k in ["x", "y", "width", "height"] { if let Some(n) = args[k].as_f64() { v[k] = json!(n); } }
+        v
+    };
+    let answer = match name {
+        "list_stickies" => ask("list", json!({}))?,
+        "open_sticky" => { let p = note_path(lib, args)?; ask("open", geometry(json!({"path": p, "title": title(&p)})))? }
+        "move_sticky" => { let p = note_path(lib, args)?; ask("move", geometry(json!({"path": p})))? }
+        "arrange_stickies" => ask("arrange", json!({}))?,
+        "stack_stickies" => {
+            let mut paths = Vec::new();
+            for p in strings(args, "paths")? { paths.push(note_path(lib, &json!({"path": p}))?); }
+            let titles: serde_json::Map<String, Value> = paths.iter().map(|p| (p.clone(), json!(title(p)))).collect();
+            ask("stack", json!({"paths": paths, "titles": titles}))?
+        }
+        "unstack_sticky" => { let p = note_path(lib, args)?; ask("unstack", json!({"path": p, "title": title(&p)}))? }
+        "close_sticky" => { let p = note_path(lib, args)?; ask("close", json!({"path": p}))? }
+        _ => ask("show", json!({"visible": args["visible"].as_bool().ok_or("visible must be true or false")?}))?,
+    };
+    Ok(with_titles(answer, &title))
+}
+
+/// The sticky notes list with each note's title beside its path.
+fn with_titles(mut v: Value, title: &dyn Fn(&str) -> String) -> Value {
+    let note = |p: &Value| json!({"path": p, "title": title(p.as_str().unwrap_or(""))});
+    if let Some(list) = v["stickies"].as_array_mut() {
+        for s in list {
+            s["front"] = note(&s["front"]);
+            if let Some(b) = s["behind"].as_array() { s["behind"] = json!(b.iter().map(note).collect::<Vec<_>>()); }
+        }
+    }
+    v
 }
 
 #[cfg(test)]
