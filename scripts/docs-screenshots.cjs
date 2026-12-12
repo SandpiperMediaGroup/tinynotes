@@ -102,6 +102,7 @@ async function mainWindow(context, theme, mode) {
     await sticky.addInitScript(installMock, sample);
     await sticky.goto(ui('index.html') + '?note=' + encodeURIComponent('Kitchen remodel.md'));
     await sticky.evaluate(() => { tinyThemes.select('solarized'); tinyThemes.setMode('light'); });
+    await sticky.waitForTimeout(400); // let color transitions finish
     await sticky.waitForFunction(() => document.querySelector('#title').textContent === 'Kitchen remodel');
     await sticky.screenshot({ path: path.join(out, 'sticky-note.png') });
     await sticky.close();

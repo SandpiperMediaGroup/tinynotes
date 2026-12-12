@@ -63,4 +63,6 @@ specifications, with a major version for incompatible principle changes, minor f
 principles, and patch for clarifications. This document creates no approval gates beyond the
 user's requested scope.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-08 | **Last Amended**: 2026-12-08
+**Version**: 1.0.1 | **Ratified**: 2026-12-08 | **Last Amended**: 2026-12-11
+
+1.0.1 (2026-12-11): Principle IV names the shared theme catalog instead of five themes, after Evan approved new themes (specs/004-theme-refresh). TinyTasks should take the same catalog.

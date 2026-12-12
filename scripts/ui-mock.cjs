@@ -94,6 +94,13 @@ function installMock(sample) {
         case 'create_topic': saved.topics.push(a.name); return topicList();
         case 'rename_topic': case 'remove_topic': return topicList();
         case 'set_topic_icon': if (a.icon) saved.icons[a.name.toLowerCase()] = a.icon; else delete saved.icons[a.name.toLowerCase()]; return topicList();
+        case 'pick_library': testState.picked = true; return { chosen: true, missing: false, root: '/Users/you/Notes', short: 'you › Notes', noteCount: 0, organize: null, isVault: false };
+        case 'ai_access': testState.assistants = testState.assistants || { on: true, apps: [
+          { id: 'claude', name: 'Claude', found: true, status: 'off', after: 'Quit and reopen Claude to finish.' },
+          { id: 'codex', name: 'Codex', found: true, status: 'on', after: 'New Codex sessions will have it.' },
+          { id: 'cursor', name: 'Cursor', found: false, status: 'off', after: '' }] }; return JSON.parse(JSON.stringify(testState.assistants));
+        case 'set_ai_access': testState.assistants.on = a.on; return null;
+        case 'set_assistant': testState.assistants.apps.find(x => x.id === a.id).status = a.on ? 'on' : 'off'; return null;
         case 'app_info': return { version: '0.1.0', library: '/Users/you/Notes', mcp: { mcpServers: { tinynotes: { command: '/Applications/TinyNotes.app/Contents/MacOS/tinynotes', args: ['mcp'] } } } };
         case 'check_for_updates': return { current_version: '0.1.0', latest_version: '0.1.0', update_available: false };
         default: return null;

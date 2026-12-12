@@ -51,6 +51,16 @@ Show the plan, wait for approval, then edit only the `topics` property (directly
 
 ## 4. Connect your agents
 
+For Claude (desktop), Claude Code, Codex, Cursor, VS Code, Windsurf and Gemini CLI the user can do this
+themselves: the welcome window's last step, or **Settings › Agents**, has a switch per app found on the
+computer that adds the entry below to that app's settings file, or removes it (keeping everything else
+and leaving a `.bak` copy). Codex gets a `[mcp_servers.tinynotes]` table in `~/.codex/config.toml`;
+VS Code gets a `servers` entry with `"type": "stdio"`.
+
+A main switch, **Let AI assistants use your notes**, turns all access off at once: while it's off,
+`tinynotes mcp` still starts but answers every tool call with an error saying access is off (the
+setting is the file `~/.tinynotes/ai-access`). Otherwise, or for any other client:
+
 Add a stdio MCP server named `tinynotes` with the executable and the argument `mcp`:
 
 ```json

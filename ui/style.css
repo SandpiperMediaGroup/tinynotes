@@ -86,7 +86,16 @@ body:not(.has-note) .head-right > :not(.spacer) { visibility: hidden; }
 
 /* ---- Three columns ---- */
 #workspace { display: flex; flex: 1; min-height: 0; }
-#sidebar { width: var(--sidebar-width); flex: none; display: flex; flex-direction: column; overflow-y: auto; padding: 10px 8px 0; border-right: 1px solid var(--line); font-size: 12px; }
+#sidebar { width: var(--sidebar-width); flex: none; display: flex; flex-direction: column; overflow-y: auto; padding: 10px 8px 0; font-size: 12px; }
+/* The sidebar has its own surface, so a theme can be bicolor. Its rules keep using --ink,
+   --muted and the rest, re-pointed here to the sidebar's colors. */
+:root { --page-ink: var(--ink); }
+#sidebar {
+  --ink: var(--side-ink); --soft: var(--side-muted); --muted: var(--side-muted); --bg-hover: var(--side-hover);
+  --accent: var(--side-accent); --line: color-mix(in srgb, var(--side-ink) 12%, transparent);
+  background: var(--side-surface); color: var(--ink); border-right: 1px solid var(--line);
+}
+#sidebar input { color: var(--page-ink); }
 body.no-sidebar #sidebar { display: none; }
 #sidebar nav { display: grid; gap: 2px; }
 .nav-row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 7px 8px; border-radius: 6px; }
@@ -129,7 +138,8 @@ body.no-sidebar #sidebar { display: none; }
 #sidebar-space { flex: 1; min-height: 40px; }
 .sidebar-hint { padding: 4px 8px 8px; color: var(--muted); font-size: 12px; line-height: 1.4; }
 
-#list-pane { width: var(--list-width); flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+#list-pane { width: var(--list-width); flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--list-bg); }
+.head-left { background: var(--list-bg); }
 #search-box { padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .search-field { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--bg-menu); border: 1px solid var(--line); }
 .search-field:focus-within { border-color: var(--accent); }
@@ -236,7 +246,7 @@ body.wide-notes #note { max-width: none; }
 .editor pre { font: 13px/1.55 ui-monospace, Menlo, monospace; background: var(--bg-hover); border-radius: 8px; padding: 10px 12px; white-space: pre-wrap; }
 .editor pre code { background: none; padding: 0; }
 .editor hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
-.editor a { color: var(--accent); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); cursor: pointer; }
+.editor a { color: var(--link); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); cursor: pointer; }
 .editor a.wikilink { color: var(--ink); border-bottom-color: var(--accent); }
 .editor a:hover { border-bottom-width: 2px; }
 .editor .tag { color: var(--soft); background: var(--bg-hover); border-radius: 4px; padding: 0 4px; }
@@ -309,8 +319,10 @@ body.wide-notes #note { max-width: none; }
 
 /* ---- Sticky note ---- */
 .sticky-note { --bg: var(--note-bg); --bg-hover: var(--note-hover); }
+/* A sticky note is one color; its strip is the same color a small step darker (or lighter in dark). */
+body.sticky-note { background: var(--note-surface); }
 .sticky-note header, .sticky-note #sidebar, .sticky-note #list-pane, .sticky-note #notice, .sticky-note #backlinks, .sticky-note #props, .sticky-note #no-note { display: none !important; }
-#note-handle { position: relative; height: 24px; flex: none; cursor: grab; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+#note-handle { position: relative; height: 24px; flex: none; cursor: grab; background: var(--note-strip); }
 #note-handle:active { cursor: grabbing; }
 #new-sticky { position: absolute; top: 2px; left: 4px; width: 20px; height: 20px; border-radius: 0; opacity: .4; }
 #new-sticky svg { width: 14px; height: 14px; }
@@ -335,7 +347,7 @@ body.wide-notes #note { max-width: none; }
 .stack-tab:first-child { border-top: 0; }
 /* The stack menu opens over the strips and the front note's strip. */
 #stack-menu { z-index: 1001; }
-body.stacked #note-handle { z-index: 100; background: color-mix(in srgb, var(--accent) 8%, var(--note-bg)); }
+body.stacked #note-handle { z-index: 100; background: linear-gradient(var(--note-strip), var(--note-strip)), var(--note-bg); }
 #stack-tabs:not([hidden]) ~ #note-handle { border-top: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); }
 /* Hovering a title for a moment fades in that note's text over the front note. */
 #stack-preview:not([hidden]) { position: fixed; left: 0; right: 0; bottom: 0; top: calc(var(--stack-h, 0px) + 24px); z-index: 50; background: var(--note-bg); padding: 10px 16px 16px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .18s ease-out; }
@@ -416,7 +428,7 @@ body.compact #note { padding: 18px 20px 32px; }
 .cm-host .cm-fence-quiet.cm-code-last { padding-top: 0; padding-bottom: 5px; }
 .cm-icode { font: 13px ui-monospace, Menlo, monospace; background: var(--bg-hover); border-radius: 4px; padding: 1px 4px; }
 .cm-strong { font-weight: 700; } .cm-em { font-style: italic; } .cm-strike { text-decoration: line-through; }
-.cm-link { color: var(--accent); border-bottom: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); cursor: pointer; }
+.cm-link { color: var(--link); border-bottom: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); cursor: pointer; }
 .cm-wikilink { color: var(--ink); border-bottom: 1px solid var(--accent); cursor: pointer; }
 .cm-link:hover, .cm-wikilink:hover { border-bottom-width: 2px; }
 .cm-tag { color: var(--soft); background: var(--bg-hover); border-radius: 4px; padding: 0 4px; }
@@ -472,22 +484,24 @@ body.no-folder #onboard { background: var(--bg); }
 .settings-body { padding: 18px 16px; overflow-y: auto; }
 .settings-body h2 { font-size: 14px; margin: 0 0 3px; font-weight: 650; }
 .settings-description { margin: 0 0 16px; font-size: 12px; color: var(--soft); }
-#themes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; }
-.theme-card { position: relative; cursor: pointer; min-width: 0; }
+#themes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+/* A theme is a card: its app icon, a two-tone preview (sidebar, then page with text and accent), name and description. */
+.theme-card { position: relative; cursor: pointer; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; background: var(--bg-menu); border: 1px solid var(--line); }
+.theme-card:hover { background: var(--bg-hover); }
 .theme-card input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.theme-preview { position: relative; display: block; height: 76px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); padding: 12px 11px; color: var(--ink); }
-.theme-preview::before { content: ''; display: block; width: 44%; height: 4px; border-radius: 2px; background: var(--soft); margin-bottom: 9px; opacity: .65; }
-.theme-sample { display: flex; align-items: center; gap: 6px; margin: 7px 0; }
-.theme-sample i { display: block; width: 9px; height: 9px; border: 1px solid var(--muted); border-radius: 50%; }
-.theme-sample b { display: block; height: 3px; width: 65%; background: var(--ink); border-radius: 2px; opacity: .55; }
-.theme-sample:last-child i { background: var(--accent); border-color: var(--accent); }
-.theme-sample:last-child b { width: 47%; opacity: .3; }
-.theme-card input:checked + .theme-preview { outline: 2px solid var(--accent); outline-offset: 2px; }
-.theme-card input:focus-visible + .theme-preview { outline: 2px solid var(--ink); outline-offset: 3px; }
-.theme-selected { position: absolute; right: 7px; top: 6px; color: var(--accent); font-size: 13px; visibility: hidden; }
-.theme-card input:checked + .theme-preview .theme-selected { visibility: visible; }
-.theme-name { display: block; font-size: 12px; font-weight: 600; margin-top: 7px; }
-.theme-description { display: block; font-size: 11px; color: var(--soft); margin-top: 1px; }
+/* Selected like the Auto/Light/Dark choice: an accent outline outside the border, so nothing moves. */
+.theme-card:has(input:checked) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.theme-card:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 3px; }
+.theme-icon { width: 32px; height: 32px; flex: none; }
+.theme-preview { flex: none; display: flex; width: 42px; height: 32px; border-radius: 6px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .1); }
+.theme-preview .side { width: 15px; background: var(--side-surface); }
+.theme-preview .page { flex: 1; background: var(--bg); display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 0 5px; }
+.theme-preview .page b { height: 3px; border-radius: 2px; background: var(--ink); }
+.theme-preview .page b + b { width: 70%; background: var(--accent); }
+.theme-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.theme-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 13px; font-weight: 600; }
+.theme-kind { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: var(--bg-hover); color: var(--soft); white-space: nowrap; }
+.theme-description { display: block; font-size: 12px; color: var(--soft); }
 .settings-footnote { font-size: 11px; color: var(--soft); line-height: 1.5; margin: 20px 0 0; }
 #mcp-config { font: 11px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; padding: 10px; border: 1px solid var(--line); border-radius: 7px; margin: 0 0 10px; }
 .settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
@@ -549,7 +563,7 @@ body.no-folder #onboard { background: var(--bg); }
 /* The note runs up under the header strip; when it scrolls, Star and ⋯ sit on a small island. */
 header { position: relative; z-index: 6; pointer-events: none; }
 header > * { pointer-events: auto; }
-.head-left { background: var(--bg); }
+.head-left { background: var(--list-bg); }
 .head-right .spacer { pointer-events: auto; }
 #note-pane { margin-top: calc(-1 * var(--header-h)); padding-top: var(--header-h); }
 .sticky-note #note-pane { margin-top: 0; padding-top: 0; }
@@ -561,7 +575,7 @@ body.note-scrolled .note-tools {
 /* Medium windows: the sidebar opens over the list instead of squeezing it. */
 body.sidebar-drawer #sidebar {
   display: flex !important; position: absolute; top: var(--header-h); left: 0; bottom: 0; z-index: 15;
-  width: var(--sidebar-width); background: var(--bg); border-right: 1px solid var(--line); box-shadow: var(--shadow);
+  width: var(--sidebar-width); background: var(--side-surface); border-right: 1px solid var(--line); box-shadow: var(--shadow);
 }
 .folder-path { font-size: 13px; color: var(--ink); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 
@@ -575,10 +589,6 @@ body.sidebar-drawer #sidebar {
 .folder-path { font-size: 13.5px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-menu); }
 #appearance-modes { gap: 12px; margin-bottom: 32px; }
 .appearance-mode > span { padding: 14px 8px; gap: 9px; font-size: 13px; }
-#themes { gap: 20px 16px; }
-.theme-preview { height: 84px; }
-.theme-name { font-size: 13px; margin-top: 9px; }
-.theme-description { font-size: 12px; }
 #mcp-config { font-size: 12px; padding: 12px 14px; margin-bottom: 14px; }
 
 /* ---- The first-start guide window: roomy, like Settings ---- */
@@ -818,3 +828,43 @@ html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidde
 #commands-list button { display: block; width: 100%; padding: 7px 10px; border-radius: 7px; }
 #commands-list button[aria-selected="true"], #commands-list button:hover { background: var(--bg-hover); }
 #commands-list .hint { color: var(--muted); font-size: 12px; padding: 8px 10px; }
+
+/* Snowfall: slow, faint snow over the sidebar, a winter landscape at its foot, and a string of
+   lights along the top of the note. Drawn here, no network; still when the system asks for less motion. */
+[data-scene="snowfall"] { --scene-land: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 150'%3E%3Cpath d='M0 98L28 72L50 86L84 54L118 88L150 64L200 94V150H0Z' fill='rgba(220,236,244,.28)'/%3E%3Cpath d='M14 88L7.1 103.3L10.0 103.3L2.4 122L25.6 122L18.0 103.3L20.9 103.3Z M32 98L26.7 109.7L28.9 109.7L23.2 124L40.8 124L35.1 109.7L37.3 109.7Z M58 80L49.8 98.0L53.2 98.0L44.4 120L71.6 120L62.8 98.0L66.2 98.0Z M80 95L74.3 107.6L76.7 107.6L70.5 123L89.5 123L83.3 107.6L85.7 107.6Z M126 85L118.7 101.2L121.7 101.2L113.8 121L138.2 121L130.3 101.2L133.3 101.2Z M146 100L141.1 110.8L143.1 110.8L137.8 124L154.2 124L148.9 110.8L150.9 110.8Z M172 78L163.4 96.9L167.0 96.9L157.7 120L186.3 120L177.0 96.9L180.6 96.9Z M192 93L185.9 106.5L188.4 106.5L181.8 123L202.2 123L195.6 106.5L198.1 106.5Z' fill='%230c2419'/%3E%3Cpath d='M0 122Q50 110 100 120T200 114V150H0Z' fill='%23eef5f8'/%3E%3C/svg%3E"); --scene-lights: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 18'%3E%3Cstyle%3E.t0%7Banimation:t 3.6s ease-in-out infinite%7D.t1%7Banimation:t 4.4s ease-in-out 1.2s infinite%7D.t2%7Banimation:t 5.2s ease-in-out 2.4s infinite%7D%40keyframes t%7B50%25%7Bopacity:.45%7D%7D%40media (prefers-reduced-motion:reduce)%7Bellipse%7Banimation:none%7D%7D%3C/style%3E%3Cpath d='M0 1Q50 14 100 1' fill='none' stroke='%239aa8a2' stroke-width='1'/%3E%3Crect x='15.8' y='4.2' width='2.4' height='2.4' rx='.6' fill='%239aa8a2'/%3E%3Cellipse class='t0' cx='17.0' cy='9.3' rx='2.4' ry='3.4' fill='%23ff5a5a'/%3E%3Crect x='37.8' y='6.7' width='2.4' height='2.4' rx='.6' fill='%239aa8a2'/%3E%3Cellipse class='t1' cx='39.0' cy='11.8' rx='2.4' ry='3.4' fill='%23ffd166'/%3E%3Crect x='59.8' y='6.7' width='2.4' height='2.4' rx='.6' fill='%239aa8a2'/%3E%3Cellipse class='t2' cx='61.0' cy='11.8' rx='2.4' ry='3.4' fill='%235ad18a'/%3E%3Crect x='81.8' y='4.2' width='2.4' height='2.4' rx='.6' fill='%239aa8a2'/%3E%3Cellipse class='t0' cx='83.0' cy='9.3' rx='2.4' ry='3.4' fill='%236fb3ff'/%3E%3C/svg%3E"); }
+[data-scene="snowfall"][data-scheme="dark"] { --scene-land: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 150'%3E%3Cpath d='M0 98L28 72L50 86L84 54L118 88L150 64L200 94V150H0Z' fill='rgba(160,190,210,.18)'/%3E%3Cpath d='M14 88L7.1 103.3L10.0 103.3L2.4 122L25.6 122L18.0 103.3L20.9 103.3Z M32 98L26.7 109.7L28.9 109.7L23.2 124L40.8 124L35.1 109.7L37.3 109.7Z M58 80L49.8 98.0L53.2 98.0L44.4 120L71.6 120L62.8 98.0L66.2 98.0Z M80 95L74.3 107.6L76.7 107.6L70.5 123L89.5 123L83.3 107.6L85.7 107.6Z M126 85L118.7 101.2L121.7 101.2L113.8 121L138.2 121L130.3 101.2L133.3 101.2Z M146 100L141.1 110.8L143.1 110.8L137.8 124L154.2 124L148.9 110.8L150.9 110.8Z M172 78L163.4 96.9L167.0 96.9L157.7 120L186.3 120L177.0 96.9L180.6 96.9Z M192 93L185.9 106.5L188.4 106.5L181.8 123L202.2 123L195.6 106.5L198.1 106.5Z' fill='%2304100a'/%3E%3Cpath d='M0 122Q50 110 100 120T200 114V150H0Z' fill='%23b9cbd6'/%3E%3C/svg%3E"); --scene-lights: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 18'%3E%3Cstyle%3E.t0%7Banimation:t 3.6s ease-in-out infinite%7D.t1%7Banimation:t 4.4s ease-in-out 1.2s infinite%7D.t2%7Banimation:t 5.2s ease-in-out 2.4s infinite%7D%40keyframes t%7B50%25%7Bopacity:.45%7D%7D%40media (prefers-reduced-motion:reduce)%7Bellipse%7Banimation:none%7D%7D%3C/style%3E%3Cpath d='M0 1Q50 14 100 1' fill='none' stroke='%234d5c63' stroke-width='1'/%3E%3Crect x='15.8' y='4.2' width='2.4' height='2.4' rx='.6' fill='%234d5c63'/%3E%3Cellipse class='t0' cx='17.0' cy='9.3' rx='2.4' ry='3.4' fill='%23ff5a5a'/%3E%3Crect x='37.8' y='6.7' width='2.4' height='2.4' rx='.6' fill='%234d5c63'/%3E%3Cellipse class='t1' cx='39.0' cy='11.8' rx='2.4' ry='3.4' fill='%23ffd166'/%3E%3Crect x='59.8' y='6.7' width='2.4' height='2.4' rx='.6' fill='%234d5c63'/%3E%3Cellipse class='t2' cx='61.0' cy='11.8' rx='2.4' ry='3.4' fill='%235ad18a'/%3E%3Crect x='81.8' y='4.2' width='2.4' height='2.4' rx='.6' fill='%234d5c63'/%3E%3Cellipse class='t0' cx='83.0' cy='9.3' rx='2.4' ry='3.4' fill='%236fb3ff'/%3E%3C/svg%3E"); }
+[data-scene="snowfall"] #sidebar {
+  background-image: radial-gradient(circle at 14px 18px, rgba(255,255,255,.32) 1.3px, transparent 1.9px), radial-gradient(circle at 62px 70px, rgba(255,255,255,.26) 1.1px, transparent 1.7px), radial-gradient(circle at 30px 40px, rgba(255,255,255,.16) 1px, transparent 1.5px), var(--scene-land), var(--side-surface);
+  background-size: 90px 90px, 90px 90px, 70px 70px, 100% auto, 100% 100%;
+  background-repeat: repeat, repeat, repeat, no-repeat, no-repeat;
+  background-position: 0 0, 0 0, 0 0, center bottom, 0 0;
+  animation: snowfall 50s linear infinite;
+}
+@keyframes snowfall { to { background-position: 90px 450px, 90px 450px, -70px 350px, center bottom, 0 0; } }
+[data-scene="snowfall"] .head-right { background: var(--scene-lights) 0 0 / 80px 14px repeat-x; }
+@media (prefers-reduced-motion: reduce) { [data-scene="snowfall"] #sidebar { animation: none; } }
+
+/* First start: step count, and AI apps (also in Settings > Agents). */
+.step-count { margin: 0 0 14px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.welcome-body #appearance-modes { margin-bottom: 18px; }
+.welcome-body .onboard-actions { gap: 10px; margin-top: 22px; }
+.welcome-body .onboard-actions button:not(.primary) { padding: 6px 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); font-size: 13px; }
+.assistant-list { display: grid; gap: 8px; margin-bottom: 10px; }
+.assistant-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-menu); }
+.assistant-name { font-size: 13.5px; font-weight: 600; }
+.assistant-state { font-size: 12px; color: var(--soft); margin-top: 1px; }
+.assistant-apps { display: grid; gap: 8px; }
+.assistant-apps.off .assistant-row { opacity: .5; }
+.assistant-master { background: none; }
+/* A switch: a checkbox drawn as a sliding pill. */
+.switch { position: relative; flex: none; display: inline-flex; width: 34px; height: 20px; cursor: pointer; }
+.switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+.switch input:disabled { cursor: default; }
+.switch-track { width: 100%; height: 100%; border-radius: 10px; background: var(--line); transition: background .15s; }
+.switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+.switch input:checked + .switch-track { background: var(--accent); }
+.switch input:checked + .switch-track::after { transform: translateX(14px); }
+.switch input:focus-visible + .switch-track { outline: 2px solid var(--ink); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .switch-track, .switch-track::after { transition: none; } }
+.assistant-none { margin: 0; font-size: 13px; line-height: 1.5; color: var(--soft); }
+#assistants-status { font-size: 13px; line-height: 1.5; color: var(--soft); margin: 4px 0 0; }

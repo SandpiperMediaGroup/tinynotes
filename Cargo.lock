@@ -4079,6 +4079,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-snap-layout",
  "tauri-winrt-notification",
+ "toml_edit",
  "windows",
  "winreg",
 ]
@@ -4169,6 +4170,7 @@ dependencies = [
  "indexmap 2.14.2",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

@@ -1,11 +1,42 @@
-// The first-start guide, in its own window: choose a folder, then how to organize it.
+// The first-start guide, in its own window: choose a folder (and how to organize it), pick a
+// look, and let AI apps use the notes. Only the folder step comes back if the folder goes missing.
 const { invoke } = window.__TAURI__.core;
 const $ = id => document.getElementById(id);
 if (/Mac/.test(navigator.platform)) document.body.classList.add("mac-titlebar");
 
 let lib = null;
+const needFolderNow = () => !lib || !lib.chosen || lib.missing;
+const onboarded = () => { try { return localStorage.getItem("onboarded") != null; } catch { return true; } };
+function step(name) {
+  for (const s of ["folder", "look", "ai"]) $(`step-${s}`).hidden = s !== name;
+  const n = { look: 2, ai: 3 }[name];
+  $("step-count").hidden = !n;
+  if (n) $("step-count").textContent = `Step ${n} of 3`;
+  if (name === "ai") tinyAssistants.render($("assistants"), $("assistants-status"));
+}
+// After the folder: the rest of the first start, or close if it's been done before.
+async function next() {
+  if (onboarded()) { await invoke("close_welcome"); return; }
+  step("look");
+}
+async function finish() {
+  try { localStorage.setItem("onboarded", "1"); } catch {}
+  await invoke("close_welcome").catch(() => {});
+}
+tinyThemeCards($("appearance-modes"), $("themes"));
+$("look-next").onclick = () => step("ai");
+$("ai-done").onclick = finish;
+$("copy-setup").onclick = async () => {
+  try {
+    const info = await invoke("app_info");
+    await navigator.clipboard.writeText(JSON.stringify(info.mcp, null, 2));
+    $("assistants-status").textContent = "Copied. Paste it into your app's MCP settings.";
+  } catch { $("assistants-status").textContent = "Couldn't copy. Settings > Agents shows the setup to copy by hand."; }
+  $("assistants-status").hidden = false;
+};
 async function render() {
   try { lib = await invoke("library_state"); } catch { return; }
+  if (needFolderNow() || !$("step-folder").hidden) step("folder");
   const needFolder = !lib.chosen || lib.missing;
   $("onboard-title").textContent = lib.missing ? "Your notes folder can’t be found" : needFolder ? "Open your notes" : "Organize your notes";
   $("onboard-error").hidden = !lib.missing;
@@ -32,7 +63,7 @@ async function pick() {
     if (!picked) return;
     // A library that's already organized, or empty, needs nothing more.
     const topics = await invoke("list_topics").catch(() => []);
-    if (picked.organize != null || picked.noteCount === 0 || topics.length) { await invoke("close_welcome"); return; }
+    if (picked.organize != null || picked.noteCount === 0 || topics.length) { await next(); return; }
     await render();
   } catch (err) { $("onboard-error").textContent = String(err); $("onboard-error").hidden = false; }
 }
@@ -45,7 +76,7 @@ $("copy-prompt").onclick = async () => {
 };
 $("organize-done").onclick = async () => {
   const mode = document.querySelector('input[name="organize"]:checked')?.value || "flat";
-  try { await invoke("set_organize", { mode }); await invoke("close_welcome"); }
+  try { await invoke("set_organize", { mode }); await next(); }
   catch (err) { $("onboard-error").textContent = String(err); $("onboard-error").hidden = false; }
 };
 document.addEventListener("keydown", e => {

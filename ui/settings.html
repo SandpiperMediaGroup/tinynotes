@@ -37,7 +37,7 @@
         <label class="appearance-mode"><input type="radio" name="appearance" value="dark" aria-label="Dark"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14a8 8 0 0 1-10-10 8 8 0 1 0 10 10z"/></svg>Dark</span></label>
         </div>
         <h3 id="theme-heading">Theme colors</h3>
-        <p class="settings-description">The same palettes as TinyTasks.</p>
+        <p class="settings-description">Each theme has a light and a dark side, and its own app icon.</p>
         <div id="themes" role="radiogroup" aria-labelledby="theme-heading"></div>
         <p class="settings-footnote">Applies to your notes and sticky notes on this computer. Saved automatically.</p>
       </section>
@@ -78,8 +78,12 @@
       </section>
       <section id="agents-page" class="settings-page" aria-labelledby="agents-heading" hidden>
         <h2 id="agents-heading">Agents</h2>
-        <h3 id="mcp-heading">MCP server</h3>
-        <p class="settings-description">Connect your agent using stdio and this installation of TinyNotes. Agents can search, read, create and update your notes.</p>
+        <h3 id="assistants-heading">AI apps on this computer</h3>
+        <p class="settings-description">Let AI apps search, read and add notes for you. Turning an app on adds TinyNotes to that app's own settings; your notes stay on this computer. Turn off the top switch to stop every app at once.</p>
+        <div id="assistants" class="assistant-list" aria-labelledby="assistants-heading"></div>
+        <p id="assistants-status" role="status" hidden></p>
+        <h3 id="mcp-heading">Other apps</h3>
+        <p class="settings-description">For any other agent, add this MCP server (stdio) to its settings. Agents can search, read, create and update your notes.</p>
         <pre id="mcp-config" tabindex="0" aria-label="MCP server configuration">Loading configuration…</pre>
         <div class="settings-actions"><button id="copy-mcp" disabled>Copy configuration</button><a href="https://github.com/SandpiperMediaGroup/tinynotes/blob/main/docs/agent-setup.md" data-about-link="agent-setup">Setup guide ↗</a></div>
         <p id="mcp-status" role="status" hidden></p>
@@ -102,6 +106,8 @@
     </div>
 
 <script src="settings-nav.js"></script>
+<script src="theme-cards.js"></script>
+<script src="assistants.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

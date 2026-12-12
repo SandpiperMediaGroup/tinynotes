@@ -11,6 +11,8 @@
 <body class="settings-window welcome-window">
     <div class="settings-header" data-tauri-drag-region="deep"></div>
     <main class="welcome-body">
+      <p id="step-count" class="step-count" hidden></p>
+      <section id="step-folder">
       <div class="onboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg></div>
       <h2 id="onboard-title">Open your notes</h2>
       <p class="onboard-sub">Bring your Markdown library as it is. Nothing on disk moves or gets renamed.</p>
@@ -26,8 +28,29 @@
         <label class="choice"><input type="radio" name="organize" value="flat"><span><b>Start flat</b><br>No topics yet. Search everything and add topics as you go.</span></label>
         <div class="onboard-actions"><button id="organize-done" class="primary">Done</button></div>
       </div>
+      </section>
+      <section id="step-look" hidden>
+        <h2>Pick a look</h2>
+        <p class="onboard-sub">Every theme has a light and a dark side. Change it any time in Settings.</p>
+        <div id="appearance-modes" role="radiogroup" aria-label="Mode">
+        <label class="appearance-mode"><input type="radio" name="appearance" value="auto" aria-label="Auto"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>Auto</span></label>
+        <label class="appearance-mode"><input type="radio" name="appearance" value="light" aria-label="Light"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>Light</span></label>
+        <label class="appearance-mode"><input type="radio" name="appearance" value="dark" aria-label="Dark"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14a8 8 0 0 1-10-10 8 8 0 1 0 10 10z"/></svg>Dark</span></label>
+        </div>
+        <div id="themes" role="radiogroup" aria-label="Theme"></div>
+        <div class="onboard-actions"><button id="look-next" class="primary">Next</button></div>
+      </section>
+      <section id="step-ai" hidden>
+        <h2>Let AI assistants use your notes</h2>
+        <p class="onboard-sub">Apps like Claude, Codex and Cursor can search your notes, read them and add new ones when you ask. Your notes stay on this computer. You can change this later in Settings.</p>
+        <div id="assistants" class="assistant-list"></div>
+        <p id="assistants-status" role="status" hidden></p>
+        <div class="onboard-actions"><button id="copy-setup">Copy setup for other apps</button><button id="ai-done" class="primary">Done</button></div>
+      </section>
       <p id="onboard-error" role="alert" hidden></p>
     </main>
+<script src="theme-cards.js"></script>
+<script src="assistants.js"></script>
 <script src="welcome.js"></script>
 </body>
 </html>

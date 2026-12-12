@@ -71,10 +71,15 @@ Group and order the list like TinyTasks, and find the less-used actions in **⋯
 
 ### Themes, Settings, and sticky notes
 
-Choose **Parchment, Solarized, Paper, Forest, or Midnight**, then choose **Auto, Light, or Dark**
-independently, the same palettes as TinyTasks. The app icon, a folded sticky note like TinyTasks', takes
-the theme's color in the Dock, taskbar and tray (Windows and Linux) while TinyNotes runs. Settings opens in its own window with a sidebar of
-sections: Notes folder, Appearance, Keyboard shortcuts, Agents (the MCP configuration to copy) and
+Choose from twelve themes, then choose **Auto, Light, or Dark** independently: **Parchment, Solarized,
+Paper, Forest and Midnight**, sharpened so every bit of text is easy to read, plus **Newsprint** (high
+contrast), **Harbor** and **Tomato** (a sidebar in its own bold color), **Dusk** and **Sea glass**
+(gradient sidebars and sticky notes), **Graphite** (cool neutral) and **Snowfall** (a holiday theme with
+slow, faint snow, a winter landscape in the sidebar and lights along the top of the note; still when your
+computer asks for less motion). Sticky notes are one color in every theme. The app icon, a folded sticky
+note like TinyTasks', takes the theme's colors in the Dock, taskbar and tray (Windows and Linux) while
+TinyNotes runs. Settings opens in its own window with a sidebar of
+sections: Notes folder, Appearance, Keyboard shortcuts, Agents (connect AI apps on this computer in one click, or copy the MCP configuration) and
 About (update checks and links to this repository, TinyTasks, and TimeCal). Any note opens as a sticky note that stays in sync with the main window.
 The **+** on a sticky note (or ⌘N / Ctrl+N in it) starts a new note in the same topics as a sticky note
 right beside it. Sticky notes stay where you left them and come back when TinyNotes starts again, until
@@ -94,7 +99,7 @@ sticky notes moves into a OneNote page in one paste.
 
 | Settings | Solarized sticky note |
 | --- | --- |
-| ![Settings window with appearance modes and five themes](docs/screenshots/settings.png) | ![Solarized sticky note showing a checklist](docs/screenshots/sticky-note.png) |
+| ![Settings window with appearance modes and theme cards](docs/screenshots/settings.png) | ![Solarized sticky note showing a checklist](docs/screenshots/sticky-note.png) |
 
 ## Using it
 
@@ -106,6 +111,10 @@ sticky notes moves into a OneNote page in one paste.
   property to each file; **Use my folders** shows top-level folders as topics and subfolders as
   subtopics, without changing files; **Start flat** shows everything in All Notes. Change it later with
   **File › Organize Topics…**.
+- **Pick a look and connect your AI apps** right after: the welcome window shows the theme cards, then
+  lists AI apps found on this computer (Claude, Claude Code, Codex, Cursor, VS Code, Windsurf, Gemini
+  CLI) with a switch each that adds TinyNotes to that app's settings for you, plus one switch that turns
+  all AI access off. Both can be skipped and changed later in Settings.
 - **The sidebar button** at the left of the header hides the sidebar, then the note list, for just the
   note (⌘\\ steps through). Drag a column's edge to resize it. In a narrower window the same button opens
   the sidebar over the list, and below that the window shows the list or the note.
