@@ -83,14 +83,9 @@ const raw = (page, p) => page.evaluate(p => testState.files[p].raw, p);
     assert.equal(await main.locator('#note-menu .swatch[aria-checked="true"]').getAttribute('data-color'), 'green');
     await main.keyboard.press('Escape');
 
-    // The list's right-click menu has the same colors, for any note.
+    // The list's right-click menu stays short: no colors there.
     await main.locator(`.row[data-path="${MAP}"] .row-title`).click({ button: 'right' });
-    assert.equal(await main.locator('#row-menu .swatch[aria-checked="true"]').getAttribute('data-color'), '');
-    await main.waitForTimeout(250);
-    await main.screenshot({ path: path.join(out, '04-row-menu.png') });
-    await main.locator('#row-menu .swatch[data-color="pink"]').click();
-    await main.waitForFunction(p => testState.files[p].raw.includes('color: pink'), MAP);
-    assert.ok(await main.locator('#row-menu').isHidden());
+    assert.equal(await main.locator('#row-menu .swatch').count(), 0);
 
     assert.deepEqual(errors, []);
     console.log('color smoke passed');

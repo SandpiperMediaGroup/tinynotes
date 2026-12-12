@@ -26,9 +26,9 @@ that a filter by color (or any property) stays possible later.
 
 ### User Story 2 - From the main window (Priority: P1)
 
-1. **Given** a note in the main window, **When** the person opens its ⋯ menu, **Then** **Color** sits
-   right under **Style** with the same colors as small dots.
-2. Right-clicking a note in the list shows the same **Color** row for that note.
+1. **Given** a note in the main window, **When** the person opens its ⋯ menu, **Then** the same color
+   bar sits right under **Style**.
+2. Right-click menus stay short: no colors there (Evan: "That clogs things").
 3. The main window looks the same whatever a note's color; an open sticky note of that note recolors.
 
 ### Edge cases

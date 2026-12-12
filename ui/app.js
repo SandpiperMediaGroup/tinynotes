@@ -1114,13 +1114,12 @@ function openRowMenu(path, x, y, button) {
   const menu = $('row-menu');
   menu.dataset.path = path;
   menu.querySelector('[data-action="star"]').textContent = note?.starred ? 'Unstar' : 'Star';
-  markSwatches(menu, note?.color);
   menu.hidden = false;
   placeFloating(menu, button ? x - menu.offsetWidth : x, y); // from the ⋯, the menu's right edge lines up with it
 }
 $('row-menu').onclick = e => {
   const b = e.target.closest('button');
-  if (!b || b.classList.contains('swatch')) return;
+  if (!b) return;
   const path = $('row-menu').dataset.path;
   const note = state.notes.find(n => n.path === path);
   closeMenus();
@@ -1295,7 +1294,7 @@ document.addEventListener('keydown', e => {
 
 // ---- sticky note colors ----
 // Like Windows Sticky Notes: a row of colors in a sticky note's ⋯, and under Style in a note's
-// menu. The color is the note's own `color` property, so it travels with the note; the main
+// menu (not the list's right-click menu, which stays short). The color is the note's own `color` property, so it travels with the note; the main
 // window shows notes the same whatever their color.
 const COLORS = [['', 'Theme color'], ['yellow', 'Yellow'], ['green', 'Green'], ['pink', 'Pink'], ['purple', 'Purple'], ['blue', 'Blue'], ['gray', 'Gray']];
 for (const box of document.querySelectorAll('.swatches')) {
@@ -1303,8 +1302,7 @@ for (const box of document.querySelectorAll('.swatches')) {
   box.onclick = e => {
     const b = e.target.closest('.swatch');
     if (!b) return;
-    const menu = box.closest('.menu');
-    const path = menu.id === 'row-menu' ? menu.dataset.path : state.note?.path;
+    const path = state.note?.path;
     closeMenus();
     setColor(path, b.dataset.color);
   };
