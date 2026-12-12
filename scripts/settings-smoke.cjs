@@ -55,6 +55,14 @@ const sample = { topics: [], icons: {}, files: { 'A.md': { ago: 1000, raw: 'Hell
     assert.equal(await page.evaluate(() => document.querySelector('.settings-body').scrollTop), 0);
     await page.screenshot({ path: path.join(out, 'agents.png') });
 
+    // General: tray icon and main window at startup, both on by default and saved on change.
+    await page.click('.settings-nav [data-section="general"]');
+    assert.equal(await page.isChecked('#show-tray'), true);
+    assert.equal(await page.isChecked('#open-at-start'), true);
+    await page.uncheck('#open-at-start');
+    assert.equal(await page.evaluate(() => testState.openAtStart), false);
+    await page.screenshot({ path: path.join(out, 'general.png') });
+
     // Narrow windows keep icons, and the buttons keep their names.
     await page.setViewportSize({ width: 480, height: 600 });
     assert.equal(await page.isVisible('.settings-nav .label'), false);
