@@ -12,6 +12,22 @@
     <div class="settings-header" data-tauri-drag-region="deep"></div>
     <main class="welcome-body">
       <p id="step-count" class="step-count" hidden></p>
+      <section id="step-hello" hidden>
+        <img class="welcome-icon app-icon" src="app-icons/parchment.png" alt="">
+        <h2>Welcome to TinyNotes</h2>
+        <p class="onboard-sub">A calm place to write, for a folder of plain Markdown files. Your notes stay on this computer as ordinary files, and TinyNotes never moves or renames them.</p>
+        <figure class="maker-note">
+          <figcaption>A note from Evan</figcaption>
+          <p>I love good design in apps. I’ve tried thousands of them, just to see what designers and developers are up to, and along the way I learned what I like in a notes app and in a tasks app. I’ve always wanted to build my own, and now, thanks to AI, I finally have.</p>
+          <p>TinyNotes and TinyTasks are my opinionated takes on how notes and tasks should work, with the best parts of every app I’ve tried. No in-your-face AI, no subscriptions, and no features that other apps already do better. Each one does the job it was made for, and that’s it.</p>
+          <p>The AI here stays behind the scenes. Your agents, on this computer or in the cloud, can read and update your notes for you.</p>
+          <p>If something could be better, please tell me. I read every message.</p>
+          <p class="maker-sign">Evan</p>
+          <a href="https://github.com/SandpiperMediaGroup/tinynotes/issues/new" id="send-feedback">Send feedback ↗</a>
+          <p id="feedback-error" role="alert" hidden></p>
+        </figure>
+        <div class="onboard-actions"><button id="hello-next" class="primary">Get started</button></div>
+      </section>
       <section id="step-folder">
       <div class="onboard-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg></div>
       <h2 id="onboard-title">Open your notes</h2>
