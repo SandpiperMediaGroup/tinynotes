@@ -77,6 +77,27 @@ const ui = name => pathToFileURL(path.join(__dirname, '..', 'ui', name)).href;
     await page.evaluate(() => setLayout({ orderDesc: !state.layout.orderDesc }));
     assert.deepEqual(await anims(), [], 'no motion when the computer asks for reduced motion');
 
+    // Scrolling a note until its title is out of sight fades the title into the header as one line.
+    {
+      const long = page.locator('#list .row').first();
+      await long.click(); await page.waitForFunction(() => !document.querySelector('#note').hidden);
+      await page.evaluate(() => { const pad = document.createElement('div'); pad.id = 'test-pad'; pad.style.height = '3000px'; document.querySelector('#note').append(pad); });
+      const up = () => page.evaluate(() => document.body.classList.contains('note-title-up'));
+      assert.equal(await up(), false, 'the header has no title while the note title shows');
+      await page.locator('#note-pane').evaluate(el => { el.scrollTop = 10; });
+      await page.waitForTimeout(50);
+      assert.equal(await up(), false, 'a title still partly in sight stays out of the header');
+      await page.locator('#note-pane').evaluate(el => { el.scrollTop = 600; });
+      await page.waitForFunction(() => document.body.classList.contains('note-title-up'));
+      const head = page.locator('#scroll-title');
+      assert.equal(await head.textContent(), (await page.locator('#title').textContent()).trim(), 'the header shows the note title');
+      assert.equal(await head.evaluate(el => getComputedStyle(el).whiteSpace + ' ' + getComputedStyle(el).textOverflow), 'nowrap ellipsis', 'on one line, cut short with an ellipsis');
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('#scroll-title')).opacity === '1');
+      await page.locator('#note-pane').evaluate(el => { el.scrollTop = 0; });
+      await page.waitForFunction(() => !document.body.classList.contains('note-title-up'));
+      await page.evaluate(() => document.querySelector('#test-pad').remove());
+    }
+
     // Settings: a new section rises in, and a new theme fades its colors in.
     const settings = await context.newPage(); settings.on('pageerror', e => errors.push(e.message));
     await settings.goto(ui('settings.html'));
@@ -89,6 +110,6 @@ const ui = name => pathToFileURL(path.join(__dirname, '..', 'ui', name)).href;
     assert.equal(await settings.evaluate(() => document.documentElement.dataset.theme), 'harbor', 'the theme changes right away');
     await settings.waitForFunction(() => !document.documentElement.classList.contains('theme-fading'));
     assert.deepEqual(errors, []);
-    console.log('PASS: motion: notes glide when reordered, new notes fade in, views fade, panes glide, the sidebar slides, Settings sections rise, themes fade, reduced motion turns it off.');
+    console.log('PASS: motion: notes glide when reordered, new notes fade in, views fade, panes glide, the sidebar slides, a scrolled note’s title fades into the header, Settings sections rise, themes fade, reduced motion turns it off.');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });
