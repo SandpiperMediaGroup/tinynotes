@@ -53,6 +53,7 @@ node scripts/touches-smoke.cjs               # [[ list, find in note, word count
 node scripts/welcome-smoke.cjs               # first start (folder, look, AI apps), theme cards, theme contrast
 node scripts/save-smoke.cjs                  # failed saves, save-before-quit/close, edits during a rename, Unicode find
 node scripts/motion-smoke.cjs                # rows glide and fade in, views fade, panes glide, themes fade, reduced motion
+node scripts/sync-smoke.cjs                  # a note open in two windows: saves show in both, caret and typing kept
 ```
 
 The UI scripts need Playwright. Browser checks use a mocked backend, so they don't prove native

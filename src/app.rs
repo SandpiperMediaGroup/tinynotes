@@ -509,7 +509,8 @@ fn set_title(app: AppHandle, state: State<Shared>, path: String, title: String, 
     let old = path.clone();
     let (path, modified) = state.with_in(library.as_deref(), |l| { let p = l.set_title(&path, &title)?; let m = l.modified_of(&p); Ok((p, m)) })?;
     stickies::renamed(&old, &path);
-    changed_notes(&app, &[old, path.clone()], false);
+    // Other windows showing the note (a sticky note, the main window) follow it to its new path.
+    let _ = app.emit("notes-changed", json!({ "paths": [&old, &path], "renamed": [&old, &path] }));
     Ok(json!({"path": path, "modified": modified}))
 }
 

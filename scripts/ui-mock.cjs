@@ -100,12 +100,16 @@ function installMock(sample) {
           if (testState.failSaves) throw 'Couldn’t save: the file is locked.';
           if (a.library && a.library !== '/Users/you/Notes') throw 'This note is from a notes folder that is no longer open.';
           files[a.path] = files[a.path] || { m: 0, raw: '' };
-          files[a.path].raw = a.raw; files[a.path].m = Date.now(); return { path: a.path, modified: files[a.path].m, revision: rev(a.raw), notice: null };
+          // Like library.rs: replacing a version other than the one the window loaded keeps that one.
+          if (a.expectedRevision && a.expectedRevision !== rev(files[a.path].raw) && files[a.path].raw !== a.raw) testState.conflicts = (testState.conflicts || []).concat(files[a.path].raw);
+          files[a.path].raw = a.raw; files[a.path].m = Date.now();
+          window.__saved?.(a.path, a.raw); // sync-smoke passes saves on to the other windows
+          return { path: a.path, modified: files[a.path].m, revision: rev(a.raw), notice: null };
         }
         case 'flush_done': testState.flushed = (testState.flushed || []).concat({ id: a.id, ok: a.ok }); return null;
         case 'quit_app': testState.quit = true; return null;
         case 'set_title': {
-          if (testState.titleDelay) await sleep(testState.titleDelay); const np = a.path.replace(/[^/]*\.md$/, a.title + '.md'); files[np] = files[a.path]; if (np !== a.path) delete files[a.path]; files[np].m = Date.now(); return { path: np, modified: files[np].m }; }
+          if (testState.titleDelay) await sleep(testState.titleDelay); const np = a.path.replace(/[^/]*\.md$/, a.title + '.md'); files[np] = files[a.path]; if (np !== a.path) delete files[a.path]; files[np].m = Date.now(); window.__saved?.(np, files[np].raw, a.path); return { path: np, modified: files[np].m }; }
         case 'set_note_topics': setProp(a.path, 'topics', a.topics.length ? `[${a.topics.join(', ')}]` : null); return { path: a.path, modified: files[a.path].m };
         case 'set_starred': setProp(a.path, 'starred', a.starred ? 'true' : null); return { path: a.path, modified: files[a.path].m };
         case 'trash_note': delete files[a.path]; return null;

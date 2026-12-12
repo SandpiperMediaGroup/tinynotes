@@ -1118,13 +1118,7 @@
       this.flushTimer();
       this.readOnly = !!opts.readOnly;
       this.closeSlash();
-      this.prefix = '';
-      const parts = M.split(body);
-      const first = parts.blocks[0];
-      if (title && first && first.kind === 'heading' && /^#\s/.test(first.src) &&
-          first.src.replace(/^#\s+/, '').trim().toLowerCase() === title.trim().toLowerCase()) {
-        this.prefix = parts.lead + first.src + parts.seps[0];
-      }
+      this.prefix = this.prefixFor(body, title);
       this.loading = true;
       this.view.setState(this.makeState(body.slice(this.prefix.length)));
       this.loading = false;
@@ -1132,6 +1126,43 @@
       this.closeSuggest();
       this.find = null;
       this.opts.onText?.();
+    }
+
+    /** A leading `# Title` heading that repeats the note's title is kept out of view (the title
+     * field shows it). */
+    prefixFor(body, title) {
+      const parts = M.split(body);
+      const first = parts.blocks[0];
+      if (title && first && first.kind === 'heading' && /^#\s/.test(first.src) &&
+          first.src.replace(/^#\s+/, '').trim().toLowerCase() === title.trim().toLowerCase()) {
+        return parts.lead + first.src + parts.seps[0];
+      }
+      return '';
+    }
+
+    /** Takes in text saved somewhere else (another window showing this note, an agent) as one
+     * small change, so the caret, the selection, the scroll position and anything typed outside
+     * the changed stretch stay put. Undo skips it: it undoes only what was typed here. Doesn't
+     * save or mark the note unsaved. */
+    replaceText(body, title) {
+      const prefix = this.prefixFor(body, title);
+      const next = body.slice(prefix.length);
+      this.prefix = prefix;
+      const cur = this.view.state.doc.toString();
+      if (cur === next) return;
+      const max = Math.min(cur.length, next.length);
+      let p = 0;
+      while (p < max && cur.charCodeAt(p) === next.charCodeAt(p)) p++;
+      let s = 0;
+      while (s < max - p && cur.charCodeAt(cur.length - 1 - s) === next.charCodeAt(next.length - 1 - s)) s++;
+      // Don't split a surrogate pair.
+      if (p > 0 && /[\uD800-\uDBFF]/.test(cur[p - 1])) p--;
+      if (s > 0 && /[\uDC00-\uDFFF]/.test(cur[cur.length - s])) s--;
+      const Transaction = this.view.state.update({}).constructor;
+      this.loading = true;
+      try {
+        this.view.dispatch({ changes: { from: p, to: cur.length - s, insert: next.slice(p, next.length - s) }, annotations: Transaction.addToHistory.of(false) });
+      } finally { this.loading = false; }
     }
 
     /** Markdown mode shows syntax on the caret's lines; rich text never does. */

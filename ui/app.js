@@ -612,35 +612,88 @@ async function leaveNote() {
 // Anything typed bumps this, so a reply that arrives later can tell the text moved on meanwhile.
 let editGen = 0;
 
-/** Shows the note again as it is on disk, unless its text was edited while reading: then only
- * what can't clash with those edits is taken (path, title, properties, revision). */
+/** The one stretch where `a` and `b` differ: `a` from `from` to `to` becomes `insert`. */
+function diffOne(a, b) {
+  const max = Math.min(a.length, b.length);
+  let p = 0;
+  while (p < max && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+  let s = 0;
+  while (s < max - p && a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)) s++;
+  return { from: p, to: a.length - s, insert: b.slice(p, b.length - s) };
+}
+
+/** Both this window (`mine`) and somewhere else (`theirs`) changed the text last saved
+ * (`base`): the text with both changes, or null when they changed the same stretch. */
+function mergeText(base, mine, theirs) {
+  if (mine === base || theirs === mine) return theirs;
+  if (theirs === base) return mine;
+  const m = diffOne(base, mine), t = diffOne(base, theirs);
+  if (t.to <= m.from && !(t.to === m.from && t.from === t.to && m.from === m.to)) {
+    return mine.slice(0, t.from) + t.insert + mine.slice(t.to);
+  }
+  if (t.from >= m.to && !(t.from === m.to && t.from === t.to && m.from === m.to)) {
+    const shift = m.insert.length - (m.to - m.from);
+    return mine.slice(0, t.from + shift) + t.insert + mine.slice(t.to + shift);
+  }
+  return null;
+}
+
+/** Shows the note again as it is on disk. With `reload` (switching editing styles) the editor
+ * starts over when nothing is unsaved; otherwise the newer text is taken in place. */
 async function rereadCurrent(opts = {}) {
   const note = state.note;
   if (!note) return;
-  const gen = editGen;
+  const gen = editGen, saving = state.saving;
   let data;
   try { data = await invoke('read_note', { path: note.path }); } catch { return; }
   if (state.note !== note) return;
-  if (gen === editGen && !editor.dirty && !note.failed) { showNote(data, opts); return; }
-  adoptFromDisk(note, data);
+  // A save started while reading: read again once it's done, so the text compared is current.
+  if (state.saving !== saving) { await state.saving; return rereadCurrent(opts); }
+  if (opts.reload && gen === editGen && !editor.dirty && !note.failed) { showNote(data, opts); return; }
+  takeFromDisk(note, data);
 }
 
-/** Takes a newer version's path, title, properties and front matter while keeping the text being
- * edited. In Code style the whole file is being edited, so only the path and title are taken;
- * the next save then keeps the other version as a conflict copy. */
-function adoptFromDisk(note, data) {
+/** Every open window showing a note follows changes saved anywhere else (another window, an
+ * agent, a synced folder) right away, as small edits, so the caret and what's being typed stay.
+ * When this window has unsaved typing too, both changes are kept; if they touch the same words,
+ * this window's version is saved and the other one kept as a conflict copy. */
+function takeFromDisk(note, data) {
   const renamed = note.path !== data.path;
   Object.assign(note, { path: data.path, title: data.title, topics: data.topics, ownTopics: data.ownTopics, starred: data.starred,
     agent: data.agent, props: data.props, backlinks: data.backlinks, modified: data.modified });
-  if (!state.rawMode) {
-    const { head, crlf } = splitRaw(data.raw);
-    Object.assign(note, { head, crlf, revision: data.revision, saved: data.raw, raw: data.raw });
-    editor.retitlePrefix?.(data.title);
-    editor.markDirty();
-    editor.flush();
+  const theirs = splitRaw(data.raw);
+  let merged;
+  if (state.rawMode) {
+    const box = $('raw'), mine = box.value;
+    merged = mergeText(note.saved.replace(/\r\n?/g, '\n'), mine, data.raw.replace(/\r\n?/g, '\n'));
+    if (merged != null && merged !== mine) {
+      const d = diffOne(mine, merged), at = i => i <= d.from ? i : i >= d.to ? i + d.insert.length - (d.to - d.from) : d.from + d.insert.length;
+      const [a, b, dir] = [box.selectionStart, box.selectionEnd, box.selectionDirection];
+      const top = box.scrollTop;
+      box.value = merged;
+      box.setSelectionRange(at(a), at(b), dir);
+      box.scrollTop = top;
+    }
+    if (merged != null && merged !== data.raw.replace(/\r\n?/g, '\n')) { clearTimeout(rawTimer); rawTimer = setTimeout(saveRaw, 700); }
+  } else {
+    merged = mergeText(splitRaw(note.saved).body, editor.markdown(), theirs.body);
+    if (merged != null) {
+      editor.replaceText(merged, data.title);
+      if (merged !== theirs.body) editor.changed(); // this window's typing is saved after the usual pause
+    } else editor.retitlePrefix?.(data.title);
+  }
+  if (merged != null) {
+    // Now based on the newest version. On a clash the old one stays, so the next save keeps the
+    // other version as a conflict copy instead of writing over it.
+    Object.assign(note, { revision: data.revision, saved: data.raw, raw: data.raw });
+    if (!state.rawMode) Object.assign(note, { head: theirs.head, crlf: theirs.crlf });
   }
   if (document.activeElement !== $('title')) $('title').textContent = data.title;
-  if (renamed) state.selected = data.path;
+  if (stickyPath && document.activeElement !== $('title')) { document.title = `${data.title} — TinyNotes`; $('handle-title').textContent = data.title; }
+  if (renamed) {
+    state.selected = data.path;
+    if (stickyPath) history.replaceState(null, '', '?note=' + encodeURIComponent(data.path));
+  }
   renderChips(); renderProps(); renderBacklinks(); renderHeader();
 }
 
@@ -777,7 +830,7 @@ async function setMode(mode) {
   const wasRaw = state.rawMode;
   state.rawMode = mode === 'code';
   if (state.rawMode) closeFind();
-  if (state.note && wasRaw !== state.rawMode) await rereadCurrent();
+  if (state.note && wasRaw !== state.rawMode) await rereadCurrent({ reload: true });
   scheduleStatus();
   renderHeader();
   if (state.note) { if (state.rawMode) $('raw').focus(); else editor.focus(); }
@@ -1227,18 +1280,27 @@ async function refresh() {
 let changedPaths = new Set(), changedAll = false, changedTimer = null;
 function libraryChanged(payload) {
   const paths = payload?.paths;
+  // The open note was retitled in another window and its file renamed: follow it.
+  const [from, to] = payload?.renamed || [];
+  if (from && to && from !== to && state.note?.path === from) {
+    state.note.path = to;
+    if (state.selected === from) state.selected = to;
+    if (stickyPath) history.replaceState(null, '', '?note=' + encodeURIComponent(to));
+  }
   if (!Array.isArray(paths)) { changedAll = true; TinyImages.clear(); }
   else for (const p of paths) changedPaths.add(p);
   clearTimeout(changedTimer);
   changedTimer = setTimeout(() => {
-    const all = changedAll, mine = state.note && changedPaths.has(state.note.path);
+    const all = changedAll, mine = !!state.note && (all || changedPaths.has(state.note.path));
     changedPaths = new Set(); changedAll = false;
-    if (stickyPath && !all && !mine) return;
-    onLibraryChanged();
+    if (stickyPath && !mine) return;
+    onLibraryChanged(mine);
   }, 150);
 }
 
-async function onLibraryChanged() {
+/** `mine`: the open note may have changed, so it's read again and any newer text taken in,
+ * whichever window or app saved it, even while this window has the caret in it. */
+async function onLibraryChanged(mine) {
   await refresh();
   const note = state.note;
   if (!note) return;
@@ -1251,12 +1313,9 @@ async function onLibraryChanged() {
     clearNote();
     return;
   }
-  const typing = editor.dirty || document.activeElement === $('title') || (state.rawMode && document.activeElement === $('raw'));
-  if (summary.modified !== note.modified && !typing) {
+  if (mine || summary.modified !== note.modified) {
     await state.saving;
-    const pane = $('note-pane'), top = pane.scrollTop;
-    const focused = $('editor').contains(document.activeElement);
-    if (!focused) { await rereadCurrent(); pane.scrollTop = top; }
+    if (state.note === note) await rereadCurrent();
   }
 }
 listen('notes-changed', e => libraryChanged(e.payload));
