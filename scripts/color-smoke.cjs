@@ -59,7 +59,7 @@ const raw = (page, p) => page.evaluate(p => testState.files[p].raw, p);
     assert.ok(!/color:/.test(await raw(page, NOTE)));
     await page.close();
 
-    // Main window: Color sits under Style in the note menu; the note itself looks the same.
+    // Main window: the color bar sits under Style in the note menu; the note itself looks the same.
     const main = await browser.newPage({ viewport: { width: 1120, height: 720 }, deviceScaleFactor: 2 });
     main.on('pageerror', e => errors.push(String(e)));
     await main.addInitScript(installMock);
@@ -69,8 +69,8 @@ const raw = (page, p) => page.evaluate(p => testState.files[p].raw, p);
     await main.waitForFunction(() => document.querySelector('#title').textContent === 'Launch day notes');
     const before = await main.evaluate(() => getComputedStyle(document.querySelector('#note-pane') || document.body).backgroundColor);
     await main.locator('#note-actions').click();
-    const rows = await main.locator('#note-menu .menu-row > span').allTextContents();
-    assert.deepEqual(rows, ['Style', 'Color', 'Text size']);
+    // The same color bar as on a sticky note, right under Style.
+    assert.equal(await main.locator('#note-menu .menu-row[role="radiogroup"] + .color-row .swatch').count(), 7);
     await main.locator('#note-menu .swatch[data-color="green"]').hover();
     await main.waitForTimeout(250);
     await main.screenshot({ path: path.join(out, '03-note-menu.png') });

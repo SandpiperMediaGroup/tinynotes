@@ -948,22 +948,18 @@ body.sticky-note[data-color="pink"] { --color-bg: var(--sticky-pink); }
 body.sticky-note[data-color="purple"] { --color-bg: var(--sticky-purple); }
 body.sticky-note[data-color="blue"] { --color-bg: var(--sticky-blue); }
 body.sticky-note[data-color="gray"] { --color-bg: var(--sticky-gray); }
-.swatches { display: flex; align-items: center; gap: 5px; }
-.menu .swatch, .menu .swatch:hover, .menu .swatch:focus-visible { flex: none; width: 16px; height: 16px; padding: 0; border-radius: 50%; background: var(--sw); border: 1px solid color-mix(in srgb, var(--ink) 24%, transparent); }
-.menu .swatch::after, .menu .swatch[aria-checked="true"]::after { content: none; }
-.menu .swatch:hover { border-color: color-mix(in srgb, var(--ink) 55%, transparent); }
-.menu .swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--bg-menu), 0 0 0 3.5px var(--accent); }
-.menu .color-row > span { margin-right: 10px; }
-.menu .swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.menu .color-row { min-height: 30px; }
-/* On a sticky note the ⋯ opens a row of bigger squares, like Windows. */
-#sticky-menu { padding: 0; overflow: hidden; min-width: 0; max-width: calc(100vw - 16px); }
-#sticky-menu .swatches { gap: 0; flex-wrap: wrap; }
-#sticky-menu .swatch, #sticky-menu .swatch:hover, #sticky-menu .swatch:focus-visible { width: 32px; height: 32px; border-radius: 0; border: 0; display: grid; place-items: center; }
-#sticky-menu .swatch:hover { box-shadow: inset 0 0 0 40px color-mix(in srgb, var(--ink) 8%, transparent); }
-#sticky-menu .swatch[aria-checked="true"] { box-shadow: none; }
-#sticky-menu .swatch[aria-checked="true"]::after { content: ""; width: 12px; height: 7px; margin: 0 0 3px; border: solid var(--ink); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
-#sticky-menu .swatch:focus-visible { outline-offset: -3px; }
+/* One color bar, the same in a sticky note's ⋯ and in the menus: rounded squares with small gaps,
+   the current one checked. */
+.swatches { display: flex; gap: 3px; }
+.menu .swatch, .menu .swatch:hover, .menu .swatch:focus-visible { flex: 1 1 0; min-width: 22px; height: 24px; padding: 0; display: grid; place-items: center; border-radius: 6px; background: var(--sw); border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
+.menu .swatch:hover { box-shadow: inset 0 0 0 40px color-mix(in srgb, var(--ink) 7%, transparent); border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
+.menu .swatch::after { content: none; }
+.menu .swatch[aria-checked="true"]::after { content: ""; width: 10px; height: 5px; margin: 0 0 3px; border: solid var(--ink); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.menu .swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.menu .color-row { padding: 3px 4px; }
+#sticky-menu { min-width: 0; max-width: calc(100vw - 8px); }
+#sticky-menu .swatches { flex-wrap: wrap; }
+#sticky-menu .swatch, #sticky-menu .swatch:hover, #sticky-menu .swatch:focus-visible { flex: none; width: 28px; height: 28px; }
 /* ---- Press: something happens the moment the mouse goes down. Quick to press (60 ms), a little
    slower to let go; no 3D. Uses `scale`, which adds to a button's own transform instead of replacing it. Buttons shrink a touch; rows only darken a step so text never moves.
    A row doesn't darken while a button inside it is the thing being pressed. ---- */
