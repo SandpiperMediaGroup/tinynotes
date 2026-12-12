@@ -195,6 +195,8 @@ pub enum Place {
     Default,
     /// Beside the sticky window it was made from, as a new note ready for its title.
     Beside(WebviewWindow),
+    /// Beside a sticky window, as an existing note (taken out of a stack): not a new one.
+    Next(WebviewWindow),
     /// Where it was before the app quit.
     Saved(Entry),
     /// With its top left at this screen point (physical pixels), as when dragged out of a stack.
@@ -240,7 +242,7 @@ fn open_window(app: &AppHandle, path: &str, title: &str, place: Place, show: boo
     match place {
         Place::Default => {}
         Place::At(x, y) => { let _ = window.set_position(PhysicalPosition::new(x, y)); }
-        Place::Beside(from) => {
+        Place::Beside(from) | Place::Next(from) => {
             if let (Some(src), Ok(size)) = (outer_rect(&from), from.inner_size()) {
                 let _ = window.set_size(PhysicalSize::new(size.width, size.height));
                 let scale = from.scale_factor().unwrap_or(1.0);
