@@ -58,6 +58,20 @@ const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
     assert.equal(await page.evaluate(() => testState.assistants.on), false);
     await page.click('.assistant-master .switch');
     await page.waitForSelector('.assistant-apps:not(.off)');
+    // While the app's settings change, the words beside the switch say so, and the switch waits.
+    await page.evaluate(() => { testState.assistantDelay = 400; });
+    await page.click('.assistant-row:has-text("Claude") .switch');
+    await page.waitForSelector('.assistant-row:has-text("Claude") .assistant-state:text-is("Turning off…")');
+    assert.equal(await page.isDisabled('.assistant-row:has-text("Claude") input'), true, 'the switch waits for the answer');
+    await page.waitForSelector('.assistant-row:has-text("Claude") .assistant-state:text-is("Off")');
+    assert.equal(await page.isChecked('.assistant-row:has-text("Claude") input'), false);
+    // A change that didn't reach the file: the switch goes back to what the file says, with a reason.
+    await page.evaluate(() => { testState.assistantDelay = 0; testState.assistantNoop = true; });
+    await page.click('.assistant-row:has-text("Claude") .switch');
+    await page.waitForSelector('#assistants-status:has-text("couldn\'t add itself to Claude")');
+    assert.equal(await page.isChecked('.assistant-row:has-text("Claude") input'), false, 'the switch matches the file');
+    assert.equal(await page.textContent('.assistant-row:has-text("Claude") .assistant-state'), 'Off');
+    await page.evaluate(() => { testState.assistantNoop = false; });
     await page.click('#copy-setup');
     assert.match(await page.evaluate(() => window.testClipboard), /"tinynotes"/);
     await page.screenshot({ path: path.join(out, '02-ai.png') });
