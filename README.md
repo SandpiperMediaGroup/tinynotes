@@ -84,6 +84,10 @@ About (update checks and links to this repository, TinyTasks, and TimeCal). Any 
 The **+** on a sticky note (or ⌘N / Ctrl+N in it) starts a new note in the same topics as a sticky note
 right beside it. Sticky notes stay where you left them and come back when TinyNotes starts again, until
 you close them.
+Right-click **Stickies** in the sidebar to hide every sticky note; an eye beside it shows they're
+hidden, and clicking it brings them back. Hidden sticky notes stay hidden after a restart. To use
+TinyNotes as sticky notes only, turn off **Open the main window at startup** in Settings › General;
+the tray icon (Windows and Linux), the Dock (macOS) or opening TinyNotes again brings it back.
 Roll a sticky note up to its title strip, line them all up with **Arrange Sticky Notes**, or hide
 and show them together from **File › Sticky Notes** (or the tray icon on Windows and Linux). Drag one sticky note onto
 another to **stack** them in one window, with every title showing in a strip; rest on a title to

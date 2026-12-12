@@ -224,6 +224,15 @@ pub enum Place {
 /// Opens (or brings forward) the sticky window for a note. A note stacked behind another comes
 /// to the front of its stack, so a note is never in two sticky windows.
 pub fn open(app: &AppHandle, path: &str, title: &str, place: Place) -> Res<()> {
+    open_window(app, path, title, place, true)
+}
+
+/// `show` false leaves a restored note out of sight until sticky notes are shown again.
+fn open_window(app: &AppHandle, path: &str, title: &str, place: Place, show: bool) -> Res<()> {
+    // Opening a sticky note while they're hidden brings them all back out.
+    if show && !matches!(place, Place::Saved(_)) && crate::startup::stickies_hidden() {
+        let _ = crate::arrange::set_stickies_visible(app.clone(), true);
+    }
     if let Some(window) = holder(app, path) {
         if let Some(front) = path_of(&window).filter(|f| f != path) {
             let mut stack = behind(window.label());
@@ -286,7 +295,7 @@ pub fn open(app: &AppHandle, path: &str, title: &str, place: Place) -> Res<()> {
             if on_screen { let _ = window.set_position(PhysicalPosition::new(e.x, e.y)); }
         }
     }
-    window.show().map_err(|e| e.to_string())?;
+    if show { window.show().map_err(|e| e.to_string())?; }
     if !restoring { let _ = window.set_focus(); }
     remember(&window);
     changed(app);
@@ -364,10 +373,11 @@ fn renamed_in(key: &str, old: &str, new: &str) {
 }
 
 /// Reopens the sticky notes that were open when the app last quit. `title` looks up a note's
-/// title, or None if the note is gone (then it's forgotten). If none of the saved notes can be
-/// found, the library is more likely not there yet (a drive still mounting) than every note
-/// deleted, so nothing is forgotten and this returns false to be tried again later.
-pub fn restore(app: &AppHandle, title: impl Fn(&str) -> Option<String>) -> bool {
+/// title, or None if the note is gone (then it's forgotten). With `show` false they come back
+/// hidden (they were hidden when the app quit). If none of the saved notes can be found, the
+/// library is more likely not there yet (a drive still mounting) than every note deleted, so
+/// nothing is forgotten and this returns false to be tried again later.
+pub fn restore(app: &AppHandle, title: impl Fn(&str) -> Option<String>, show: bool) -> bool {
     let saved = saved_list();
     if !saved.is_empty() && !saved.iter().any(|e| title(&e.path).is_some() || e.stack.iter().any(|p| title(p).is_some())) {
         return false;
@@ -379,7 +389,7 @@ pub fn restore(app: &AppHandle, title: impl Fn(&str) -> Option<String>) -> bool 
             if let Some(next) = e.stack.pop() { forget(&e.path); e.path = next; }
         }
         match title(&e.path) {
-            Some(t) => { let _ = open(app, &e.path.clone(), &t, Place::Saved(e)); }
+            Some(t) => { let _ = open_window(app, &e.path.clone(), &t, Place::Saved(e), show); }
             None => forget(&e.path),
         }
     }
