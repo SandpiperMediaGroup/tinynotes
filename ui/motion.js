@@ -41,9 +41,15 @@ window.motion = (() => {
     return result;
   }
 
-  // A whole view arriving: a quick fade, so switching lists or topics doesn't flash.
+  // A whole view arriving: a quick fade, so switching lists or topics doesn't flash. Only content
+  // fades: a box with its own background fades its contents instead, so its color never blinks.
   function fadeIn(el, duration = 160) {
     if (!on() || !el) return;
+    const bg = getComputedStyle(el);
+    if (bg.backgroundColor !== 'rgba(0, 0, 0, 0)' || bg.backgroundImage !== 'none') {
+      for (const child of el.children) if (shown(child)) fadeIn(child, duration);
+      return;
+    }
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration, easing: 'ease-out' });
   }
 
