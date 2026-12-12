@@ -118,7 +118,7 @@ function installMock(sample) {
           { id: 'codex', name: 'Codex', found: true, status: 'on', after: 'New Codex sessions will have it.' },
           { id: 'cursor', name: 'Cursor', found: false, status: 'off', after: '' }] }; return JSON.parse(JSON.stringify(testState.assistants));
         case 'set_ai_access': testState.assistants.on = a.on; return null;
-        case 'set_assistant': testState.assistants.apps.find(x => x.id === a.id).status = a.on ? 'on' : 'off'; return null;
+        case 'set_assistant': if (testState.assistantDelay) await sleep(testState.assistantDelay); if (testState.assistantNoop) return null; testState.assistants.apps.find(x => x.id === a.id).status = a.on ? 'on' : 'off'; return null;
         case 'app_info': return { version: '0.1.0', library: '/Users/you/Notes', mcp: { mcpServers: { tinynotes: { command: '/Applications/TinyNotes.app/Contents/MacOS/tinynotes', args: ['mcp'] } } } };
         case 'check_for_updates': return { current_version: '0.1.0', latest_version: '0.1.0', update_available: false };
         default: return null;
