@@ -161,6 +161,8 @@ pub struct Note {
     pub tags: Vec<String>,
     pub aliases: Vec<String>,
     pub starred: bool,
+    /// Sticky note color from the `color` property: one of [`STICKY_COLORS`], or empty for the theme's.
+    pub color: String,
     pub agent: String,
     pub modified: i64,
     #[serde(skip)]
@@ -246,6 +248,7 @@ pub fn parse(rel: &str, text: &str, modified: i64) -> Note {
     let topics = clean_topics(&fm::list(&props, "topics"));
     let starred = fm::get(&props, "starred").is_some_and(|p| p.text.eq_ignore_ascii_case("true"));
     let agent = fm::get(&props, "agent").map(|p| p.text.clone()).unwrap_or_default();
+    let color = fm::get(&props, "color").map(|p| p.text.trim().to_lowercase()).filter(|c| STICKY_COLORS.contains(&c.as_str())).unwrap_or_default();
     let mut haystack = String::with_capacity(text.len() + 64);
     haystack.push_str(&title.to_lowercase());
     haystack.push('\n');
@@ -261,6 +264,7 @@ pub fn parse(rel: &str, text: &str, modified: i64) -> Note {
         tags,
         aliases,
         starred,
+        color,
         agent,
         modified,
         links: crate::links::extract(sp.body),
@@ -268,6 +272,9 @@ pub fn parse(rel: &str, text: &str, modified: i64) -> Note {
         haystack,
     }
 }
+
+/// Sticky note colors a note can have in its `color` property. Any other value keeps the theme's.
+pub const STICKY_COLORS: [&str; 6] = ["yellow", "green", "pink", "purple", "blue", "gray"];
 
 // ---- topics ----
 
@@ -652,6 +659,13 @@ impl Library {
         self.edit_props(rel, &[("starred", starred.then(|| "true".to_string()))])
     }
 
+    /// Sets the `color` property, or removes it for the theme's color.
+    pub fn set_color(&mut self, rel: &str, color: Option<&str>) -> Res<()> {
+        let color = color.map(|c| c.trim().to_lowercase()).filter(|c| !c.is_empty());
+        if let Some(c) = &color { if !STICKY_COLORS.contains(&c.as_str()) { return Err(format!("Color must be one of {}.", STICKY_COLORS.join(", "))); } }
+        self.edit_props(rel, &[("color", color)])
+    }
+
     /// Moves a note to `<library>/.trash/`, the way Obsidian does.
     pub fn trash(&mut self, rel: &str) -> Res<()> {
         let _l = lock()?;
@@ -932,6 +946,13 @@ pub mod tests {
         lib.set_starred(&rel3, true).unwrap();
         assert!(lib.get(&rel3).unwrap().starred);
         lib.set_starred(&rel3, false).unwrap();
+        assert_eq!(fs::read_to_string(root.join(&rel3)).unwrap(), "");
+        // The sticky note color is a plain `color` property; the theme's color removes it.
+        lib.set_color(&rel3, Some("Purple")).unwrap();
+        assert_eq!(fs::read_to_string(root.join(&rel3)).unwrap(), "---\ncolor: purple\n---\n");
+        assert_eq!(lib.get(&rel3).unwrap().color, "purple");
+        assert!(lib.set_color(&rel3, Some("chartreuse")).is_err());
+        lib.set_color(&rel3, None).unwrap();
         assert_eq!(fs::read_to_string(root.join(&rel3)).unwrap(), "");
         lib.trash(&rel3).unwrap();
         assert!(root.join(".trash/Groceries.md").exists());

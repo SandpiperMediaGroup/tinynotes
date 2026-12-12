@@ -382,7 +382,7 @@ body.stack-target::after { content: ""; position: fixed; inset: 0; border: 3px s
 /* Collapsed: only the strip, with the note's title in it. */
 .sticky-note.collapsed { overflow: hidden; }
 .sticky-note.collapsed #note-handle { height: 28px; display: flex; align-items: center; }
-.sticky-note.collapsed #handle-title { display: block; padding: 0 54px 0 30px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); pointer-events: none; }
+.sticky-note.collapsed #handle-title { display: block; padding: 0 76px 0 30px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); pointer-events: none; }
 .sticky-note.collapsed #note-handle .handle-tools { top: 4px; }
 .sticky-note.collapsed #note-handle ~ :not(#note-handle) { display: none !important; }
 .sticky-note #note { padding: 10px 16px 16px; }
@@ -916,3 +916,39 @@ html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidde
 .overlay-scrollbar:hover::before, .overlay-scrollbar.dragging::before { background: color-mix(in srgb, currentColor 50%, transparent); }
 .overlay-scrollbar.y:hover::before, .overlay-scrollbar.y.dragging::before { width: 8px; }
 .overlay-scrollbar.x:hover::before, .overlay-scrollbar.x.dragging::before { height: 8px; }
+
+/* Sticky note colors, like Windows Sticky Notes. Picked from a sticky note's ⋯ or a note's menu and
+   kept in the note itself; the theme's own sticky color is the first swatch. Each color has a light
+   and a dark tone so text keeps its contrast in both. */
+:root {
+  --theme-note-bg: var(--note-bg); --theme-note-surface: var(--note-surface);
+  --sticky-yellow: #fff3a6; --sticky-green: #d5f0c3; --sticky-pink: #ffd5e5;
+  --sticky-purple: #e4d8ff; --sticky-blue: #cfe6fb; --sticky-gray: #e7e7e4;
+}
+html[data-scheme="dark"] {
+  --sticky-yellow: #4b4320; --sticky-green: #29402a; --sticky-pink: #4d2739;
+  --sticky-purple: #3a3058; --sticky-blue: #1f3a52; --sticky-gray: #3a3b3c;
+}
+body.sticky-note[data-color] { --note-bg: var(--color-bg); --note-surface: var(--color-bg); --note-hover: color-mix(in srgb, var(--ink) 6%, var(--color-bg)); }
+body.sticky-note[data-color="yellow"] { --color-bg: var(--sticky-yellow); }
+body.sticky-note[data-color="green"] { --color-bg: var(--sticky-green); }
+body.sticky-note[data-color="pink"] { --color-bg: var(--sticky-pink); }
+body.sticky-note[data-color="purple"] { --color-bg: var(--sticky-purple); }
+body.sticky-note[data-color="blue"] { --color-bg: var(--sticky-blue); }
+body.sticky-note[data-color="gray"] { --color-bg: var(--sticky-gray); }
+.swatches { display: flex; align-items: center; gap: 5px; }
+.menu .swatch, .menu .swatch:hover, .menu .swatch:focus-visible { flex: none; width: 16px; height: 16px; padding: 0; border-radius: 50%; background: var(--sw); border: 1px solid color-mix(in srgb, var(--ink) 24%, transparent); }
+.menu .swatch::after, .menu .swatch[aria-checked="true"]::after { content: none; }
+.menu .swatch:hover { border-color: color-mix(in srgb, var(--ink) 55%, transparent); }
+.menu .swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--bg-menu), 0 0 0 3.5px var(--accent); }
+.menu .color-row > span { margin-right: 10px; }
+.menu .swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.menu .color-row { min-height: 30px; }
+/* On a sticky note the ⋯ opens a row of bigger squares, like Windows. */
+#sticky-menu { padding: 0; overflow: hidden; min-width: 0; max-width: calc(100vw - 16px); }
+#sticky-menu .swatches { gap: 0; flex-wrap: wrap; }
+#sticky-menu .swatch, #sticky-menu .swatch:hover, #sticky-menu .swatch:focus-visible { width: 32px; height: 32px; border-radius: 0; border: 0; display: grid; place-items: center; }
+#sticky-menu .swatch:hover { box-shadow: inset 0 0 0 40px color-mix(in srgb, var(--ink) 8%, transparent); }
+#sticky-menu .swatch[aria-checked="true"] { box-shadow: none; }
+#sticky-menu .swatch[aria-checked="true"]::after { content: ""; width: 12px; height: 7px; margin: 0 0 3px; border: solid var(--ink); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+#sticky-menu .swatch:focus-visible { outline-offset: -3px; }

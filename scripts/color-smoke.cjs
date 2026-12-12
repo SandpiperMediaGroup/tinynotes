@@ -1,0 +1,98 @@
+// Sticky note colors: the row of colors in a sticky note's ⋯, and under Style in the note menu and
+// the list's right-click menu. The color is the note's `color` property; the main window looks the same.
+// Run with Playwright installed: node scripts/color-smoke.cjs
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { installMock } = require('./ui-mock.cjs');
+
+const out = path.join(__dirname, '..', 'artifacts', 'color-smoke');
+fs.mkdirSync(out, { recursive: true });
+const NOTE = 'Projects/Website refresh/Launch day notes.md';
+const MAP = 'Projects/Website refresh/Redirect map.md';
+const url = q => pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + q;
+const raw = (page, p) => page.evaluate(p => testState.files[p].raw, p);
+
+(async () => {
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+  const errors = [];
+  try {
+    // A sticky note: ⋯ opens the colors; picking one colors the note and writes `color`.
+    const page = await browser.newPage({ viewport: { width: 340, height: 360 }, deviceScaleFactor: 2 });
+    page.on('pageerror', e => errors.push(String(e)));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.addInitScript(installMock);
+    await page.goto(url('?note=' + encodeURIComponent(NOTE)));
+    await page.waitForFunction(() => document.querySelector('#title').textContent === 'Launch day notes');
+    const themeBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await page.locator('#sticky-more').click();
+    const swatches = page.locator('#sticky-menu .swatch');
+    assert.equal(await swatches.count(), 7);
+    assert.equal(await page.locator('#sticky-menu .swatch[aria-checked="true"]').getAttribute('title'), 'Theme color');
+    const menuBox = await page.locator('#sticky-menu').boundingBox();
+    assert.ok(menuBox.x >= 0 && menuBox.x + menuBox.width <= 340, 'the colors fit on the note');
+    await page.mouse.move(menuBox.x + 4 * 32 + 16, menuBox.y + 16);
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(out, '01-sticky-menu.png') });
+    await page.locator('#sticky-menu .swatch[data-color="purple"]').click();
+    await page.waitForFunction(() => document.body.dataset.color === 'purple');
+    assert.ok(/\ncolor: purple\n/.test(await raw(page, NOTE)), 'written as a color property');
+    assert.ok((await raw(page, NOTE)).includes('Everything we decided for launch day.'), 'the text is kept');
+    assert.ok(await page.locator('#sticky-menu').isHidden(), 'picking closes the menu');
+    const purple = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    assert.notEqual(purple, themeBg);
+    await page.screenshot({ path: path.join(out, '02-sticky-purple.png') });
+    // Dark appearance uses the dark tone.
+    await page.evaluate(() => { document.documentElement.dataset.scheme = 'dark'; });
+    assert.notEqual(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), purple);
+    await page.evaluate(() => { document.documentElement.dataset.scheme = 'light'; });
+    // The color changed somewhere else (the main window, an agent): the sticky follows.
+    await page.evaluate(p => { testState.files[p].raw = testState.files[p].raw.replace('color: purple', 'color: blue'); testState.files[p].m = Date.now(); onLibraryChanged().then(applyStickyColor); }, NOTE); // what the notes-changed event runs
+    await page.waitForFunction(() => document.body.dataset.color === 'blue');
+    // Theme color takes the property off again.
+    await page.locator('#sticky-more').click();
+    assert.equal(await page.locator('#sticky-menu .swatch[aria-checked="true"]').getAttribute('data-color'), 'blue');
+    await page.locator('#sticky-menu .swatch[data-color=""]').click();
+    await page.waitForFunction(() => !document.body.dataset.color);
+    assert.ok(!/color:/.test(await raw(page, NOTE)));
+    await page.close();
+
+    // Main window: Color sits under Style in the note menu; the note itself looks the same.
+    const main = await browser.newPage({ viewport: { width: 1120, height: 720 }, deviceScaleFactor: 2 });
+    main.on('pageerror', e => errors.push(String(e)));
+    await main.addInitScript(installMock);
+    await main.goto(url(''));
+    await main.waitForFunction(() => document.querySelector('#title').textContent === '2026-12-07');
+    await main.locator(`.row[data-path="${NOTE}"] .row-title`).click();
+    await main.waitForFunction(() => document.querySelector('#title').textContent === 'Launch day notes');
+    const before = await main.evaluate(() => getComputedStyle(document.querySelector('#note-pane') || document.body).backgroundColor);
+    await main.locator('#note-actions').click();
+    const rows = await main.locator('#note-menu .menu-row > span').allTextContents();
+    assert.deepEqual(rows, ['Style', 'Color', 'Text size']);
+    await main.locator('#note-menu .swatch[data-color="green"]').hover();
+    await main.waitForTimeout(250);
+    await main.screenshot({ path: path.join(out, '03-note-menu.png') });
+    await main.locator('#note-menu .swatch[data-color="green"]').click();
+    await main.waitForFunction(p => testState.files[p].raw.includes('color: green'), NOTE);
+    assert.ok(await main.locator('#note-menu').isHidden());
+    assert.equal(await main.evaluate(() => document.body.dataset.color), undefined, 'the main window is not tinted');
+    assert.equal(await main.evaluate(() => getComputedStyle(document.querySelector('#note-pane') || document.body).backgroundColor), before);
+    await main.locator('#note-actions').click();
+    assert.equal(await main.locator('#note-menu .swatch[aria-checked="true"]').getAttribute('data-color'), 'green');
+    await main.keyboard.press('Escape');
+
+    // The list's right-click menu has the same colors, for any note.
+    await main.locator(`.row[data-path="${MAP}"] .row-title`).click({ button: 'right' });
+    assert.equal(await main.locator('#row-menu .swatch[aria-checked="true"]').getAttribute('data-color'), '');
+    await main.waitForTimeout(250);
+    await main.screenshot({ path: path.join(out, '04-row-menu.png') });
+    await main.locator('#row-menu .swatch[data-color="pink"]').click();
+    await main.waitForFunction(p => testState.files[p].raw.includes('color: pink'), MAP);
+    assert.ok(await main.locator('#row-menu').isHidden());
+
+    assert.deepEqual(errors, []);
+    console.log('color smoke passed');
+  } finally { await browser.close(); }
+})().catch(e => { console.error(e); process.exit(1); });

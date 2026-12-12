@@ -27,7 +27,7 @@ function installMock(sample) {
     const folder = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
     const topics = saved.organize === 'folders' && folder && !t.some(x => x.toLowerCase() === folder.toLowerCase()) ? [...t, folder] : t;
     return { path: p, title: prop(f.raw, 'title') || stem(p), preview: body.split('\n').find(l => l.trim() && !l.startsWith('#'))?.replace(/\[\[|\]\]/g, '') || '',
-      topics, ownTopics: t, tags: [], starred: prop(f.raw, 'starred') === 'true', agent: prop(f.raw, 'agent') || '', modified: f.m };
+      topics, ownTopics: t, tags: [], starred: prop(f.raw, 'starred') === 'true', color: ['yellow', 'green', 'pink', 'purple', 'blue', 'gray'].includes(prop(f.raw, 'color')) ? prop(f.raw, 'color') : '', agent: prop(f.raw, 'agent') || '', modified: f.m };
   };
   const rev = raw => { let h = 0; for (const c of raw) h = (Math.imul(h, 31) + c.codePointAt(0)) >>> 0; return `${h}-${raw.length}`; };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -107,6 +107,7 @@ function installMock(sample) {
         case 'set_title': {
           if (testState.titleDelay) await sleep(testState.titleDelay); const np = a.path.replace(/[^/]*\.md$/, a.title + '.md'); files[np] = files[a.path]; if (np !== a.path) delete files[a.path]; files[np].m = Date.now(); return { path: np, modified: files[np].m }; }
         case 'set_note_topics': setProp(a.path, 'topics', a.topics.length ? `[${a.topics.join(', ')}]` : null); return { path: a.path, modified: files[a.path].m };
+        case 'set_color': setProp(a.path, 'color', a.color || null); return { path: a.path, modified: files[a.path].m };
         case 'set_starred': setProp(a.path, 'starred', a.starred ? 'true' : null); return { path: a.path, modified: files[a.path].m };
         case 'trash_note': delete files[a.path]; return null;
         case 'create_topic': saved.topics.push(a.name); return topicList();

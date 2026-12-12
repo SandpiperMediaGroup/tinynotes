@@ -511,6 +511,7 @@ function showNote(data, opts = {}) {
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
   }
   if (stickyPath) document.title = `${data.title} — TinyNotes`;
+  applyStickyColor();
 }
 
 function clearNote() {
@@ -830,10 +831,10 @@ $('search-kbd').textContent = mac ? '⌘K' : 'Ctrl K';
 // ---- menus ----
 
 function closeMenus(except) {
-  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'stickies-menu', 'topic-icon-menu', 'row-menu', 'stack-menu', 'layout-options', 'picker']) {
+  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'stickies-menu', 'topic-icon-menu', 'row-menu', 'stack-menu', 'sticky-menu', 'layout-options', 'picker']) {
     if (id !== except && !$(id).hidden) $(id).hidden = true;
   }
-  for (const [button, menu] of [['group', 'group-menu'], ['display', 'display-menu'], ['note-actions', 'note-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
+  for (const [button, menu] of [['group', 'group-menu'], ['display', 'display-menu'], ['note-actions', 'note-menu'], ['sticky-more', 'sticky-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
   if ($('row-menu').hidden) for (const b of $('list').querySelectorAll('.row-more[aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false');
 }
 function toggleMenu(button, menu) {
@@ -844,7 +845,7 @@ function toggleMenu(button, menu) {
   if (open) $(menu).querySelector('button')?.focus({ preventScroll: true });
 }
 $('group').onclick = e => { e.stopPropagation(); renderLayout(); toggleMenu('group', 'group-menu'); };
-$('note-actions').onclick = e => { e.stopPropagation(); toggleMenu('note-actions', 'note-menu'); };
+$('note-actions').onclick = e => { e.stopPropagation(); markSwatches($('note-menu'), colorOf(state.note?.path)); toggleMenu('note-actions', 'note-menu'); };
 // Display properties, as in TinyTasks: pills that show or hide parts of each row.
 function renderProperties() {
   for (const b of $('display-menu').querySelectorAll('[data-property]')) b.setAttribute('aria-pressed', String(!!state.properties[b.dataset.property]));
@@ -1068,12 +1069,13 @@ function openRowMenu(path, x, y, button) {
   const menu = $('row-menu');
   menu.dataset.path = path;
   menu.querySelector('[data-action="star"]').textContent = note?.starred ? 'Unstar' : 'Star';
+  markSwatches(menu, note?.color);
   menu.hidden = false;
   placeFloating(menu, button ? x - menu.offsetWidth : x, y); // from the ⋯, the menu's right edge lines up with it
 }
 $('row-menu').onclick = e => {
   const b = e.target.closest('button');
-  if (!b) return;
+  if (!b || b.classList.contains('swatch')) return;
   const path = $('row-menu').dataset.path;
   const note = state.notes.find(n => n.path === path);
   closeMenus();
@@ -1198,7 +1200,7 @@ async function onLibraryChanged() {
     if (!focused) { await rereadCurrent(); pane.scrollTop = top; }
   }
 }
-listen('notes-changed', () => onLibraryChanged());
+listen('notes-changed', () => onLibraryChanged().then(applyStickyColor));
 // A sticky note opened, closed or joined a stack, or they were hidden or shown: update Stickies.
 if (!stickyPath) listen('stickies-changed', async () => {
   state.stickies = new Set(await invoke('open_sticky_notes').catch(() => []));
@@ -1230,6 +1232,44 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Escape') closeMenus();
 });
 
+// ---- sticky note colors ----
+// Like Windows Sticky Notes: a row of colors in a sticky note's ⋯, and under Style in a note's
+// menu. The color is the note's own `color` property, so it travels with the note; the main
+// window shows notes the same whatever their color.
+const COLORS = [['', 'Theme color'], ['yellow', 'Yellow'], ['green', 'Green'], ['pink', 'Pink'], ['purple', 'Purple'], ['blue', 'Blue'], ['gray', 'Gray']];
+for (const box of document.querySelectorAll('.swatches')) {
+  box.innerHTML = COLORS.map(([id, name]) => `<button class="swatch" role="menuitemradio" aria-checked="false" data-color="${id}" title="${name}" aria-label="${name}" style="--sw: var(${id ? `--sticky-${id}` : '--theme-note-surface'})"></button>`).join('');
+  box.onclick = e => {
+    const b = e.target.closest('.swatch');
+    if (!b) return;
+    const menu = box.closest('.menu');
+    const path = menu.id === 'row-menu' ? menu.dataset.path : state.note?.path;
+    closeMenus();
+    setColor(path, b.dataset.color);
+  };
+}
+function colorOf(path) {
+  const summary = state.notes?.find(n => n.path === path);
+  return (summary ? summary.color : state.note?.path === path ? state.note.color : '') || '';
+}
+function markSwatches(menu, color) {
+  for (const b of menu.querySelectorAll('.swatch')) b.setAttribute('aria-checked', String(b.dataset.color === (color || '')));
+}
+async function setColor(path, color) {
+  if (!path || colorOf(path) === color) return;
+  try {
+    await call('set_color', { path, color: color || null, library: state.note?.path === path ? state.note.library : state.lib?.root });
+    if (state.note?.path === path) await rereadCurrent();
+    await refresh();
+  } catch {}
+  applyStickyColor();
+}
+function applyStickyColor() {
+  if (!stickyPath) return;
+  const color = colorOf(state.note?.path);
+  if (color) document.body.dataset.color = color; else delete document.body.dataset.color;
+}
+
 // ---- sticky note ----
 
 if (stickyPath) {
@@ -1244,6 +1284,18 @@ if (stickyPath) {
   $('close-note').onclick = () => closeSticky();
   $('new-sticky').onclick = newSticky;
   $('copy-sticky').onclick = () => copyNote();
+  $('sticky-more').onclick = e => {
+    e.stopPropagation();
+    const menu = $('sticky-menu');
+    if (!menu.hidden) { closeMenus(); return; }
+    closeMenus();
+    markSwatches(menu, colorOf(state.note?.path));
+    const r = $('sticky-more').getBoundingClientRect();
+    menu.hidden = false;
+    placeFloating(menu, r.right - menu.offsetWidth, r.bottom + 2);
+    $('sticky-more').setAttribute('aria-expanded', 'true');
+    menu.querySelector('[aria-checked="true"]')?.focus();
+  };
   // Double-click the bottom-right corner: back to the default sticky note size.
   $('size-reset').hidden = false;
   $('size-reset').addEventListener('dblclick', () => {
