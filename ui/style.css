@@ -382,13 +382,17 @@ body.stack-target::after { content: ""; position: fixed; inset: 0; border: 3px s
 /* Collapsed: only the strip, with the note's title in it. */
 .sticky-note.collapsed { overflow: hidden; }
 .sticky-note.collapsed #note-handle { height: 28px; display: flex; align-items: center; }
-.sticky-note.collapsed #handle-title { display: block; padding: 0 54px 0 30px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); pointer-events: none; }
+/* In a stack, the front note's strip shows its title too, like the strips behind it. */
+body.stacked #note-handle { display: flex; align-items: center; }
+.sticky-note.collapsed #handle-title, body.stacked #handle-title { display: block; padding: 0 54px 0 30px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); pointer-events: none; }
 .sticky-note.collapsed #note-handle .handle-tools { top: 4px; }
 .sticky-note.collapsed #note-handle ~ :not(#note-handle) { display: none !important; }
 .sticky-note #note { padding: 10px 16px 16px; }
 .sticky-note #title { font-size: 18px; }
 .sticky-note #chips { margin-bottom: 8px; }
 .sticky-note .add-chip { display: none; }
+/* A sticky note has no "+ Topic", so with no topics there's nothing to leave room for. */
+.sticky-note .note-meta:not(:has(.chip)) { display: none; }
 .sticky-note .editor { font-size: 14px; }
 
 /* ---- Panes: the header button hides the sidebar, then the list; narrow windows do it for you ---- */

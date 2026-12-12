@@ -547,7 +547,7 @@ function showNote(data, opts = {}) {
     const r = document.createRange(); r.selectNodeContents(t);
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
   }
-  if (stickyPath) document.title = `${data.title} — TinyNotes`;
+  if (stickyPath) { document.title = `${data.title} — TinyNotes`; $('handle-title').textContent = data.title; }
 }
 
 function clearNote() {
@@ -711,7 +711,11 @@ async function openLink(target, markdown = false) {
 
 // Title edits: debounce, then retitle (which may rename a fresh note's file).
 let titleTimer = null;
-$('title').addEventListener('input', () => { clearTimeout(titleTimer); titleTimer = setTimeout(commitTitle, 700); });
+$('title').addEventListener('input', () => {
+  clearTimeout(titleTimer); titleTimer = setTimeout(commitTitle, 700);
+  // A stacked sticky note shows its title in its strip, so typing a new one changes it there too.
+  if (stickyPath) $('handle-title').textContent = $('title').textContent.replace(/\s+/g, ' ').trim();
+});
 $('title').addEventListener('blur', () => { clearTimeout(titleTimer); commitTitle(); });
 $('title').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); clearTimeout(titleTimer); commitTitle(); editor.focus(true); }
@@ -1303,10 +1307,14 @@ if (stickyPath) {
   $('copy-sticky').onclick = () => copyNote();
   // Double-click the bottom-right corner: back to the default sticky note size.
   $('size-reset').hidden = false;
-  $('size-reset').addEventListener('dblclick', () => {
+  const resetSize = () => {
+    if (document.body.classList.contains('collapsed')) return;
     const extra = state.stack.length * TAB;
     invoke('collapse_note', { collapsed: false, height: 360 + extra, min: 180 + extra, width: 340 }).catch(() => {});
-  });
+  };
+  $('size-reset').addEventListener('dblclick', resetSize);
+  // On Windows the corner you grab is outside the page, so the app passes its double-click on.
+  listen('size-reset', e => { if (e.payload === myLabel) resetSize(); });
   // Right-click a strip (the front note's or one behind) to unstack that note, copy the stack, or
   // unstack all of it.
   for (const el of [$('note-handle'), $('stack-tabs')]) el.addEventListener('contextmenu', e => {
