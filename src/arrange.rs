@@ -80,13 +80,22 @@ fn grid(left: i32, top: i32, width: i32, height: i32, gap: i32, sizes: &[(i32, i
 }
 
 /// Hides or shows every sticky note at once.
+/// Remembered, so sticky notes hidden at quit stay hidden at the next start.
 #[tauri::command]
 pub fn set_stickies_visible(app: AppHandle, visible: bool) -> Res<()> {
     for w in stickies(&app) {
         if visible { let _ = w.unminimize(); w.show().map_err(|e| e.to_string())?; }
         else { w.hide().map_err(|e| e.to_string())?; }
     }
+    crate::startup::set_stickies_hidden(!visible)?;
+    crate::stickies::changed(&app);
     Ok(())
+}
+
+/// Whether sticky notes are hidden (the Stickies view shows an eye for it).
+#[tauri::command]
+pub fn stickies_hidden() -> bool {
+    crate::startup::stickies_hidden()
 }
 
 /// True when at least one sticky note is open and showing.

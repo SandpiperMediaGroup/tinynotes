@@ -1,7 +1,21 @@
 const { invoke } = window.__TAURI__.core;
 const $ = id => document.getElementById(id);
 const settings = document.body;
-if (/Mac/.test(navigator.platform)) settings.classList.add("mac-titlebar");
+// macOS has no TinyNotes tray icon; the Dock brings the window back.
+const mac = /Mac/.test(navigator.platform);
+if (mac) {
+  settings.classList.add("mac-titlebar");
+  $("show-tray-setting").hidden = true;
+}
+// General: saved per computer.
+for (const [id, get, set] of [["show-tray", "get_show_tray", "set_show_tray"], ["open-at-start", "get_open_at_start", "set_open_at_start"]]) {
+  const input = $(id);
+  invoke(get).then(on => { input.checked = on; }).catch(() => { input.checked = true; });
+  input.onchange = async () => {
+    try { await invoke(set, { on: input.checked }); }
+    catch { input.checked = !input.checked; }
+  };
+}
 for (const link of settings.querySelectorAll("[data-about-link]")) {
   link.onclick = async e => {
     e.preventDefault();

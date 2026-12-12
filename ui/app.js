@@ -16,6 +16,7 @@ const ICON = {
   recent: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg>',
   starred: '<svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>',
   stickies: '<svg viewBox="0 0 24 24"><path d="M5 4h14v10l-6 6H5zM13 20v-6h6"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A9.8 9.8 0 0 1 12 5c5 0 8.5 4.5 9.5 7a13 13 0 0 1-2.6 3.7M6.4 6.4C4.5 7.7 3.1 9.7 2.5 12c1 2.5 4.5 7 9.5 7 1.8 0 3.4-.6 4.8-1.4M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
   agents: '<svg viewBox="0 0 24 24"><path d="M12 3c.6 4.5 2.5 6.4 7 7-4.5.6-6.4 2.5-7 7-.6-4.5-2.5-6.4-7-7 4.5-.6 6.4-2.5 7-7z"/></svg>',
   chevron: '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
   more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>',
@@ -149,7 +150,10 @@ async function loadAll() {
   else {
     [state.notes, state.topics] = await Promise.all([invoke('list_notes'), invoke('list_topics')]);
   }
-  if (!stickyPath) state.stickies = new Set(await invoke('open_sticky_notes').catch(() => []));
+  if (!stickyPath) {
+    state.stickies = new Set(await invoke('open_sticky_notes').catch(() => []));
+    state.stickiesHidden = await invoke('stickies_hidden').catch(() => false);
+  }
   if (state.view.kind === 'topic' && !state.topics.some(t => t.name.toLowerCase() === state.view.topic.toLowerCase())) state.view = { kind: 'recent' };
   if (state.query) state.hits = await invoke('search', { query: state.query }).catch(() => []);
 }
@@ -172,8 +176,14 @@ function renderSidebar() {
   // Stickies, Starred and From Agents only show once they have notes (or are the open view).
   const shown = id => id === 'recent' || counts[id] > 0 || state.view.kind === id;
   $('primary-nav').innerHTML = Object.entries(VIEWS).filter(([id]) => shown(id)).map(([id, label]) =>
-    `<button class="nav-row" data-view="${id}"${state.view.kind === id ? ' aria-current="page"' : ''}><span class="nav-icon">${ICON[id]}</span><span class="label">${label}</span><span class="n">${counts[id].toLocaleString()}</span></button>`).join('');
-  for (const b of $('primary-nav').children) b.onclick = () => setView({ kind: b.dataset.view });
+    `<button class="nav-row" data-view="${id}"${state.view.kind === id ? ' aria-current="page"' : ''}><span class="nav-icon">${ICON[id]}</span><span class="label">${label}</span>${id === 'stickies' && state.stickiesHidden ? `<span class="stickies-eye" role="button" aria-label="Show sticky notes" title="Sticky notes are hidden. Click to show them.">${ICON.eyeOff}</span>` : ''}<span class="n">${counts[id].toLocaleString()}</span></button>`).join('');
+  for (const b of $('primary-nav').children) b.onclick = e => {
+    if (e.target.closest('.stickies-eye')) { setStickiesVisible(true); return; }
+    setView({ kind: b.dataset.view });
+  };
+  // Right-click Stickies to hide or show every sticky note.
+  const stickiesRow = $('primary-nav').querySelector('[data-view="stickies"]');
+  if (stickiesRow) stickiesRow.oncontextmenu = e => { e.preventDefault(); openStickiesMenu(e.clientX, e.clientY); };
 
   const kids = new Map();
   for (const t of state.topics) {
@@ -820,7 +830,7 @@ $('search-kbd').textContent = mac ? '⌘K' : 'Ctrl K';
 // ---- menus ----
 
 function closeMenus(except) {
-  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'topic-icon-menu', 'row-menu', 'stack-menu', 'layout-options', 'picker']) {
+  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'stickies-menu', 'topic-icon-menu', 'row-menu', 'stack-menu', 'layout-options', 'picker']) {
     if (id !== except && !$(id).hidden) $(id).hidden = true;
   }
   for (const [button, menu] of [['group', 'group-menu'], ['display', 'display-menu'], ['note-actions', 'note-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
@@ -896,6 +906,20 @@ for (const field of ['group', 'order']) {
 }
 
 // Topic actions.
+async function setStickiesVisible(visible) {
+  closeMenus();
+  try { await invoke('set_stickies_visible', { visible }); }
+  catch (err) { notice(`Couldn't ${visible ? 'show' : 'hide'} sticky notes: ${err}`, true); }
+}
+function openStickiesMenu(x, y) {
+  closeMenus();
+  const menu = $('stickies-menu');
+  menu.querySelector('button').textContent = state.stickiesHidden ? 'Show sticky notes' : 'Hide sticky notes';
+  placeFloating(menu, x, y);
+  menu.querySelector('button').focus();
+}
+$('stickies-menu').onclick = e => { if (e.target.closest('button')) setStickiesVisible(state.stickiesHidden); };
+
 function openTopicMenu(name, anchor) {
   closeMenus();
   const menu = $('topic-menu');
@@ -1175,9 +1199,10 @@ async function onLibraryChanged() {
   }
 }
 listen('notes-changed', () => onLibraryChanged());
-// A sticky note opened, closed or joined a stack: update Stickies.
+// A sticky note opened, closed or joined a stack, or they were hidden or shown: update Stickies.
 if (!stickyPath) listen('stickies-changed', async () => {
   state.stickies = new Set(await invoke('open_sticky_notes').catch(() => []));
+  state.stickiesHidden = await invoke('stickies_hidden').catch(() => false);
   renderSidebar(); if (state.view.kind === 'stickies') renderList();
 });
 listen('new-note', () => newNote());

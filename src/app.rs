@@ -119,13 +119,13 @@ pub fn run(background: bool) {
     builder
         .manage(Shared::default())
         .invoke_handler(tauri::generate_handler![
-            stickies::open_sticky_notes,
+            stickies::open_sticky_notes, crate::startup::get_open_at_start, crate::startup::set_open_at_start, get_show_tray, set_show_tray,
             flush_done, library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
             create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
             open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
             crate::clipboard::copy_rich, crate::clipboard::image_data, crate::assistants::ai_access, crate::assistants::set_ai_access, crate::assistants::set_assistant,
-            crate::arrange::sticky_paths, crate::arrange::arrange_stickies, crate::arrange::set_stickies_visible, crate::arrange::collapse_note,
+            crate::arrange::sticky_paths, crate::arrange::arrange_stickies, crate::arrange::set_stickies_visible, crate::arrange::stickies_hidden, crate::arrange::collapse_note,
             crate::stacks::stack_state, crate::stacks::drag_start, crate::stacks::drag_to, crate::stacks::drag_end, crate::stacks::stack_front, crate::stacks::unstack
         ])
         .setup(move |app| {
@@ -164,18 +164,29 @@ pub fn run(background: bool) {
                         }
                     });
                 if let Some(icon) = icon { tray = tray.icon(icon); }
-                tray.build(app)?;
+                let tray = tray.build(app)?;
+                if !tray_wanted() { let _ = tray.set_visible(false); }
             }
             crate::menu::install(app.handle())?;
             // Windows and Linux: the header is the title bar, with its own window buttons.
             #[cfg(not(target_os = "macos"))]
             if let Some(w) = app.get_webview_window("main") { let _ = w.set_decorations(false); }
             if let Some(r) = library::root() { crate::menu::set_folder(app.handle(), &r.to_string_lossy()); }
-            if !background { show(app.handle()); }
+            // Settings can start TinyNotes without the main window, for using it as sticky notes
+            // only. The tray (Windows, Linux), the Dock (macOS) or opening TinyNotes again brings
+            // it back. Before a notes folder is chosen, the window always shows.
+            let start_hidden = crate::startup::start_hidden() && library::root().is_some();
+            if !background && !start_hidden { show(app.handle()); }
             // Bring back the sticky notes that were open when TinyNotes last quit.
             let handle = app.handle().clone();
             let titles = app.state::<Shared>().with(|l| Ok(l.notes.iter().map(|n| (n.path.clone(), n.title.clone())).collect::<std::collections::HashMap<_, _>>())).unwrap_or_default();
-            stickies::restore(&handle, |p| titles.get(p).cloned());
+            stickies::restore(&handle, |p| titles.get(p).cloned(), !crate::startup::stickies_hidden());
+            // Never start with nothing to show and no tray icon to come back from: that looks like
+            // TinyNotes didn't open. macOS always has the Dock.
+            if !background && start_hidden && !cfg!(target_os = "macos")
+                && !tray_wanted() && !crate::arrange::any_visible(app.handle()) {
+                show(app.handle());
+            }
             watch(app.handle().clone(), identity_just_registered);
             Ok(())
         })
@@ -237,6 +248,35 @@ pub fn run(background: bool) {
             tauri::RunEvent::Reopen { .. } => show(_app),
             _ => {}
         });
+}
+
+/// The tray icon (Windows and Linux) can be turned off in Settings. Saved per computer as a
+/// marker file in `~/.tinynotes`, since the tray is built before any window could tell us.
+fn tray_off_file() -> std::path::PathBuf {
+    library::data_dir().join("tray-off")
+}
+
+fn tray_wanted() -> bool {
+    !tray_off_file().exists()
+}
+
+#[tauri::command]
+fn get_show_tray() -> bool {
+    tray_wanted()
+}
+
+/// With the tray off, the window still comes back by opening TinyNotes again (the second
+/// launch focuses this one).
+#[tauri::command]
+fn set_show_tray(app: AppHandle, on: bool) -> Res<()> {
+    let file = tray_off_file();
+    if on {
+        if file.exists() { std::fs::remove_file(&file).map_err(|e| e.to_string())?; }
+    } else {
+        std::fs::write(&file, b"").map_err(|e| e.to_string())?;
+    }
+    if let Some(tray) = app.tray_by_id("main") { let _ = tray.set_visible(on); }
+    Ok(())
 }
 
 pub fn show(app: &AppHandle) {
