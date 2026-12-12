@@ -121,7 +121,7 @@ pub fn run(background: bool) {
         .invoke_handler(tauri::generate_handler![
             stickies::open_sticky_notes, crate::startup::get_open_at_start, crate::startup::set_open_at_start, get_show_tray, set_show_tray,
             flush_done, library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
-            resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, trash_note,
+            resolve_link, create_note, save_note, set_title, set_note_topics, set_starred, set_color, trash_note,
             create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
             open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
             crate::clipboard::copy_rich, crate::clipboard::image_data, crate::assistants::ai_access, crate::assistants::set_ai_access, crate::assistants::set_assistant,
@@ -445,7 +445,7 @@ fn agent_prompt() -> Res<String> {
 fn list_notes(state: State<Shared>) -> Res<Vec<Value>> {
     state.with(|l| Ok(l.notes.iter().map(|n| json!({
         "path": n.path, "title": n.title, "preview": n.preview, "topics": l.effective_topics(n),
-        "ownTopics": n.topics, "tags": n.tags, "starred": n.starred, "agent": n.agent, "modified": n.modified,
+        "ownTopics": n.topics, "tags": n.tags, "starred": n.starred, "color": n.color, "agent": n.agent, "modified": n.modified,
     })).collect()))
 }
 
@@ -470,7 +470,7 @@ fn read_note(state: State<Shared>, path: String) -> Res<Value> {
         Ok(json!({
             "path": n.path, "title": n.title, "raw": raw, "props": props, "topics": l.effective_topics(n),
             "revision": revision, "readOnly": !editable, "library": l.root.to_string_lossy(),
-            "ownTopics": n.topics, "starred": n.starred, "agent": n.agent, "modified": n.modified,
+            "ownTopics": n.topics, "starred": n.starred, "color": n.color, "agent": n.agent, "modified": n.modified,
             "backlinks": links::backlinks(l, &path),
         }))
     })
@@ -524,6 +524,13 @@ fn set_note_topics(app: AppHandle, state: State<Shared>, path: String, topics: V
 fn set_starred(app: AppHandle, state: State<Shared>, path: String, starred: bool, library: Option<String>) -> Res<Value> {
     let modified = state.with_in(library.as_deref(), |l| { l.set_starred(&path, starred, None)?; Ok(l.modified_of(&path)) })?;
     changed_notes(&app, std::slice::from_ref(&path), false);
+    Ok(json!({"path": path, "modified": modified}))
+}
+
+#[tauri::command]
+fn set_color(app: AppHandle, state: State<Shared>, path: String, color: Option<String>, library: Option<String>) -> Res<Value> {
+    let modified = state.with_in(library.as_deref(), |l| { l.set_color(&path, color.as_deref())?; Ok(l.modified_of(&path)) })?;
+    changed(&app);
     Ok(json!({"path": path, "modified": modified}))
 }
 

@@ -52,6 +52,7 @@ node scripts/settings-smoke.cjs              # Settings sections sidebar
 node scripts/touches-smoke.cjs               # [[ list, find in note, word count, all commands, create from search
 node scripts/welcome-smoke.cjs               # first start (folder, look, AI apps), theme cards, theme contrast
 node scripts/save-smoke.cjs                  # failed saves, save-before-quit/close, edits during a rename, Unicode find
+node scripts/color-smoke.cjs                 # sticky note colors: sticky ⋯, note menu (none in right-click menus)
 node scripts/motion-smoke.cjs                # rows glide and fade in, views fade, panes glide, themes fade, reduced motion
 ```
 

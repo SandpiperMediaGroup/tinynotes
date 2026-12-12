@@ -347,24 +347,25 @@ body.sticky-note { background: var(--note-surface); }
 #note-handle .handle-tools svg { width: 14px; height: 14px; }
 .sticky-note:hover #note-handle .handle-tools .icon { opacity: 1; }
 #copy-sticky .ok, #copy-sticky.done svg:not(.ok) { display: none; }
-#copy-sticky.done .ok { display: block; }
+#copy-sticky.done .ok { display: block; color: var(--accent); }
+#sticky-menu #copy-sticky { margin-top: 0; }
 #handle-title { display: none; }
 /* Stacks: the notes behind the front one, as title strips above it. */
 #stack-tabs:not([hidden]) { flex: none; display: flex; flex-direction: column; }
 /* A thin edge along the top of each strip tells the levels apart. */
-.stack-tab { all: unset; box-sizing: border-box; height: 38px; margin-bottom: -8px; padding: 0 10px 8px; font-size: 13px; font-weight: 600; line-height: 30px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; background: color-mix(in srgb, var(--ink) 7%, var(--note-bg)); border-top: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); box-shadow: 0 -1px 2px rgba(60, 45, 10, .12); position: relative; }
-.stack-tab:hover { background: color-mix(in srgb, var(--accent) 22%, var(--note-bg)); }
+.stack-tab { all: unset; box-sizing: border-box; height: 38px; margin-bottom: -8px; padding: 0 10px 8px; font-size: 13px; font-weight: 600; line-height: 30px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; background: color-mix(in srgb, var(--ink) 7%, var(--tab-bg, var(--note-bg))); border-top: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); box-shadow: 0 -1px 2px rgba(60, 45, 10, .12); position: relative; }
+.stack-tab:hover { background: color-mix(in srgb, var(--accent) 22%, var(--tab-bg, var(--note-bg))); }
 .sticky-note #note-handle { box-shadow: 0 -1px 2px rgba(60, 45, 10, .12); position: relative; }
 /* Sticky notes are square, strips too. Each strip runs a little under the one in front of it,
    with a thin line where it starts. */
-.stack-tab:nth-child(even) { background: color-mix(in srgb, var(--ink) 4%, var(--note-bg)); }
+.stack-tab:nth-child(even) { background: color-mix(in srgb, var(--ink) 4%, var(--tab-bg, var(--note-bg))); }
 .stack-tab:first-child { border-top: 0; }
 /* The stack menu opens over the strips and the front note's strip. */
 #stack-menu { z-index: 1001; }
 body.stacked #note-handle { z-index: 100; background: linear-gradient(var(--note-strip), var(--note-strip)), var(--note-bg); }
 #stack-tabs:not([hidden]) ~ #note-handle { border-top: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); }
 /* Hovering a title for a moment fades in that note's text over the front note. */
-#stack-preview:not([hidden]) { position: fixed; left: 0; right: 0; bottom: 0; top: calc(var(--stack-h, 0px) + 24px); z-index: 50; background: var(--note-bg); padding: 10px 16px 16px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .18s ease-out; }
+#stack-preview:not([hidden]) { position: fixed; left: 0; right: 0; bottom: 0; top: calc(var(--stack-h, 0px) + 24px); z-index: 50; background: var(--tab-bg, var(--note-bg)); padding: 10px 16px 16px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .18s ease-out; }
 #stack-preview.show { opacity: 1; }
 #stack-preview h2 { margin: 0 0 10px; font-size: 18px; font-weight: 600; }
 #stack-preview .preview-body { font-size: 14px; line-height: 1.45; color: var(--ink); }
@@ -929,6 +930,37 @@ html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidde
 .overlay-scrollbar.y:hover::before, .overlay-scrollbar.y.dragging::before { width: 8px; }
 .overlay-scrollbar.x:hover::before, .overlay-scrollbar.x.dragging::before { height: 8px; }
 
+/* Sticky note colors, like Windows Sticky Notes. Picked from a sticky note's ⋯ or a note's menu and
+   kept in the note itself; the theme's own sticky color is the first swatch. Each color has a light
+   and a dark tone so text keeps its contrast in both. */
+:root {
+  --theme-note-bg: var(--note-bg); --theme-note-surface: var(--note-surface);
+  --sticky-yellow: #fff3a6; --sticky-green: #d5f0c3; --sticky-pink: #ffd5e5;
+  --sticky-purple: #e4d8ff; --sticky-blue: #cfe6fb; --sticky-gray: #e7e7e4;
+}
+html[data-scheme="dark"] {
+  --sticky-yellow: #4b4320; --sticky-green: #29402a; --sticky-pink: #4d2739;
+  --sticky-purple: #3a3058; --sticky-blue: #1f3a52; --sticky-gray: #3a3b3c;
+}
+body.sticky-note[data-color] { --note-bg: var(--color-bg); --note-surface: var(--color-bg); --note-hover: color-mix(in srgb, var(--ink) 6%, var(--color-bg)); }
+body.sticky-note[data-color="yellow"] { --color-bg: var(--sticky-yellow); }
+body.sticky-note[data-color="green"] { --color-bg: var(--sticky-green); }
+body.sticky-note[data-color="pink"] { --color-bg: var(--sticky-pink); }
+body.sticky-note[data-color="purple"] { --color-bg: var(--sticky-purple); }
+body.sticky-note[data-color="blue"] { --color-bg: var(--sticky-blue); }
+body.sticky-note[data-color="gray"] { --color-bg: var(--sticky-gray); }
+/* One color bar, the same in a sticky note's ⋯ and in the menus: rounded squares with small gaps,
+   the current one checked. */
+.swatches { display: flex; gap: 3px; }
+.menu .swatch, .menu .swatch:hover, .menu .swatch:focus-visible { flex: 1 1 0; min-width: 22px; height: 24px; padding: 0; display: grid; place-items: center; border-radius: 6px; background: var(--sw); border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
+.menu .swatch:hover { box-shadow: inset 0 0 0 40px color-mix(in srgb, var(--ink) 7%, transparent); border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
+.menu .swatch::after { content: none; }
+.menu .swatch[aria-checked="true"]::after { content: ""; width: 10px; height: 5px; margin: 0 0 3px; border: solid var(--ink); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.menu .swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.menu .color-row { padding: 3px 4px; }
+#sticky-menu { min-width: 0; max-width: calc(100vw - 8px); }
+#sticky-menu .swatches { flex-wrap: wrap; }
+#sticky-menu .swatch, #sticky-menu .swatch:hover, #sticky-menu .swatch:focus-visible { flex: none; width: 28px; height: 28px; }
 /* ---- Press: something happens the moment the mouse goes down. Quick to press (60 ms), a little
    slower to let go; no 3D. Uses `scale`, which adds to a button's own transform instead of replacing it. Buttons shrink a touch; rows only darken a step so text never moves.
    A row doesn't darken while a button inside it is the thing being pressed. ---- */

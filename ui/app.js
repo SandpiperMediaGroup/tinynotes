@@ -548,6 +548,7 @@ function showNote(data, opts = {}) {
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
   }
   if (stickyPath) { document.title = `${data.title} — TinyNotes`; $('handle-title').textContent = data.title; }
+  applyStickyColor();
 }
 
 function clearNote() {
@@ -875,10 +876,10 @@ $('search-kbd').textContent = mac ? '⌘K' : 'Ctrl K';
 // ---- menus ----
 
 function closeMenus(except) {
-  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'stickies-menu', 'topic-icon-menu', 'row-menu', 'stack-menu', 'layout-options', 'picker']) {
+  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'stickies-menu', 'topic-icon-menu', 'row-menu', 'stack-menu', 'sticky-menu', 'layout-options', 'picker']) {
     if (id !== except && !$(id).hidden) $(id).hidden = true;
   }
-  for (const [button, menu] of [['group', 'group-menu'], ['display', 'display-menu'], ['note-actions', 'note-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
+  for (const [button, menu] of [['group', 'group-menu'], ['display', 'display-menu'], ['note-actions', 'note-menu'], ['sticky-color', 'sticky-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
   if ($('row-menu').hidden) for (const b of $('list').querySelectorAll('.row-more[aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false');
 }
 function toggleMenu(button, menu) {
@@ -889,7 +890,7 @@ function toggleMenu(button, menu) {
   if (open) $(menu).querySelector('button')?.focus({ preventScroll: true });
 }
 $('group').onclick = e => { e.stopPropagation(); renderLayout(); toggleMenu('group', 'group-menu'); };
-$('note-actions').onclick = e => { e.stopPropagation(); toggleMenu('note-actions', 'note-menu'); };
+$('note-actions').onclick = e => { e.stopPropagation(); markSwatches($('note-menu'), colorOf(state.note?.path)); toggleMenu('note-actions', 'note-menu'); };
 // Display properties, as in TinyTasks: pills that show or hide parts of each row.
 function renderProperties() {
   for (const b of $('display-menu').querySelectorAll('[data-property]')) b.setAttribute('aria-pressed', String(!!state.properties[b.dataset.property]));
@@ -1234,7 +1235,7 @@ function libraryChanged(payload) {
     const all = changedAll, mine = state.note && changedPaths.has(state.note.path);
     changedPaths = new Set(); changedAll = false;
     if (stickyPath && !all && !mine) return;
-    onLibraryChanged();
+    onLibraryChanged().then(applyStickyColor);
   }, 150);
 }
 
@@ -1291,6 +1292,49 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Escape') closeMenus();
 });
 
+// ---- sticky note colors ----
+// Like Windows Sticky Notes: a row of colors in a sticky note's ⋯, and under Style in a note's
+// menu (not the list's right-click menu, which stays short). The color is the note's own `color` property, so it travels with the note; the main
+// window shows notes the same whatever their color.
+const COLORS = [['', 'Theme color'], ['yellow', 'Yellow'], ['green', 'Green'], ['pink', 'Pink'], ['purple', 'Purple'], ['blue', 'Blue'], ['gray', 'Gray']];
+for (const box of document.querySelectorAll('.swatches')) {
+  box.innerHTML = COLORS.map(([id, name]) => `<button class="swatch" role="menuitemradio" aria-checked="false" data-color="${id}" title="${name}" aria-label="${name}" style="--sw: var(${id ? `--sticky-${id}` : '--theme-note-surface'})"></button>`).join('');
+  box.onclick = e => {
+    const b = e.target.closest('.swatch');
+    if (!b) return;
+    const path = state.note?.path;
+    closeMenus();
+    setColor(path, b.dataset.color);
+  };
+}
+function colorOf(path) {
+  const summary = state.notes?.find(n => n.path === path);
+  return (summary ? summary.color : state.note?.path === path ? state.note.color : '') || '';
+}
+function markSwatches(menu, color) {
+  for (const b of menu.querySelectorAll('.swatch')) b.setAttribute('aria-checked', String(b.dataset.color === (color || '')));
+}
+async function setColor(path, color) {
+  if (!path || colorOf(path) === color) return;
+  try {
+    await call('set_color', { path, color: color || null, library: state.note?.path === path ? state.note.library : state.lib?.root });
+    if (state.note?.path === path) await rereadCurrent();
+    await refresh();
+  } catch {}
+  applyStickyColor();
+}
+/** A note's own sticky color as a CSS value, for its strip and preview in a stack. */
+function noteTone(path) {
+  const color = colorOf(path);
+  return color ? `var(--sticky-${color})` : 'var(--theme-note-bg)';
+}
+function applyStickyColor() {
+  if (!stickyPath) return;
+  if (state.stack?.length) renderStack();
+  const color = colorOf(state.note?.path);
+  if (color) document.body.dataset.color = color; else delete document.body.dataset.color;
+}
+
 // ---- sticky note ----
 
 if (stickyPath) {
@@ -1305,6 +1349,18 @@ if (stickyPath) {
   $('close-note').onclick = () => closeSticky();
   $('new-sticky').onclick = newSticky;
   $('copy-sticky').onclick = () => copyNote();
+  $('sticky-color').onclick = e => {
+    e.stopPropagation();
+    const menu = $('sticky-menu');
+    if (!menu.hidden) { closeMenus(); return; }
+    closeMenus();
+    markSwatches(menu, colorOf(state.note?.path));
+    const r = $('sticky-color').getBoundingClientRect();
+    menu.hidden = false;
+    placeFloating(menu, r.right - menu.offsetWidth, r.bottom + 2);
+    $('sticky-color').setAttribute('aria-expanded', 'true');
+    menu.querySelector('[aria-checked="true"]')?.focus();
+  };
   // Double-click the bottom-right corner: back to the default sticky note size.
   $('size-reset').hidden = false;
   const resetSize = () => {
@@ -1406,6 +1462,7 @@ function renderStack() {
     b.textContent = titleOf(path);
     b.title = 'Click to bring to front. Right-click to unstack.';
     b.style.zIndex = String(i + 1);
+    b.style.setProperty('--tab-bg', noteTone(path)); // each note keeps its own color in a stack
     b.addEventListener('pointerdown', tabDown);
     b.addEventListener('mouseenter', () => previewSoon(path));
     b.addEventListener('mouseleave', endPreview);
@@ -1460,6 +1517,7 @@ async function showPreview(path) {
   try { data = await invoke('read_note', { path }); } catch { return; }
   if (previewFor !== path) return;
   const p = $('stack-preview');
+  p.style.setProperty('--tab-bg', noteTone(path));
   p.querySelector('h2').textContent = data.title;
   p.querySelector('.preview-body').innerHTML = TinyClipboard.htmlNow(TinyClipboard.stripTitle(splitRaw(data.raw).body, data.title));
   p.hidden = false;
@@ -1553,10 +1611,13 @@ async function copyAllStickies() {
 
 function copied(text) {
   if (!stickyPath) { notice(text); return; }
-  const b = $('copy-sticky');
+  // Copy is in the sticky note's ⋯: it says Copied for a moment, then the menu closes.
+  const b = $('copy-sticky'), label = b.querySelector('span');
+  if ($('sticky-menu').hidden) return;
   b.classList.add('done');
+  label.textContent = 'Copied';
   clearTimeout(copied.timer);
-  copied.timer = setTimeout(() => b.classList.remove('done'), 1200);
+  copied.timer = setTimeout(() => { $('sticky-menu').hidden = true; $('sticky-color').setAttribute('aria-expanded', 'false'); b.classList.remove('done'); label.textContent = 'Copy note'; }, 700);
 }
 
 // A selection with images from the notes folder: copy again once the images are read.

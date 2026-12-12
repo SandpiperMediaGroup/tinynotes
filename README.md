@@ -76,7 +76,7 @@ Paper, Forest and Midnight**, sharpened so every bit of text is easy to read, pl
 contrast), **Harbor** and **Tomato** (a sidebar in its own bold color), **Dusk** and **Sea glass**
 (gradient sidebars and sticky notes), **Graphite** (cool neutral) and **Snowfall** (a holiday theme with
 slow, faint snow, a winter landscape in the sidebar and lights along the top of the note; still when your
-computer asks for less motion). Sticky notes are one color in every theme. The app icon, a folded sticky
+computer asks for less motion). Sticky notes take the theme's sticky color unless you pick another: the **⋯** on a sticky note shows a row of colors, like Windows Sticky Notes, and so does the same row under Style in a note's ⋯ menu. The color is saved in the note as a plain `color` property (yellow, green, pink, purple, blue or gray); the main window shows every note the same. The app icon, a folded sticky
 note like TinyTasks', takes the theme's colors in the Dock, taskbar and tray (Windows and Linux) while
 TinyNotes runs. Settings opens in its own window with a sidebar of
 sections: Notes folder, Appearance, Keyboard shortcuts, Agents (connect AI apps on this computer in one click, or copy the MCP configuration) and
@@ -95,7 +95,7 @@ preview that note, click it to bring the note forward. Drag any strip to move th
 strip to unstack that note, and X closes only the front note. Double-click a
 sticky note's corner to set it back to the default size.
 
-**Copying keeps formatting.** Copy text, click a sticky note's copy button, or use **Copy Note**
+**Copying keeps formatting.** Copy text, pick **Copy note** in a sticky note's **⋯**, or use **Copy Note**
 (⇧⌘C) and it pastes into OneNote, Word, Outlook or email as formatted text: headings, lists,
 checklists (☐ ☑), tables, links and images. Plain-text places get the Markdown.
 **Copy All Sticky Notes** copies every open sticky note at once, each under its title, so a desk of
