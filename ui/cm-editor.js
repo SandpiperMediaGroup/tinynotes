@@ -624,6 +624,93 @@
     return true;
   }
   /** Enter at the end of a line like "| Name | Role |" adds the delimiter row and a first row. */
+  // ---- list, quote and heading keys that act like a rich text editor ----
+  // A line's block prefix: indent, then a list marker (with a task box) or a quote mark, then one space.
+  const LIST_RE = /^(\s*)((?:[-*+]|\d+[.)])(?: \[[ xX]\])?)( |$)/;
+  function prefixOf(text) {
+    let m = LIST_RE.exec(text);
+    if (m) return { kind: 'list', indent: m[1].length, marker: m[2], end: m[0].length };
+    m = /^(\s*)(>)( |$)/.exec(text);
+    if (m) return { kind: 'quote', indent: m[1].length, end: m[0].length };
+    m = /^(#{1,6})( |$)/.exec(text);
+    if (m) return { kind: 'heading', indent: 0, end: m[0].length };
+    return null;
+  }
+  const inCodeAt = (state, pos) => {
+    for (let n = syntaxTree(state).resolveInner(pos, -1); n; n = n.parent) if (/^(FencedCode|CodeBlock|HTMLBlock)$/.test(n.name)) return true;
+    return false;
+  };
+  /** The list line above that this one would nest under (same or less indent), and its parent (less indent). */
+  function listNeighbors(doc, ln, indent) {
+    let sibling = null, parent = null;
+    for (let n = ln.number - 1; n >= 1; n--) {
+      const t = doc.line(n).text;
+      if (!t.trim()) continue;
+      const p = prefixOf(t);
+      if (!p || p.kind !== 'list') { if (/^\s/.test(t)) continue; break; } // a wrapped paragraph inside an item
+      if (!sibling && p.indent <= indent) sibling = p;
+      if (p.indent < indent) { parent = p; break; }
+    }
+    return { sibling: sibling && sibling.indent === indent ? sibling : null, parent };
+  }
+  /** Moves a list item to a new indent. A numbered item takes the number that fits where it lands. */
+  function setIndent(view, ln, p, to) {
+    const doc = view.state.doc, head = view.state.selection.main.head;
+    const changes = [{ from: ln.from, to: ln.from + p.indent, insert: ' '.repeat(to) }];
+    let shift = to - p.indent;
+    const num = /^(\d+)([.)])/.exec(p.marker);
+    if (num) {
+      const { sibling } = listNeighbors(doc, ln, to);
+      const prev = sibling && /^(\d+)[.)]/.exec(sibling.marker);
+      const n = String(prev ? +prev[1] + 1 : 1);
+      changes.push({ from: ln.from + p.indent, to: ln.from + p.indent + num[1].length, insert: n });
+      shift += n.length - num[1].length;
+    }
+    view.dispatch({ changes, selection: { anchor: Math.max(ln.from, head + shift) }, userEvent: 'input.indent' });
+    return true;
+  }
+  /** Tab nests a list item under the one above; Shift-Tab moves it back out. Other lines indent as before. */
+  function indentItem(view, dir) {
+    const { state } = view, r = state.selection.main;
+    const ln = state.doc.lineAt(r.head);
+    if (state.doc.lineAt(r.anchor).number !== ln.number || inCodeAt(state, ln.from)) return false;
+    const p = prefixOf(ln.text);
+    if (!p || p.kind !== 'list') return false;
+    const { sibling, parent } = listNeighbors(state.doc, ln, p.indent);
+    if (dir > 0) return sibling ? setIndent(view, ln, p, sibling.indent + sibling.marker.replace(/ \[.\]$/, '').length + 1) : true;
+    return p.indent > 0 ? setIndent(view, ln, p, parent ? parent.indent : 0) : true;
+  }
+  /** Enter on an empty list item or quote line ends the list (or steps out one level), instead of adding blank lines. */
+  function exitEmptyItem(view) {
+    const { state } = view, r = state.selection.main;
+    if (!r.empty || state.selection.ranges.length > 1) return false;
+    const ln = state.doc.lineAt(r.head);
+    const p = prefixOf(ln.text);
+    if (!p || p.kind === 'heading' || ln.text.slice(p.end).trim() || inCodeAt(state, ln.from)) return false;
+    if (p.kind === 'list' && p.indent > 0) return indentItem(view, -1);
+    // A blank line goes between, or the next line's text would join the last item (or quote) in Markdown.
+    const prev = ln.number > 1 ? state.doc.line(ln.number - 1).text : '';
+    const insert = prev.trim() ? '\n' : '';
+    view.dispatch({ changes: { from: ln.from, to: ln.to, insert }, selection: { anchor: ln.from + insert.length }, userEvent: 'delete' });
+    return true;
+  }
+  /** Backspace just after a bullet, checkbox, number, quote mark or heading mark removes it (a nested item steps out first). */
+  function removeMarker(view) {
+    const { state } = view, r = state.selection.main;
+    if (!r.empty || state.selection.ranges.length > 1) return false;
+    const ln = state.doc.lineAt(r.head);
+    const p = prefixOf(ln.text);
+    // In rich text the marker is hidden, so the caret before it (Home) counts as after it too.
+    const before = r.head === ln.from && p && p.kind !== 'heading' && !state.field(reveal, false);
+    if (!p || (r.head !== ln.from + p.end && !before) || inCodeAt(state, ln.from)) return false;
+    if (p.kind === 'list' && p.indent > 0) return indentItem(view, -1);
+    // Text right under a list item or quote would join it, so a blank line separates them.
+    const prev = p.kind !== 'heading' && ln.number > 1 ? prefixOf(state.doc.line(ln.number - 1).text) : null;
+    const insert = prev && prev.kind !== 'heading' ? '\n' : '';
+    view.dispatch({ changes: { from: ln.from, to: ln.from + p.end, insert }, selection: { anchor: ln.from + insert.length }, userEvent: 'delete' });
+    return true;
+  }
+
   function startTable(view) {
     const sel = view.state.selection.main;
     if (!sel.empty) return false;
@@ -802,6 +889,8 @@
             add(doc.lineAt(from).from, doc.lineAt(from).from, line('cm-h cm-h' + name.slice(-1)));
             break;
           case 'HeaderMark': {
+            // "-" or "=" typed under a line (a Setext heading) stays as typed.
+            if (/^Setext/.test(node.node.parent?.name || '')) break;
             if (on) { add(from, to, mark('cm-syntax')); break; }
             const after = doc.sliceString(to, to + 1) === ' ' ? to + 1 : to;
             add(from, after, hide);
@@ -848,6 +937,8 @@
           case 'ListItem': {
             const listMark = node.node.getChild('ListMark');
             if (!listMark) break;
+            // A dash or number on its own isn't a list until a space follows it, so typing "-" shows a dash.
+            if (listMark.to === doc.lineAt(listMark.to).to) break;
             const ordered = node.node.parent?.name === 'OrderedList';
             const task = node.node.getChild('Task');
             const taskMarker = task?.getChild('TaskMarker');
@@ -1013,9 +1104,11 @@
         { key: 'Mod-k', run: v => { if (v.state.selection.main.empty) return false; self.cmd('link'); return true; } },
         { key: 'ArrowDown', run: () => self.slashMove(1) },
         { key: 'ArrowUp', run: () => self.slashMove(-1) },
-        { key: 'Tab', run: () => self.slashPick() },
+        { key: 'Tab', run: v => self.slashPick() || indentItem(v, 1) },
+        { key: 'Shift-Tab', run: v => indentItem(v, -1) },
+        { key: 'Backspace', run: v => removeMarker(v) },
         { key: 'Escape', run: () => { if (!self.slash) return false; self.closeSlash(); return true; } },
-        { key: 'Enter', run: v => self.slashPick() || startTable(v) },
+        { key: 'Enter', run: v => self.slashPick() || startTable(v) || exitEmptyItem(v) },
       ];
       // While the [[ list is open, arrows move in it and Enter or Tab picks.
       const open = () => this.suggest && !this.suggest.hidden;
