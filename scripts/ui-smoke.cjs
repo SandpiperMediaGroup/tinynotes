@@ -231,7 +231,12 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(createNewBefore[6], 'New note');
     await page.hover('#create-new');
     assert.deepEqual(await createNewLook(), createNewBefore);
-    await page.click('#create-new');
+    // A press shrinks it a touch, like the apps' other buttons; the + doesn't turn.
+    await page.mouse.down();
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('create-new')).scale === '0.97');
+    assert.equal(await page.locator('#create-new .create-dot').evaluate(el => getComputedStyle(el).transform), 'none');
+    await page.mouse.up();
+
     await page.waitForFunction(() => document.activeElement.id === 'title');
     await page.keyboard.type('Groceries');
     await page.keyboard.press('Enter');
