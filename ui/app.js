@@ -561,34 +561,117 @@ function clearNote() {
   renderHeader();
 }
 
-// Saving. Saves run one at a time, in order. One that fails leaves the note unsaved: the text
-// stays in the editor, marked to save again, and leaving the note, closing its window or quitting
-// waits until it's saved (or the user chooses to lose it).
+// Saving. Saves run one at a time, in order. Each sends the text it was based on, and the app
+// puts it together with anything saved meanwhile by other windows, agents or a synced folder
+// (line by line). When both changed the same lines, nothing is written: the note shows a bar to
+// keep one version or compare them, and nothing saves on its own until then. A save that fails
+// leaves the note unsaved: the text stays in the editor, marked to save again, and leaving the
+// note, closing its window or quitting waits until it's saved (or the user chooses to lose it).
 function save(body) {
   const note = state.note;
   if (!note || note.readOnly) return state.saving;
   const raw = keepNewlines(note.raw, note.head + body);
   if (raw === note.raw && !note.failed) return state.saving;
   note.raw = raw;
-  state.saving = state.saving.then(async () => {
-    try {
-      const r = await invoke('save_note', { path: note.path, raw, expectedRevision: note.revision, library: note.library });
-      note.saved = raw;
-      note.revision = r.revision;
-      note.modified = r.modified;
-      note.failed = false;
-      if (r.notice) notice(r.notice);
-    } catch (err) {
-      // Only the newest text matters: an older save failing doesn't undo a newer one.
-      if (note.raw === raw) {
-        note.failed = true;
-        note.raw = note.saved;
-        if (state.note === note && !state.rawMode) editor.markDirty();
-      }
-      notice(`Couldn’t save “${note.title}”. Your text is still here. ${err}`, true);
-    }
-  });
+  // A clash waits for the person: typing goes on, but isn't saved over either version.
+  if (note.conflict) { note.failed = true; return state.saving; }
+  state.saving = state.saving.then(() => sendSave(note, raw));
   return state.saving;
+}
+
+async function sendSave(note, raw, pick) {
+  try {
+    const r = await invoke('save_note', { path: note.path, raw, expectedRevision: pick ? pick.revision : note.revision,
+      base: pick ? pick.theirs : note.saved, library: note.library });
+    if (r.conflict) {
+      note.failed = true;
+      showConflict(note, r.conflict);
+      return;
+    }
+    const sent = raw;
+    note.saved = r.text ?? raw;
+    note.revision = r.revision;
+    note.modified = r.modified;
+    note.failed = false;
+    note.conflict = null;
+    if (r.notice) notice(r.notice);
+    if (r.text != null && state.note === note) {
+      // The file also has changes made elsewhere: show them, keeping anything typed since.
+      await takeText(note, sent, r.text, r.revision);
+    } else if (note.raw === sent) note.raw = note.saved;
+    if (state.note === note) renderConflict();
+  } catch (err) {
+    // Only the newest text matters: an older save failing doesn't undo a newer one.
+    if (note.raw === raw) {
+      note.failed = true;
+      note.raw = note.saved;
+      if (state.note === note && !state.rawMode) editor.markDirty();
+    }
+    notice(`Couldn’t save “${note.title}”. Your text is still here. ${err}`, true);
+  }
+}
+
+/** The note's whole text as this window has it now, typing included, with the file's line breaks. */
+function currentRaw(note) {
+  return keepNewlines(note.raw, state.rawMode ? $('raw').value : note.head + editor.markdown());
+}
+
+/** Whether this window has text that isn't in the file yet. */
+function unsaved(note = state.note) {
+  if (!note || note.readOnly) return false;
+  return note.failed || !!note.conflict || note.raw !== note.saved || editor.dirty || (state.rawMode && currentRaw(note) !== note.raw);
+}
+
+/** Shows `text` (a whole file) in the editor as small edits, so the caret, selection, scroll and
+ * undo of what was typed here stay put. Doesn't save or mark anything unsaved. */
+function showText(note, text) {
+  const { head, body, crlf } = splitRaw(text);
+  note.head = head; note.crlf = crlf;
+  if (state.rawMode) {
+    const box = $('raw'), mine = box.value, next = text.replace(/\r\n?/g, '\n');
+    if (mine === next) return;
+    const d = diffOne(mine, next), at = i => i <= d.from ? i : i >= d.to ? i + d.insert.length - (d.to - d.from) : d.from + d.insert.length;
+    const [a, b, dir] = [box.selectionStart, box.selectionEnd, box.selectionDirection];
+    const top = box.scrollTop;
+    box.value = next;
+    box.setSelectionRange(at(a), at(b), dir);
+    box.scrollTop = top;
+  } else editor.replaceText(body, note.title);
+}
+
+/** Takes in `theirs`, a newer version of the file, when this window's text was based on `base`.
+ * With nothing typed since, it's shown as is; otherwise both are put together line by line and
+ * the result saved after the usual pause. When both changed the same lines, a save is sent right
+ * away so the app keeps both versions and the clash bar shows. */
+async function takeText(note, base, theirs, revision) {
+  for (let tries = 0; tries < 5; tries++) {
+    const mine = currentRaw(note);
+    if (mine === base || mine === theirs) {
+      showText(note, theirs);
+      Object.assign(note, { raw: theirs, saved: theirs, revision });
+      if (!state.rawMode) { editor.flushTimer(); editor.dirty = false; }
+      else clearTimeout(rawTimer);
+      return;
+    }
+    const merged = await invoke('merge_text', { base, mine, theirs }).catch(() => null);
+    if (state.note !== note) return;
+    if (currentRaw(note) !== mine) continue; // typed while merging: again with the newest text
+    if (merged == null) {
+      // Same lines on both sides: the save, still based on the older text, finds the clash in
+      // the app, which keeps both versions and shows the bar. It never writes over theirs.
+      Object.assign(note, { saved: base, revision: 'stale' });
+      note.failed = true;
+      if (!state.rawMode) editor.markDirty();
+      if (state.rawMode) saveRaw(); else editor.flush();
+      return;
+    }
+    showText(note, merged);
+    Object.assign(note, { raw: theirs, saved: theirs, revision });
+    if (merged !== theirs) {
+      if (state.rawMode) { clearTimeout(rawTimer); rawTimer = setTimeout(saveRaw, 700); } else editor.changed();
+    } else if (!state.rawMode) { editor.flushTimer(); editor.dirty = false; }
+    return;
+  }
 }
 
 /** Saves everything typed in this window (text, Code style text and title) and waits for it.
@@ -600,49 +683,121 @@ async function flushAll() {
   const titled = await commitTitle();
   await state.saving;
   const note = state.note;
-  return !note || note.readOnly || (!note.failed && titled !== false && (state.rawMode || !editor.dirty));
+  return !note || note.readOnly || (titled !== false && !unsaved(note));
 }
 
 /** Before showing another note (or none): true once this one is saved. */
 async function leaveNote() {
   if (await flushAll()) return true;
-  notice('Your last edits couldn’t be saved, so this note stays open. Check the notes folder, then try again.', true);
+  notice(state.note?.conflict ? 'This note changed somewhere else too. Keep one version first.'
+    : 'Your last edits couldn’t be saved, so this note stays open. Check the notes folder, then try again.', true);
   return false;
 }
 
 // Anything typed bumps this, so a reply that arrives later can tell the text moved on meanwhile.
 let editGen = 0;
 
-/** Shows the note again as it is on disk, unless its text was edited while reading: then only
- * what can't clash with those edits is taken (path, title, properties, revision). */
+/** The one stretch where `a` and `b` differ: `a` from `from` to `to` becomes `insert`. Only used
+ * to keep the caret in place when showing text; merging is done line by line by the app. */
+function diffOne(a, b) {
+  const max = Math.min(a.length, b.length);
+  let p = 0;
+  while (p < max && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+  let s = 0;
+  while (s < max - p && a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)) s++;
+  return { from: p, to: a.length - s, insert: b.slice(p, b.length - s) };
+}
+
+// ---- clashes ----
+
+/** Both this window and somewhere else changed the same lines. The file keeps the other version;
+ * this window keeps its text. Nothing saves until the person picks. */
+function showConflict(note, c) {
+  note.conflict = c;
+  if (state.note === note) renderConflict();
+}
+
+function renderConflict() {
+  const c = state.note?.conflict;
+  $('conflict').hidden = !c;
+  if (!c) { $('compare').hidden = true; return; }
+  if (!$('compare').hidden) renderCompare();
+}
+
+/** The other version beside this one, line by line: lines only theirs has are marked. */
+function renderCompare() {
+  const note = state.note, c = note?.conflict;
+  if (!c) return;
+  const mine = new Set(currentRaw(note).replace(/\r\n?/g, '\n').split('\n'));
+  const lines = c.theirs.replace(/\r\n?/g, '\n').split('\n');
+  $('compare-text').innerHTML = lines.map(l => `<span class="${mine.has(l) ? '' : 'theirs'}">${esc(l) || ' '}</span>`).join('\n');
+}
+
+$('conflict-compare').onclick = () => { $('compare').hidden = !$('compare').hidden; renderConflict(); };
+$('conflict-mine').onclick = async () => {
+  const note = state.note, c = note?.conflict;
+  if (!c) return;
+  // This window's text, saved over the other version on purpose (that one stays in the record).
+  clearTimeout(rawTimer); editor.flushTimer?.();
+  const raw = currentRaw(note);
+  note.raw = raw;
+  state.saving = state.saving.then(() => sendSave(note, raw, c));
+  await state.saving;
+  if (!note.conflict && !state.rawMode) editor.dirty = false;
+};
+$('conflict-theirs').onclick = () => {
+  const note = state.note, c = note?.conflict;
+  if (!c) return;
+  showText(note, c.theirs);
+  Object.assign(note, { saved: c.theirs, raw: c.theirs, revision: c.revision, failed: false, conflict: null });
+  clearTimeout(rawTimer);
+  if (!state.rawMode) { editor.flushTimer(); editor.dirty = false; }
+  renderConflict();
+};
+
+/** Shows the note again as it is on disk. With `reload` (switching editing styles) the editor
+ * starts over when nothing is unsaved; otherwise the newer text is taken in place. Replies that
+ * come back out of order are dropped, so an older read never wins. */
+let readSeq = 0;
 async function rereadCurrent(opts = {}) {
   const note = state.note;
   if (!note) return;
-  const gen = editGen;
+  const seq = ++readSeq, gen = editGen, saving = state.saving;
   let data;
   try { data = await invoke('read_note', { path: note.path }); } catch { return; }
-  if (state.note !== note) return;
-  if (gen === editGen && !editor.dirty && !note.failed) { showNote(data, opts); return; }
-  adoptFromDisk(note, data);
+  if (state.note !== note || seq !== readSeq) return;
+  // A save started while reading: read again once it's done, so the text compared is current.
+  if (state.saving !== saving) { await state.saving; return rereadCurrent(opts); }
+  // Switching styles: everything was saved first (the other style's text box isn't shown yet).
+  if (opts.reload && gen === editGen && !note.failed && !note.conflict && note.raw === note.saved) { showNote(data, opts); return; }
+  await takeFromDisk(note, data);
 }
 
-/** Takes a newer version's path, title, properties and front matter while keeping the text being
- * edited. In Code style the whole file is being edited, so only the path and title are taken;
- * the next save then keeps the other version as a conflict copy. */
-function adoptFromDisk(note, data) {
+/** Every open window showing a note follows changes saved anywhere else (another window, an
+ * agent, a synced folder) right away, as small edits, so the caret and what's being typed stay. */
+async function takeFromDisk(note, data) {
   const renamed = note.path !== data.path;
+  const oldTitle = note.title;
   Object.assign(note, { path: data.path, title: data.title, topics: data.topics, ownTopics: data.ownTopics, starred: data.starred,
     agent: data.agent, props: data.props, backlinks: data.backlinks, modified: data.modified });
-  if (!state.rawMode) {
-    const { head, crlf } = splitRaw(data.raw);
-    Object.assign(note, { head, crlf, revision: data.revision, saved: data.raw, raw: data.raw });
-    editor.retitlePrefix?.(data.title);
-    editor.markDirty();
-    editor.flush();
+  // The title box follows too unless something new is being typed in it.
+  const t = $('title'), titleTyped = document.activeElement === t && t.textContent.replace(/\s+/g, ' ').trim() !== oldTitle;
+  if (!titleTyped) t.textContent = data.title;
+  if (stickyPath && !titleTyped) { document.title = `${data.title} — TinyNotes`; $('handle-title').textContent = data.title; }
+  if (renamed) {
+    state.selected = data.path;
+    if (stickyPath) history.replaceState(null, '', '?note=' + encodeURIComponent(data.path));
   }
-  if (document.activeElement !== $('title')) $('title').textContent = data.title;
-  if (renamed) state.selected = data.path;
   renderChips(); renderProps(); renderBacklinks(); renderHeader();
+  // This window's own save (or nothing new): the text is already right.
+  if (data.revision === note.revision) { if (!state.rawMode) editor.retitlePrefix?.(data.title); return; }
+  if (note.conflict) {
+    // Still clashing: the newest other version is the one to compare with.
+    note.conflict = { ...note.conflict, theirs: data.raw, revision: data.revision };
+    renderConflict();
+    return;
+  }
+  await takeText(note, note.saved, data.raw, data.revision);
 }
 
 function renderChips() {
@@ -739,7 +894,8 @@ async function retitle() {
   await state.saving;
   if (note.failed) return false;
   try {
-    const r = await invoke('set_title', { path: note.path, title, library: note.library });
+    // With the title this window knew, so a rename made elsewhere isn't undone.
+    const r = await invoke('set_title', { path: note.path, title, expectedTitle: note.title, library: note.library });
     // From here on, saves go to the note's new path, even before it's read again.
     const moved = r.path !== note.path;
     note.path = r.path;
@@ -750,7 +906,15 @@ async function retitle() {
     if (focused) $('title').focus();
     await refresh();
     return true;
-  } catch (err) { notice(String(err), true); return false; }
+  } catch (err) {
+    notice(String(err), true);
+    if (/somewhere else/.test(String(err)) && state.note === note) {
+      await rereadCurrent();
+      if (state.note === note) $('title').textContent = note.title;
+      return true;
+    }
+    return false;
+  }
 }
 
 $('raw').addEventListener('input', () => {
@@ -778,7 +942,7 @@ async function setMode(mode) {
   const wasRaw = state.rawMode;
   state.rawMode = mode === 'code';
   if (state.rawMode) closeFind();
-  if (state.note && wasRaw !== state.rawMode) await rereadCurrent();
+  if (state.note && wasRaw !== state.rawMode) await rereadCurrent({ reload: true });
   scheduleStatus();
   renderHeader();
   if (state.note) { if (state.rawMode) $('raw').focus(); else editor.focus(); }
@@ -1229,18 +1393,27 @@ async function refresh() {
 let changedPaths = new Set(), changedAll = false, changedTimer = null;
 function libraryChanged(payload) {
   const paths = payload?.paths;
+  // The open note was retitled in another window and its file renamed: follow it.
+  const [from, to] = payload?.renamed || [];
+  if (from && to && from !== to && state.note?.path === from) {
+    state.note.path = to;
+    if (state.selected === from) state.selected = to;
+    if (stickyPath) history.replaceState(null, '', '?note=' + encodeURIComponent(to));
+  }
   if (!Array.isArray(paths)) { changedAll = true; TinyImages.clear(); }
   else for (const p of paths) changedPaths.add(p);
   clearTimeout(changedTimer);
   changedTimer = setTimeout(() => {
-    const all = changedAll, mine = state.note && changedPaths.has(state.note.path);
+    const all = changedAll, mine = !!state.note && (all || changedPaths.has(state.note.path));
     changedPaths = new Set(); changedAll = false;
-    if (stickyPath && !all && !mine) return;
-    onLibraryChanged().then(applyStickyColor);
+    if (stickyPath && !mine) return;
+    onLibraryChanged(mine).then(applyStickyColor);
   }, 150);
 }
 
-async function onLibraryChanged() {
+/** `mine`: the open note may have changed, so it's read again and any newer text taken in,
+ * whichever window or app saved it, even while this window has the caret in it. */
+async function onLibraryChanged(mine) {
   await refresh();
   const note = state.note;
   if (!note) return;
@@ -1248,17 +1421,15 @@ async function onLibraryChanged() {
   if (!summary) {
     if (!state.lib?.chosen) return;
     // Text that isn't saved yet is kept: the next save writes the note back.
-    if (editor.dirty || note.failed || note.raw !== note.saved) return;
+    // A sync client can take a file away for a moment: the note stays as it is.
+    if (unsaved(note)) return;
     notice('This note was moved or deleted outside TinyNotes.');
     clearNote();
     return;
   }
-  const typing = editor.dirty || document.activeElement === $('title') || (state.rawMode && document.activeElement === $('raw'));
-  if (summary.modified !== note.modified && !typing) {
+  if (mine || summary.modified !== note.modified) {
     await state.saving;
-    const pane = $('note-pane'), top = pane.scrollTop;
-    const focused = $('editor').contains(document.activeElement);
-    if (!focused) { await rereadCurrent(); pane.scrollTop = top; }
+    if (state.note === note) await rereadCurrent();
   }
 }
 listen('notes-changed', e => libraryChanged(e.payload));
@@ -1276,6 +1447,9 @@ listen('flush-request', async e => {
   invoke('flush_done', { id: e.payload, ok }).catch(() => {});
 });
 window.addEventListener('blur', () => editor.flush());
+// Coming back to a window: check its note against the file, in case a change wasn't announced
+// (a sync client that kept the size and modified time).
+window.addEventListener('focus', () => { if (state.note && !state.note.conflict) rereadCurrent(); });
 window.addEventListener('beforeunload', () => editor.flush());
 
 // ---- keyboard ----

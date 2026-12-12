@@ -68,12 +68,13 @@ fn tools() -> Value {
             "topic":{"type":"string"},"starred":{"type":"boolean"},"limit":{"type":"integer","minimum":1,"maximum":500}}}},
         {"name":"search_notes","description":"Full-text search over titles, aliases, tags and note text. Every word must match; title matches rank first.","inputSchema":{"type":"object","properties":{
             "query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["query"]}},
-        {"name":"read_note","description":"Read a note's Markdown body, properties, topics and the notes that link to it. Give path, or title.","inputSchema":{"type":"object","properties":{
+        {"name":"read_note","description":"Read a note's Markdown body, properties, topics, the notes that link to it, and its revision (pass that to update_note when replacing the body). Give path, or title.","inputSchema":{"type":"object","properties":{
             "path":path.clone(),"title":{"type":"string"}}}},
         {"name":"create_note","description":"Create a new note at the library root. Search first: this fails if a note with the same title exists. Body is Markdown; [[Wikilinks]] to other notes are fine.","inputSchema":{"type":"object","properties":{
             "title":{"type":"string"},"body":{"type":"string"},"topics":topics.clone()},"required":["title"]}},
         {"name":"update_note","description":"Change a note: replace its body, or append a paragraph, retitle it, or add/remove topics. Front matter properties you don't change are kept.","inputSchema":{"type":"object","properties":{
-            "path":path.clone(),"body":{"type":"string","description":"Replaces the whole body (front matter is kept)."},
+            "path":path.clone(),"body":{"type":"string","description":"Replaces the whole body (front matter is kept). Needs revision."},
+            "revision":{"type":"string","description":"The revision read_note gave. Required with body: if the note changed since (someone typing in it, say), nothing is replaced and you're asked to read it again."},
             "append":{"type":"string","description":"Markdown added at the end of the note."},
             "title":{"type":"string"},"add_topics":topics.clone(),"remove_topics":topics},"required":["path"]}},
         {"name":"star_note","description":"Star or unstar a note.","inputSchema":{"type":"object","properties":{
@@ -228,7 +229,8 @@ fn run_tool(client: &str, lib: &mut Library, name: &str, args: &Value) -> Res<Va
             let rel = note_path(lib, args)?;
             let n = lib.get(&rel).unwrap();
             let props: serde_json::Map<String, Value> = lib.props(&rel)?.into_iter().map(|p| (p.key, json!(p.text))).collect();
-            Ok(json!({"path": rel, "title": n.title, "topics": lib.effective_topics(n), "properties": props, "body": n.body,
+            let (_, revision, _) = lib.read_for_display(&rel)?;
+            Ok(json!({"path": rel, "title": n.title, "topics": lib.effective_topics(n), "properties": props, "body": n.body, "revision": revision,
                 "backlinks": links::backlinks(lib, &rel).into_iter().map(|b| json!({"path": b.path, "title": b.title})).collect::<Vec<_>>()}))
         }
         "create_note" => {
@@ -253,9 +255,22 @@ fn run_tool(client: &str, lib: &mut Library, name: &str, args: &Value) -> Res<Va
                 Some("") => return Err("A note needs a title.".into()),
                 t => t,
             };
+            // Replacing the whole body from an older read would wipe whatever was saved since
+            // (a person typing in the note), so it needs the revision that read gave.
+            let revision = str_arg(args, "revision");
+            if body.is_some() && revision.is_none() {
+                return Err("Replacing the body needs the revision from read_note. Read the note, then send its revision with the new body.".into());
+            }
             // Everything is checked above; the change is one read and one write under the lock,
             // so another agent's write can't land in between and nothing is half done.
-            lib.transact(&rel, |raw| update_text(raw, &rel, body, append, &add, &remove, title, client))?;
+            lib.transact(&rel, |raw| {
+                if let Some(r) = revision.filter(|_| body.is_some()) {
+                    if library::revision(raw.as_bytes()) != r {
+                        return Err("This note changed since you read it (someone may be editing it). Read it again and redo your change, keeping theirs.".into());
+                    }
+                }
+                update_text(raw, &rel, body, append, &add, &remove, title, client)
+            })?;
             Ok(json!({"path": rel}))
         }
         "star_note" => {
@@ -320,8 +335,25 @@ mod tests {
         let mut lib = Library::load(&root);
         let before = fs::read(root.join("Plan.md")).unwrap();
         assert!(run_tool("agent", &mut lib, "update_note", &json!({"path": "Plan.md", "body": "New", "title": "  "})).is_err());
+        assert!(run_tool("agent", &mut lib, "update_note", &json!({"path": "Plan.md", "body": "New"})).is_err(), "a body replace needs a revision");
         assert!(run_tool("agent", &mut lib, "update_note", &json!({"path": "Plan.md", "append": "x", "add_topics": ["a, b"]})).is_err());
         assert_eq!(fs::read(root.join("Plan.md")).unwrap(), before);
+    }
+
+    #[test]
+    fn a_body_replace_from_a_stale_read_changes_nothing() {
+        let root = temp_library(&[("Plan.md", "Old\n")]);
+        let mut lib = Library::load(&root);
+        let read = run_tool("agent", &mut lib, "read_note", &json!({"path": "Plan.md"})).unwrap();
+        let rev = read["revision"].as_str().unwrap().to_string();
+        // A person types in the note meanwhile.
+        fs::write(root.join("Plan.md"), "Old\nTyped by a person\n").unwrap();
+        lib.refresh();
+        assert!(run_tool("agent", &mut lib, "update_note", &json!({"path": "Plan.md", "body": "Rewritten", "revision": rev})).is_err());
+        assert_eq!(fs::read_to_string(root.join("Plan.md")).unwrap(), "Old\nTyped by a person\n");
+        let fresh = run_tool("agent", &mut lib, "read_note", &json!({"path": "Plan.md"})).unwrap();
+        run_tool("agent", &mut lib, "update_note", &json!({"path": "Plan.md", "body": "Rewritten", "revision": fresh["revision"]})).unwrap();
+        assert!(fs::read_to_string(root.join("Plan.md")).unwrap().ends_with("Rewritten\n"));
     }
 
     #[test]
