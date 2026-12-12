@@ -230,11 +230,14 @@ pub fn body_tags(body: &str) -> Vec<String> {
 
 /// The first line of text, without Markdown decoration.
 pub fn preview(body: &str, title: &str) -> String {
-    let mut in_code = false;
+    let (mut in_code, mut in_comment) = (false, false);
     for line in body.lines() {
         let t = line.trim();
+        // Comments (notes to self, Marp slide settings and speaker notes) aren't the note's text.
+        if in_comment { in_comment = !t.contains("-->"); continue; }
+        if t.starts_with("<!--") { in_comment = !t[4..].contains("-->"); continue; }
         if t.starts_with("```") { in_code = !in_code; continue; }
-        if in_code || t.is_empty() || t == "---" || t.starts_with("<!--") || t.starts_with('|') { continue; }
+        if in_code || t.is_empty() || t == "---" || t.starts_with('|') { continue; }
         let t = t.trim_start_matches(['#', '>', ' ']).trim_start_matches("- [ ] ").trim_start_matches("- [x] ")
             .trim_start_matches("- ").trim_start_matches("* ");
         if t.eq_ignore_ascii_case(title) { continue; }
@@ -975,6 +978,12 @@ pub mod tests {
             ("Daily/2026-12-07.md", "Walked through [[Launch day notes]].\n"),
             ("Inbox.md", "---\ntitle: My inbox\n---\nThings\n"),
         ])
+    }
+
+    #[test]
+    fn previews_skip_comments() {
+        assert_eq!(preview("<!-- _class: lead -->\n# Plan\n\nWhat we ship\n", "Plan"), "What we ship");
+        assert_eq!(preview("<!--\nspeaker notes\n-->\nHello\n", "x"), "Hello");
     }
 
     #[test]

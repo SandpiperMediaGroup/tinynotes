@@ -26,7 +26,7 @@ function installMock(sample) {
     const t = topicsOf(f.raw);
     const folder = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
     const topics = saved.organize === 'folders' && folder && !t.some(x => x.toLowerCase() === folder.toLowerCase()) ? [...t, folder] : t;
-    return { path: p, title: prop(f.raw, 'title') || stem(p), preview: body.split('\n').find(l => l.trim() && !l.startsWith('#'))?.replace(/\[\[|\]\]/g, '') || '',
+    return { path: p, title: prop(f.raw, 'title') || stem(p), preview: body.split('\n').find(l => l.trim() && !l.startsWith('#') && !l.startsWith('<!--') && l.trim() !== '---')?.replace(/\[\[|\]\]/g, '') || '',
       topics, ownTopics: t, tags: [], starred: prop(f.raw, 'starred') === 'true', marp: prop(f.raw, 'marp') === 'true', agent: prop(f.raw, 'agent') || '', modified: f.m };
   };
   const rev = raw => { let h = 0; for (const c of raw) h = (Math.imul(h, 31) + c.codePointAt(0)) >>> 0; return `${h}-${raw.length}`; };

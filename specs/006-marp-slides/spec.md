@@ -37,6 +37,17 @@ for a user."
 4. `present_slides` opens a deck in the running app (starting it quietly if needed), and refuses notes
    that aren't decks.
 
+### User Story 3 - Edit a deck as Markdown (Priority: P1)
+
+Evan picked this over locking decks to Markdown or keeping rich text.
+
+1. **Given** a deck, **When** it opens, **Then** it uses the Markdown editing style, whatever style
+   ordinary notes use. Picking a style while a deck is open sets it for decks only (`deckMode`), and
+   picking one on another note sets it for ordinary notes only (`editMode`).
+2. Each `---` between slides carries a faint "Slide N" at the right.
+3. An HTML comment (`<!-- _class: lead -->`, speaker notes) ends at its `-->`, so a heading right below
+   it stays a heading, and it shows as quiet monospace text without `<!-- -->`. List previews skip it.
+
 ## Out of scope for now
 
 Custom theme CSS files, a presenter view with speaker notes and a timer, exporting to PDF or PowerPoint,

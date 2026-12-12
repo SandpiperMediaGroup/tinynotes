@@ -79,6 +79,10 @@
       } else if (kind === 'list') {
         i++;
         while (i < lines.length && !isBlank(lines[i]) && (LIST.test(lines[i]) || /^\s+\S/.test(lines[i]))) i++;
+      } else if (kind === 'html' && /^<!--/.test(lines[i])) {
+        // A comment ends at its own -->, so a heading right under it stays a heading.
+        while (i < lines.length && !lines[i].includes('-->', i === start ? 4 : 0)) i++;
+        if (i < lines.length) i++;
       } else if (kind === 'html') {
         while (i < lines.length && !isBlank(lines[i])) i++;
       } else if (kind === 'indented') {
@@ -268,7 +272,12 @@
         return img ? `<div class="opaque embed-block embed-img-block" contenteditable="false">${imgTag(img)}</div>`
           : `<div class="opaque embed-block" contenteditable="false">${esc(src.slice(3, -2))}</div>`;
       }
-      default: return `<div class="opaque raw" contenteditable="false"><pre>${esc(src)}</pre></div>`;
+      default: {
+        // A comment (a note to self, or a Marp slide setting) shows as quiet text without its <!-- -->.
+        const comment = src.match(/^<!--([\s\S]*?)-->\s*$/);
+        if (comment) return `<div class="opaque comment" contenteditable="false">${esc(comment[1].trim()) || '&nbsp;'}</div>`;
+        return `<div class="opaque raw" contenteditable="false"><pre>${esc(src)}</pre></div>`;
+      }
     }
   }
 

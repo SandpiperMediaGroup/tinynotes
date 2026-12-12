@@ -750,8 +750,17 @@
     update: (v, tr) => { for (const e of tr.effects) if (e.is(setReveal)) v = e.value; return v; },
   });
 
+  // Marp slide decks: each divider between slides is numbered.
+  const setSlides = StateEffect.define();
+  const slides = StateField.define({
+    create: () => false,
+    update: (v, tr) => { for (const e of tr.effects) if (e.is(setSlides)) v = e.value; return v; },
+  });
+
   function build(state) {
     const doc = state.doc;
+    const deck = state.field(slides, false);
+    let slideNo = 1;
     const text = doc.toString();
     const caretLines = new Set(), headLines = new Set();
     if (state.field(focused, false)) for (const r of state.selection.ranges) {
@@ -844,7 +853,13 @@
             return false;
           }
           case 'URL': if (node.node.parent?.name === 'Autolink' || node.node.parent?.name === 'Document' || node.node.parent?.name === 'Paragraph') add(from, to, mark('cm-link', { 'data-href': doc.sliceString(from, to) })); break;
-          case 'HorizontalRule': if (!on) add(from, to, Decoration.replace({ widget: new RuleWidget() })); break;
+          case 'HorizontalRule':
+            if (deck && node.node.parent?.name === 'Document') {
+              slideNo++;
+              add(doc.lineAt(from).from, doc.lineAt(from).from, Decoration.line({ attributes: { class: 'cm-slide-break', 'data-slide': `Slide ${slideNo}` } }));
+            }
+            if (!on) add(from, to, Decoration.replace({ widget: new RuleWidget() }));
+            break;
           case 'ListItem': {
             const listMark = node.node.getChild('ListMark');
             if (!listMark) break;
@@ -920,7 +935,7 @@
 
   const preview = StateField.define({
     create: state => build(state),
-    update: (value, tr) => (tr.docChanged || tr.selection || tr.reconfigured || tr.effects.some(e => e.is(setFocus) || e.is(setReveal))) ? build(tr.state) : value,
+    update: (value, tr) => (tr.docChanged || tr.selection || tr.reconfigured || tr.effects.some(e => e.is(setFocus) || e.is(setReveal) || e.is(setSlides))) ? build(tr.state) : value,
     provide: f => [EditorView.decorations.from(f, v => v.all), EditorView.atomicRanges.of(view => view.state.field(f).atoms)],
   });
 
@@ -1106,6 +1121,7 @@
           EditorView.contentAttributes.of({ spellcheck: 'true', 'aria-label': 'Note text', 'aria-multiline': 'true' }),
           focused,
           reveal.init(() => this.revealSyntax),
+          slides.init(() => !!this.slides),
           EditorView.focusChangeEffect.of((_, on) => setFocus.of(on)),
           preview,
         ],
@@ -1138,6 +1154,13 @@
     setReveal(on) {
       this.revealSyntax = !!on;
       this.view.dispatch({ effects: setReveal.of(this.revealSyntax) });
+    }
+
+    /** A Marp slide deck numbers the dividers between its slides. */
+    setSlides(on) {
+      if (!!on === !!this.slides) return;
+      this.slides = !!on;
+      this.view.dispatch({ effects: setSlides.of(this.slides) });
     }
 
     markdown() { return this.prefix + this.view.state.doc.toString(); }

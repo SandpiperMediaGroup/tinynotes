@@ -7,4 +7,5 @@
 - [x] T5 Play button, row menu item, All commands entry
 - [x] T6 MCP: `slides` on `list_notes`/`create_note`/`update_note`, `present_slides`; contract; smoke
 - [x] T7 `scripts/present-smoke.cjs`; README, Basics, agent setup, AGENTS.md
+- [x] T9 Decks open in Markdown style with their own remembered style; numbered dividers; comments end at `-->` and show quietly; previews skip comments
 - [ ] T8 Manual pass on macOS and Windows: full screen, Esc, multiple displays, agent request

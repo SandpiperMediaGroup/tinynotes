@@ -63,9 +63,20 @@ const sample = { files: {
     await page.waitForFunction(() => document.getElementById('title').textContent === 'Plain note');
     assert.ok(await page.locator('#present-note').isHidden(), 'no play button on an ordinary note');
 
+    const mode = () => page.evaluate(() => document.querySelector('#note-menu [data-mode][aria-checked="true"]')?.dataset.mode);
+    assert.equal(await mode(), 'rich', 'ordinary notes keep the usual style');
     await row('Quarterly plan').click();
     await page.waitForFunction(() => document.getElementById('title').textContent === 'Quarterly plan');
     assert.ok(await page.locator('#present-note').isVisible(), 'play button on a deck');
+    // Decks open in Markdown style, with numbered dividers, settings as quiet text, and the title
+    // heading still a heading.
+    assert.equal(await mode(), 'markdown', 'decks open in Markdown style');
+    assert.deepEqual(await page.locator('.cm-slide-break').evaluateAll(els => els.map(e => e.dataset.slide)), ['Slide 2', 'Slide 3']);
+    assert.equal(await page.locator('#editor .opaque.comment').first().textContent(), '_class: lead');
+    assert.equal(await page.locator('#editor .cm-h1', { hasText: 'Quarterly plan' }).count(), 1, 'the heading under a comment is not swallowed');
+    assert.equal(await page.locator('#editor .opaque.raw').count(), 0);
+    await page.waitForTimeout(400); // let the note fade in
+    await page.screenshot({ path: path.join(out, '00-deck-editor.png') });
     // It sits just left of the star, and hovering it moves nothing.
     const play = await page.locator('#present-note').boundingBox();
     const star = await page.locator('#star-toggle').boundingBox();
@@ -75,6 +86,24 @@ const sample = { files: {
     await page.screenshot({ path: path.join(out, '00-header.png'), clip: { x: 900, y: 0, width: 300, height: 50 } });
     await page.click('#present-note');
     await page.waitForFunction(() => testState.calls.some(c => c.cmd === 'open_presentation'));
+    // Picking a style on a deck sets it for decks only.
+    await page.evaluate(() => document.querySelector('#note-menu [data-mode="rich"]').click());
+    await page.waitForFunction(() => document.querySelector('#note-menu [data-mode="rich"]').getAttribute('aria-checked') === 'true');
+    await row('Plain note').click();
+    await page.waitForFunction(() => document.getElementById('title').textContent === 'Plain note');
+    assert.equal(await mode(), 'rich');
+    await page.evaluate(() => document.querySelector('#note-menu [data-mode="code"]').click());
+    await row('Quarterly plan').click();
+    await page.waitForFunction(() => document.getElementById('title').textContent === 'Quarterly plan');
+    assert.equal(await mode(), 'rich', 'decks remember their own style');
+    await page.evaluate(() => document.querySelector('#note-menu [data-mode="markdown"]').click());
+    await row('Plain note').click();
+    await page.waitForFunction(() => document.getElementById('title').textContent === 'Plain note');
+    assert.equal(await mode(), 'code', 'and other notes theirs');
+    await page.evaluate(() => document.querySelector('#note-menu [data-mode="rich"]').click());
+    await row('Quarterly plan').click();
+    await page.waitForFunction(() => document.getElementById('title').textContent === 'Quarterly plan');
+    assert.equal(await mode(), 'markdown');
     assert.deepEqual(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'open_presentation').map(c => c.a.path)), ['Talks/Quarterly plan.md']);
 
     // Right-click menu on rows.

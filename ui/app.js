@@ -479,7 +479,11 @@ function renderHeader() {
 const Engine = window.CMEditor;
 document.body.dataset.engine = 'codemirror';
 const MODES = ['rich', 'markdown', 'code'];
-state.mode = MODES.includes(store.get('editMode', 'rich')) ? store.get('editMode', 'rich') : 'rich';
+// Slide decks keep their own editing style (Markdown unless changed), so the --- between slides and
+// Marp's settings stay visible; other notes use the usual one. Picking a style sets it for that kind.
+state.editMode = MODES.includes(store.get('editMode', 'rich')) ? store.get('editMode', 'rich') : 'rich';
+state.deckMode = MODES.includes(store.get('deckMode', 'markdown')) ? store.get('deckMode', 'markdown') : 'markdown';
+state.mode = state.editMode;
 state.rawMode = state.mode === 'code';
 const editor = new Engine($('editor'), {
   revealSyntax: state.mode === 'markdown',
@@ -539,6 +543,9 @@ function replay(el, cls) {
 }
 
 function showNote(data, opts = {}) {
+  const wanted = data.marp ? state.deckMode : state.editMode;
+  if (wanted !== state.mode) applyMode(wanted);
+  editor.setSlides?.(!!data.marp);
   const { head, body, crlf } = splitRaw(data.raw);
   // `saved` is the text last known to be in the file; `raw` is the text last sent to be saved.
   state.note = { ...data, head, crlf, saved: data.raw, failed: false };
@@ -645,7 +652,7 @@ async function rereadCurrent(opts = {}) {
  * the next save then keeps the other version as a conflict copy. */
 function adoptFromDisk(note, data) {
   const renamed = note.path !== data.path;
-  Object.assign(note, { path: data.path, title: data.title, topics: data.topics, ownTopics: data.ownTopics, starred: data.starred,
+  Object.assign(note, { path: data.path, title: data.title, topics: data.topics, ownTopics: data.ownTopics, starred: data.starred, marp: data.marp,
     agent: data.agent, props: data.props, backlinks: data.backlinks, modified: data.modified });
   if (!state.rawMode) {
     const { head, crlf } = splitRaw(data.raw);
@@ -783,15 +790,20 @@ function saveRaw() {
   return save(body);
 }
 
+function applyMode(mode) {
+  state.mode = mode;
+  editor.setReveal?.(mode === 'markdown');
+  state.rawMode = mode === 'code';
+  if (state.rawMode) closeFind();
+}
+
 async function setMode(mode) {
   if (!MODES.includes(mode) || mode === state.mode) return;
   if (!(await leaveNote())) return;
-  state.mode = mode;
-  store.set('editMode', mode);
-  editor.setReveal?.(mode === 'markdown');
+  if (state.note?.marp) { state.deckMode = mode; store.set('deckMode', mode); }
+  else { state.editMode = mode; store.set('editMode', mode); }
   const wasRaw = state.rawMode;
-  state.rawMode = mode === 'code';
-  if (state.rawMode) closeFind();
+  applyMode(mode);
   if (state.note && wasRaw !== state.rawMode) await rereadCurrent();
   scheduleStatus();
   renderHeader();

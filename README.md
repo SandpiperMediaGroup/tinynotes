@@ -153,7 +153,9 @@ sticky notes moves into a OneNote page in one paste.
 - **Slides.** A note with `marp: true` in its front matter is a [Marp](https://marp.app) slide deck.
   It gets a play button beside the star, and **Present slides** in a row's right-click menu and in All
   commands. Slides open full screen with Marp's own themes, `paginate`, background images and math,
-  all bundled so they work offline. Arrow keys, space or a click move on; Esc stops. Edits made while
+  all bundled so they work offline. Decks open in the Markdown editing style (other notes keep
+  yours), each divider between slides is numbered, and Marp's `<!-- settings -->` show as quiet
+  text. Arrow keys, space or a click move on; Esc stops. Edits made while
   presenting, by you or an agent, show up on the same slide.
 - **⌘K** (Ctrl+K on Windows) searches every note as you type: all words must match, titles rank first,
   and arrow keys plus Enter open a result. If no note has that exact title, a **Create** row at the end

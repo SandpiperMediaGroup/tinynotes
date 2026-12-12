@@ -453,6 +453,12 @@ body.compact #note { padding: 18px 20px 32px; }
 .cm-highlight { background: color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 2px; }
 .cm-syntax { color: var(--muted); }
 .cm-hr { display: inline-block; width: 100%; vertical-align: middle; border-top: 1px solid var(--line); }
+/* Marp slide decks: each divider between slides says which slide starts below it. */
+.cm-slide-break { position: relative; }
+.cm-slide-break::after { content: attr(data-slide); position: absolute; right: 0; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--muted); pointer-events: none; }
+.cm-slide-break .cm-hr { width: calc(100% - 64px); }
+/* HTML comments (notes to self, Marp slide settings) read as quiet text. */
+.editor .opaque.comment { font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--muted); white-space: pre-wrap; }
 .cm-opaque { cursor: text; }
 .cm-opaque > .opaque { margin: 0; }
 
