@@ -104,12 +104,14 @@ const { installMock } = require('./ui-mock.cjs');
     assert.ok(await headingWidth() > 30, 'view title keeps room when narrow');
     await page.screenshot({ path: path.join(out, '05-narrow-list.png') });
 
-    // Scrollbars show only while a pane scrolls, then hide again.
+    // The scrollbar floats over the list: it takes no room and shows only while scrolling.
     await page.setViewportSize({ width: 480, height: 260 });
-    assert.equal(await page.$eval('#list', el => el.classList.contains('is-scrolling')), false, 'scrollbar hidden when idle');
+    const thumb = page.locator('.overlay-scrollbar.y.visible');
+    assert.equal(await page.$eval('#list', el => el.offsetWidth - el.clientWidth), 0, 'native scrollbar takes no room');
+    assert.equal(await thumb.count(), 0, 'scrollbar hidden when idle');
     await page.$eval('#list', el => { el.scrollTop += 40; });
-    await page.waitForFunction(() => document.querySelector('#list').classList.contains('is-scrolling'));
-    await page.waitForFunction(() => !document.querySelector('#list').classList.contains('is-scrolling'), null, { timeout: 3000 });
+    await thumb.waitFor();
+    await thumb.waitFor({ state: 'detached', timeout: 3000 });
     assert.deepEqual(errors, []);
     console.log('panes smoke: ok, screenshots in', out);
   } finally { await browser.close(); }
