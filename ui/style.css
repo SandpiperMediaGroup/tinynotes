@@ -879,3 +879,18 @@ html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidde
 @media (prefers-reduced-motion: reduce) { .switch-track, .switch-track::after { transition: none; } }
 .assistant-none { margin: 0; font-size: 13px; line-height: 1.5; color: var(--soft); }
 #assistants-status { font-size: 13px; line-height: 1.5; color: var(--soft); margin: 4px 0 0; }
+
+/* ---- Scrollbars: thin, and hidden until a pane scrolls (scrollbars.js), like macOS overlay
+   scrollbars on Mac and Windows alike. The gutter keeps one width, so nothing moves when the
+   thumb shows or grows under the pointer. The thumb takes the color of the text around it. ---- */
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb {
+  min-height: 32px; min-width: 32px; border-radius: 10px;
+  border: 3px solid transparent; background-clip: padding-box; background-color: transparent;
+}
+.is-scrolling::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, currentColor 32%, transparent); }
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active {
+  border-width: 2px; background-color: color-mix(in srgb, currentColor 48%, transparent);
+}
