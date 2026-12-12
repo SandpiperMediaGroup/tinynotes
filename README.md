@@ -80,7 +80,7 @@ computer asks for less motion). Sticky notes take the theme's sticky color unles
 note like TinyTasks', takes the theme's colors in the Dock, taskbar and tray (Windows and Linux) while
 TinyNotes runs. Settings opens in its own window with a sidebar of
 sections: Notes folder, Appearance, Keyboard shortcuts, Agents (connect AI apps on this computer in one click, or copy the MCP configuration) and
-About (update checks and links to this repository, TinyTasks, and TimeCal). Any note opens as a sticky note that stays in sync with the main window.
+About (check for updates and install them in place, a link to this repository, and our other apps, TinyTasks and TimeCal). Any note opens as a sticky note that stays in sync with the main window.
 The **+** on a sticky note (or ⌘N / Ctrl+N in it) starts a new note in the same topics as a sticky note
 right beside it. Sticky notes stay where you left them and come back when TinyNotes starts again, until
 you close them.

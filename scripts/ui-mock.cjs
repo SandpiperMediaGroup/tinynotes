@@ -120,8 +120,18 @@ function installMock(sample) {
           { id: 'cursor', name: 'Cursor', found: false, status: 'off', after: '' }] }; return JSON.parse(JSON.stringify(testState.assistants));
         case 'set_ai_access': testState.assistants.on = a.on; return null;
         case 'set_assistant': if (testState.assistantDelay) await sleep(testState.assistantDelay); if (testState.assistantNoop) return null; testState.assistants.apps.find(x => x.id === a.id).status = a.on ? 'on' : 'off'; return null;
-        case 'app_info': return { version: '0.1.0', library: '/Users/you/Notes', mcp: { mcpServers: { tinynotes: { command: '/Applications/TinyNotes.app/Contents/MacOS/tinynotes', args: ['mcp'] } } } };
-        case 'check_for_updates': return { current_version: '0.1.0', latest_version: '0.1.0', update_available: false };
+        case 'app_info': return { version: '0.1.0', updates: { can_install: testState.canInstall !== false, app: 'TinyNotes' }, library: '/Users/you/Notes', mcp: { mcpServers: { tinynotes: { command: '/Applications/TinyNotes.app/Contents/MacOS/tinynotes', args: ['mcp'] } } } };
+        case 'check_for_updates': return testState.update || { current_version: '0.1.0', latest_version: '0.1.0', update_available: false };
+        case 'install_update': {
+          testState.installs = (testState.installs || 0) + 1;
+          listeners['update-progress']?.({ payload: { stage: 'downloading', percent: 40 } });
+          if (testState.installError) throw testState.installError;
+          return new Promise(() => {}); // the app restarts
+        }
+        case 'other_apps': return [
+          { id: 'tinytasks', name: 'TinyTasks', line: 'A task list for you and your agents', installed: !!testState.tinytasksInstalled },
+          { id: 'timecal', name: 'TimeCal', line: 'Your calendar on a zoomable timeline', installed: false }];
+        case 'open_other_app': testState.openedApp = a.id; return null;
         default: return null;
       }
     } },

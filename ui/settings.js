@@ -45,7 +45,7 @@ tinyAssistants.render($("assistants"), $("assistants-status"));
 
 let mcpConfiguration = "";
 invoke("app_info").then(info => {
-  $("installed-version").textContent = `Version ${info.version}`;
+  if ($("installed-version").textContent === "Loading version…") $("installed-version").textContent = `Version ${info.version}`;
   mcpConfiguration = JSON.stringify(info.mcp, null, 2);
   $("mcp-config").textContent = mcpConfiguration;
   $("copy-mcp").disabled = false;
@@ -66,26 +66,6 @@ $("copy-mcp").onclick = async () => {
   } catch { $("mcp-status").textContent = "Could not copy. Select the configuration above and copy it."; }
   $("mcp-status").hidden = false;
 };
-function showUpdate(status) {
-  $("installed-version").textContent = `Version ${status.current_version}`;
-  $("settings-download").hidden = !status.update_available;
-  $("update-status").textContent = status.update_available ? `Version ${status.latest_version} is available.` : status.latest_version ? "You’re up to date." : "";
-  $("update-status").hidden = !$("update-status").textContent;
-}
-async function checkUpdates(force) {
-  $("check-updates").disabled = true;
-  if (force) { $("update-status").textContent = "Checking…"; $("update-status").hidden = false; }
-  try { showUpdate(await invoke("check_for_updates", { force })); }
-  catch (err) { if (force) { $("update-status").textContent = String(err); $("update-status").hidden = false; } }
-  finally { $("check-updates").disabled = false; }
-}
-$("check-updates").onclick = () => checkUpdates(true);
-$("settings-download").onclick = async () => {
-  try { await invoke("open_about_link", { destination: "releases" }); }
-  catch (err) { $("update-status").textContent = `Couldn't open the download: ${String(err)}`; $("update-status").hidden = false; }
-};
-window.__TAURI__.event.listen("updates-changed", event => showUpdate(event.payload));
-checkUpdates(false);
 
 // Notes folder: the main window owns the picker, so it can open as a sheet there.
 function showFolder(lib) {
@@ -103,7 +83,7 @@ $("reveal-folder").onclick = () => invoke("reveal_library").catch(() => {});
 // The app and Help menus open Settings at a section.
 function showSection(section) {
   settingsNav.show(section === "updates" ? "about" : section);
-  if (section === "updates") checkUpdates(true);
+  if (section === "updates") tinyAbout.check(true);
 }
 if (location.hash) showSection(location.hash.slice(1));
 window.__TAURI__.event.listen("settings-section", e => showSection(String(e.payload)));

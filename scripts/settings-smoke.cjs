@@ -63,6 +63,38 @@ const sample = { topics: [], icons: {}, files: { 'A.md': { ago: 1000, raw: 'Hell
     assert.equal(await page.evaluate(() => testState.openAtStart), false);
     await page.screenshot({ path: path.join(out, 'general.png') });
 
+    // About: a newer version downloads, installs and restarts in place.
+    await page.evaluate(() => { testState.update = { current_version: '0.1.0', latest_version: '0.2.0', update_available: true }; });
+    await page.setViewportSize({ width: 780, height: 760 });
+    await page.click('.settings-nav [data-section="about"]');
+    await page.click('#check-updates');
+    await page.waitForSelector('#settings-download:not([hidden])');
+    assert.equal(await page.textContent('#update-status'), 'Version 0.2.0 is available.');
+    assert.equal(await page.textContent('#settings-download'), 'Download and restart');
+    // Our other apps: the other two, with Download for ones that aren't installed.
+    assert.deepEqual(await page.$$eval('#other-apps b', b => b.map(x => x.textContent)), ['TinyTasks', 'TimeCal']);
+    assert.deepEqual(await page.$$eval('#other-apps button', b => b.map(x => x.textContent)), ['Download ↗', 'Download ↗']);
+    assert.match(await page.getAttribute('#other-apps .tinytasks img', 'src'), /other-apps\/tinytasks\/[a-z]+\.png$/);
+    await page.screenshot({ path: path.join(out, 'about.png') });
+    await page.click('#other-apps .timecal button');
+    assert.equal(await page.evaluate(() => testState.openedApp), 'timecal');
+    await page.click('#settings-download');
+    await page.waitForFunction(() => document.getElementById('update-status').textContent === 'Downloading… 40%');
+    assert.equal(await page.isDisabled('#settings-download'), true);
+    // A failed install falls back to the download page.
+    await page.reload();
+    await page.evaluate(() => { testState.update = { current_version: '0.1.0', latest_version: '0.2.0', update_available: true }; testState.installError = 'The download didn’t finish. Please try again.'; });
+    await page.click('.settings-nav [data-section="about"]');
+    await page.click('#check-updates');
+    await page.waitForSelector('#settings-download:not([hidden])');
+    await page.click('#settings-download');
+    await page.waitForFunction(() => document.getElementById('settings-download').textContent === 'View download ↗');
+    assert.equal(await page.textContent('#update-status'), 'The download didn’t finish. Please try again.');
+    assert.equal(await page.isDisabled('#settings-download'), false);
+    // Installed apps open instead.
+    await page.evaluate(() => { testState.tinytasksInstalled = true; window.dispatchEvent(new Event('focus')); });
+    await page.waitForFunction(() => document.querySelector('#other-apps .tinytasks button').textContent === 'Open');
+
     // Narrow windows keep icons, and the buttons keep their names.
     await page.setViewportSize({ width: 480, height: 600 });
     assert.equal(await page.isVisible('.settings-nav .label'), false);
