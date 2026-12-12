@@ -293,6 +293,16 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
     await page.keyboard.press('Enter');
     await page.keyboard.type('First');
     await page.waitForFunction(() => [...document.querySelectorAll('#editor .cm-line')].some(l => /First/.test(l.textContent)));
+    // Typing after an inserted list or checklist goes after its marker, not before it.
+    await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
+    await page.keyboard.type('/che');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Nice');
+    await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
+    await page.keyboard.type('/bul');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Point');
+    await page.waitForFunction(() => Object.values(testState.files).some(f => /^- \[ \] Nice$/m.test(f.raw) && /^- Point$/m.test(f.raw) && /^1\. First$/m.test(f.raw)), null, { timeout: 4000 });
 
     assert.deepEqual(errors, []);
     console.log('cm smoke: ok, screenshots in', out);

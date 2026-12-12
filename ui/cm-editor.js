@@ -958,7 +958,9 @@
       const indent = m[1].length, existing = (m[2] || '').length;
       return { from: l.from + indent, to: l.from + indent + existing, insert: on ? '' : prefix };
     });
-    view.dispatch({ changes, userEvent: 'input.format' });
+    // The caret moves past a marker inserted where it stands, so typing goes after "- [ ] ", not before it.
+    const set = state.changes(changes);
+    view.dispatch({ changes: set, selection: state.selection.map(set, 1), userEvent: 'input.format' });
     return true;
   }
 
