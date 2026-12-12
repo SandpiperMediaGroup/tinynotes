@@ -689,6 +689,7 @@ fn open_link(url: String) -> Res<()> {
 fn open_about_link(destination: &str) -> Res<()> {
     let url = match destination {
         "source" => "https://github.com/SandpiperMediaGroup/tinynotes",
+        "license" => "https://tinynotes.dev/license/",
         "tinytasks" => "https://github.com/SandpiperMediaGroup/tinytasks",
         "timecal" => "https://trytimecal.com",
         "releases" => crate::updates::RELEASES_URL,
