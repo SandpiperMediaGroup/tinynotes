@@ -4,7 +4,7 @@
 //! change, and edits only the lines it has to (see `frontmatter`).
 //!
 //! Topics (Slab's model) are the `topics` property: a note can be in several, and `Parent/Child`
-//! names a subtopic. Empty topics and colors live in `<library>/.tinynotes/topics.json`.
+//! names a subtopic. Empty topics and topic icons live in `<library>/.tinynotes/topics.json`.
 
 use crate::frontmatter::{self as fm, Prop};
 use serde::{Deserialize, Serialize};
@@ -339,11 +339,10 @@ fn under(topic: &str, name: &str) -> bool {
     t == n || t.starts_with(&format!("{n}/"))
 }
 
+/// An older `color` field is ignored: topics have no colors.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SavedTopic {
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub color: Option<String>,
     /// A symbol from the app's icon set (the same set TinyTasks uses for lists).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
@@ -360,16 +359,8 @@ pub struct Topic {
     pub name: String,
     pub label: String,
     pub parent: Option<String>,
-    pub color: String,
     pub icon: Option<String>,
     pub count: usize,
-}
-
-const COLORS: &[&str] = &["#9a6510", "#a2452f", "#6a56a3", "#246d93", "#3f6b4b", "#8a5a2b", "#2f6f6a", "#93466e", "#5b6b2f"];
-
-fn color_for(name: &str) -> String {
-    let h = name.to_lowercase().bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
-    COLORS[(h as usize) % COLORS.len()].to_string()
 }
 
 // ---- organize mode ----
@@ -424,9 +415,36 @@ pub fn set_organize(root: &Path, mode: Organize) -> Res<()> {
     write_json(&p, &f)
 }
 
+/// The guide for agents that work on the files directly, kept at `.tinynotes/AGENTS.md`: inside the
+/// hidden app folder, so it isn't a note here and Obsidian doesn't show it either.
+pub const AGENT_GUIDE: &str = include_str!("agent-guide.md");
+
+/// Earlier guides TinyNotes wrote, word for word. Add the old text here when changing the guide,
+/// so it's replaced; a guide the user edited matches none of them and is left alone.
+const PREVIOUS_AGENT_GUIDES: &[&str] = &[];
+
+pub fn agent_guide_path(root: &Path) -> PathBuf {
+    app_dir(root).join("AGENTS.md")
+}
+
+/// Writes the agent guide if it's missing or one TinyNotes wrote before. Best effort: a folder
+/// that can't be written (read-only, offline drive) just goes without it.
+pub fn write_agent_guide(root: &Path) {
+    if !root.is_dir() { return; }
+    let p = agent_guide_path(root);
+    match fs::read_to_string(&p) {
+        Ok(s) if s == AGENT_GUIDE || !PREVIOUS_AGENT_GUIDES.contains(&s.as_str()) => return,
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return,
+        _ => {}
+    }
+    if fs::symlink_metadata(app_dir(root)).is_ok_and(|m| m.file_type().is_symlink()) { return; }
+    let _ = fs::create_dir_all(app_dir(root));
+    let _ = atomic_write(&p, AGENT_GUIDE);
+}
+
 pub fn agent_prompt(root: &Path) -> String {
     format!(
-        "Organize my notes in {} for TinyNotes. Suggest 5 to 12 topics, with subtopics where they help (write a subtopic as Parent/Child), and show me the plan first. Then add topics: [...] to each file's front matter properties. A note can have more than one topic. Keep every other property and all note text as it is. Don't move or rename files.",
+        "Organize my notes in {} for TinyNotes. Read .tinynotes/AGENTS.md there first. Suggest 5 to 12 topics, with subtopics where they help (write a subtopic as Parent/Child), and show me the plan first. Then add topics: [...] to each file's front matter properties. A note can have more than one topic. Keep every other property and all note text as it is. Don't move or rename files.",
         root.display()
     )
 }
@@ -488,6 +506,7 @@ fn read_note_file(root: &Path, rel: &str, modified: i64) -> Note {
 
 impl Library {
     pub fn load(root: &Path) -> Library {
+        write_agent_guide(root);
         let mut lib = Library { root: root.to_path_buf(), notes: Vec::new(), organize: None, saved_topics: Vec::new(), stamps: HashMap::new(), unreported: Changes::default() };
         lib.refresh();
         lib
@@ -536,7 +555,7 @@ impl Library {
         // A settings file that can't be read right now keeps what was last read from it.
         let organize = organize.unwrap_or(self.organize);
         let saved = topics.unwrap_or_else(|_| self.saved_topics.clone());
-        if organize != self.organize || saved.len() != self.saved_topics.len() || saved.iter().zip(&self.saved_topics).any(|(a, b)| a.name != b.name || a.color != b.color || a.icon != b.icon) {
+        if organize != self.organize || saved.len() != self.saved_topics.len() || saved.iter().zip(&self.saved_topics).any(|(a, b)| a.name != b.name || a.icon != b.icon) {
             changes.settings = true;
         }
         self.organize = organize;
@@ -581,10 +600,8 @@ impl Library {
             let parent = name.rsplit_once('/').map(|(p, _)| p.to_string());
             let label = name.rsplit('/').next().unwrap_or(&name).to_string();
             let saved = self.saved_topics.iter().find(|s| s.name.eq_ignore_ascii_case(&name));
-            let color = saved.and_then(|s| s.color.clone())
-                .unwrap_or_else(|| color_for(name.split('/').next().unwrap_or(&name)));
             let icon = saved.and_then(|s| s.icon.clone());
-            Topic { count: counts.get(&key).copied().unwrap_or(0), name, label, parent, color, icon }
+            Topic { count: counts.get(&key).copied().unwrap_or(0), name, label, parent, icon }
         }).collect();
         // Display parents with the same spelling as the parent entry.
         let display: HashMap<String, String> = out.iter().map(|t| (t.name.to_lowercase(), t.name.clone())).collect();
@@ -889,7 +906,7 @@ impl Library {
         let mut saved = self.read_topics()?;
         match saved.iter_mut().find(|s| s.name.eq_ignore_ascii_case(&name)) {
             Some(s) => s.icon = icon.map(String::from),
-            None => saved.push(SavedTopic { name, icon: icon.map(String::from), ..Default::default() }),
+            None => saved.push(SavedTopic { name, icon: icon.map(String::from) }),
         }
         self.save_topics(saved)
     }
@@ -1136,6 +1153,29 @@ pub mod tests {
         lib.remove_topic("Work").unwrap();
         assert_eq!(lib.get(rel).unwrap().topics, vec!["Launches"]);
         assert!(!lib.topics().iter().any(|t| t.name.starts_with("Work")));
+    }
+
+    #[test]
+    fn agent_guide_is_written_kept_current_and_left_alone_once_edited() {
+        let root = temp_library(&[("A.md", "a")]);
+        let lib = Library::load(&root);
+        let p = agent_guide_path(&root);
+        assert_eq!(fs::read_to_string(&p).unwrap(), AGENT_GUIDE);
+        // It's in the hidden app folder, so it isn't a note.
+        assert!(lib.notes.iter().all(|n| !n.path.contains("AGENTS")));
+        assert!(AGENT_GUIDE.contains("topics") && AGENT_GUIDE.contains("conflicts/"));
+        // The user's own edits stay.
+        fs::write(&p, "my rules").unwrap();
+        Library::load(&root);
+        assert_eq!(fs::read_to_string(&p).unwrap(), "my rules");
+        // topics.json from before topic colors were cut still reads, keeping the icon.
+        fs::write(root.join(".tinynotes/topics.json"), r##"{"topics":[{"name":"Old","color":"#246d93","icon":"flag"}]}"##).unwrap();
+        let t = Library::load(&root).topics().into_iter().find(|t| t.name == "Old").unwrap();
+        assert_eq!(t.icon.as_deref(), Some("flag"));
+        // Deleted, it comes back.
+        fs::remove_file(&p).unwrap();
+        Library::load(&root);
+        assert_eq!(fs::read_to_string(&p).unwrap(), AGENT_GUIDE);
     }
 
     #[test]

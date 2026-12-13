@@ -399,7 +399,7 @@ fn changed(app: &AppHandle) {
 
 /// Tells every window which notes changed, so a sticky note showing another note can skip it,
 /// and the main window can update without re-reading everything. `all` means more than these
-/// notes changed (topic colors, the organize mode), so everything is read again.
+/// notes changed (saved topics, the organize mode), so everything is read again.
 fn changed_notes(app: &AppHandle, paths: &[String], all: bool) {
     let _ = app.emit("notes-changed", json!({ "paths": if all { Value::Null } else { json!(paths) } }));
 }

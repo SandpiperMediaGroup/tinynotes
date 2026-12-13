@@ -41,10 +41,13 @@ folder…**). The choice is stored in `~/.tinynotes/library` and is shared with 
 If the folder has notes but no topics, TinyNotes offers three ways to organize it. If the user picks
 **Ask your agent**, they will hand you a prompt like this one:
 
-> Organize my notes in <folder> for TinyNotes. Suggest 5 to 12 topics, with subtopics where they help
+> Organize my notes in <folder> for TinyNotes. Read .tinynotes/AGENTS.md there first. Suggest 5 to 12 topics, with subtopics where they help
 > (write a subtopic as Parent/Child), and show me the plan first. Then add topics: [...] to each
 > file's front matter properties. A note can have more than one topic. Keep every other property and
 > all note text as it is. Don't move or rename files.
+
+`.tinynotes/AGENTS.md` in the notes folder explains the file conventions (topics, properties, the
+app folder) for agents working on the files directly; TinyNotes writes it when it opens the folder.
 
 Show the plan, wait for approval, then edit only the `topics` property (directly, or with
 `update_note` and `add_topics`).

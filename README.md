@@ -230,7 +230,10 @@ agent: claude-code
 | `starred: true` | Shows in Starred |
 | `agent:` | Which agent created the note; none means you did |
 
-Topics with no notes yet are kept in `<folder>/.tinynotes/topics.json`. If a note changes on disk
+Topics with no notes yet are kept in `<folder>/.tinynotes/topics.json`. For agents that work on
+the files without the MCP server, TinyNotes writes a short guide to these conventions at
+`<folder>/.tinynotes/AGENTS.md`; it stays hidden in the app and in Obsidian, and if you edit it,
+TinyNotes leaves your version alone. If a note changes on disk
 while you're editing it, TinyNotes keeps the other version in `<folder>/.tinynotes/conflicts/`
 instead of overwriting it. Local settings stay in `~/.tinynotes`; sync the notes folder, not that
 settings folder. See [the library format](specs/001-notes-app/contracts/library-format.md).
