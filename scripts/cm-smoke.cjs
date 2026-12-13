@@ -59,6 +59,23 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
     await page.keyboard.type(' Ship it.');
     await saved(page, /Ship it\./);
     assert.equal(await raw(page), before.replace('#launch\n', '#launch Ship it.\n'));
+    // A new empty line is as tall as it will be once typed on, so the text below doesn't move.
+    // Enter once, or twice to start a new paragraph.
+    for (const [after, presses] of [1, 2].map(n => ['Ship it.', n])) {
+      const yBelow = () => page.evaluate(() => document.querySelector('#editor .cm-content').getBoundingClientRect().bottom
+        + ([...document.querySelectorAll('.cm-line')].find(l => l.textContent === 'Order of events')?.getBoundingClientRect().top || 0));
+      await lineOf(page, after).click();
+      await lineEnd(page);
+      for (let i = 0; i < presses; i++) await page.keyboard.press('Enter');
+      await page.waitForTimeout(100);
+      const y1 = await yBelow();
+      await page.keyboard.type('x');
+      await page.waitForTimeout(100);
+      assert.equal(await yBelow(), y1, `typing on a new line after "${after}" (${presses} Enter) moves nothing below`);
+      for (let i = 0; i <= presses; i++) await page.keyboard.press('Backspace');
+    }
+    await saved(page, /#launch Ship it\.\n\n## Order/);
+    assert.equal(await raw(page), before.replace('#launch\n', '#launch Ship it.\n'));
     // Rich text (the default): no symbols even on the caret's line.
     assert.ok(!(await lineOf(page, 'Everything we decided').textContent()).includes('[['));
     await page.screenshot({ path: path.join(out, '02-rich.png') });

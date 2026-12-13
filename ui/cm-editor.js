@@ -965,6 +965,7 @@
 
     // Obsidian syntax the CommonMark parser doesn't know: [[wikilinks]], #tags, ==highlights==.
     const inCode = pos => codeRanges.some(([f, t]) => pos >= f && pos < t);
+    const blank = n => { const ln = doc.line(n); return !ln.text.trim() && !inCode(ln.from) && !inCovered(ln.from); };
     for (let l = 1; l <= doc.lines; l++) {
       const ln = doc.line(l);
       if (inCovered(ln.from)) continue;
@@ -996,10 +997,17 @@
         add(from, to, mark('cm-highlight'));
         if (!on) { add(from, from + 2, hide); add(to - 2, to, hide); }
       }
-      // Blank lines between blocks are small gaps, like paragraph spacing. They stay that size with the
-      // caret on them, so clicking one doesn't push the text below down; typing there makes a full line.
-      // The browser's caret would shrink to the gap, so a gap with the caret draws a full-size one.
-      if (!s.trim() && !inCode(ln.from)) add(ln.from, ln.from, line(!caretLines.has(l) ? 'cm-gap' : headLines.has(l) ? 'cm-gap cm-gap-caret cm-gap-head' : 'cm-gap cm-gap-caret'));
+      // A blank line right before a block is a small gap, like paragraph spacing. It stays that size with
+      // the caret on it, so clicking one doesn't push the text below down. Any other blank line (one of
+      // several in a row) is as tall as a line of text, and so is the blank line the caret is on, while the
+      // one above it becomes the gap: typing there turns it into a line of text without moving what's below.
+      // The file's final newline stays out of sight unless the caret is there. The browser's caret would
+      // shrink to a gap, so a gap with the caret draws a full-size one.
+      if (blank(l)) {
+        const last = l === doc.lines, nextBlank = !last && blank(l + 1);
+        const full = headLines.has(l) ? last || nextBlank : nextBlank && !headLines.has(l + 1);
+        if (!full) add(ln.from, ln.from, line(!caretLines.has(l) ? 'cm-gap' : headLines.has(l) ? 'cm-gap cm-gap-caret cm-gap-head' : 'cm-gap cm-gap-caret'));
+      }
     }
 
     decos.sort((a, b) => a.from - b.from || a.value.startSide - b.value.startSide);
