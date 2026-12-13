@@ -32,11 +32,17 @@ const saved = (page, re) => page.waitForFunction(([p, src]) => new RegExp(src).t
     const words0 = await page.locator('#note-status').textContent();
     assert.match(words0, /\d+ words?/);
     assert.match(words0, /\d+ characters?/);
+    await page.evaluate(() => {
+      const counts = tinyEditor.counts.bind(tinyEditor);
+      testState.counts = 0;
+      tinyEditor.counts = () => { testState.counts++; return counts(); };
+    });
 
     // [[ opens a list of notes; Enter links the highlighted one.
     await page.locator('.cm-line', { hasText: 'Everything we decided' }).first().click();
     await page.keyboard.press('End');
     await page.keyboard.type(' See [[Redi');
+    assert.equal(await page.evaluate(() => testState.counts), 0, 'word count waits for a pause');
     await page.waitForSelector('.link-suggest:not([hidden])');
     assert.match(await page.locator('.link-suggest .opt').first().textContent(), /Redirect map/);
     await page.screenshot({ path: path.join(out, '01-link-list.png') });
@@ -97,6 +103,103 @@ const saved = (page, re) => page.waitForFunction(([p, src]) => new RegExp(src).t
     await page.waitForFunction(() => document.querySelector('#title').textContent === 'Garden plan');
     assert.ok(await page.evaluate(() => !!testState.files['Garden plan.md']));
     assert.ok(await page.locator('#search-box').isHidden());
+
+    // Composition confirmation is for the input method only, even on a webview that
+    // only signals 229. A handled shortcut must not also run at document level.
+    const candidateKeys = async selector => {
+      assert.ok(await page.locator(selector).evaluate(el => {
+        const keys = [{ key: 'Enter', isComposing: true }, { key: 'Escape', keyCode: 229 },
+          { key: 'ArrowDown', isComposing: true }, { key: 'n', isComposing: true, ctrlKey: true },
+          { key: 'k', ctrlKey: true, altKey: true, modifierAltGraph: true }];
+        const pass = keys.every(opts => el.dispatchEvent(new KeyboardEvent('keydown', { ...opts, bubbles: true, cancelable: true })));
+        el.addEventListener('keydown', e => e.preventDefault(), { once: true });
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+        return pass && document.activeElement === el;
+      }), selector + ' keeps candidate keys');
+    };
+    await page.locator('#title').focus();
+    await candidateKeys('#title');
+    await page.evaluate(() => {
+      const t = document.getElementById('title');
+      getSelection().setBaseAndExtent(t.firstChild, 1, t.firstChild, 5);
+      testState.menu('commands');
+    });
+    await candidateKeys('#commands-input');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await page.evaluate(() => [document.activeElement.id, getSelection().toString()]), ['title', 'arde']);
+    for (const mod of ['Control', 'Meta']) for (const key of ['b', 'i', 'u']) await page.keyboard.press(mod + '+' + key);
+    assert.equal(await page.locator('#title *').count(), 0);
+    assert.ok(await page.locator('#title').evaluate(t => {
+      const dt = new DataTransfer(); dt.setData('text/html', '<b>rich</b>'); dt.setData('text/plain', 'plain');
+      const blocked = !t.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      t.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      return blocked && t.textContent === 'Gplainn plan' && !t.children.length;
+    }));
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Some text');
+    await page.evaluate(() => {
+      tinyEditor.view.dispatch({ selection: { anchor: 1, head: 4 } });
+      tinyEditor.cmd('link');
+    });
+    await candidateKeys('#picker-input');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await page.evaluate(() => [tinyEditor.view.hasFocus, getSelection().toString()]), [true, 'ome']);
+    await page.evaluate(() => testState.menu('find-note'));
+    await candidateKeys('#find-input');
+    await page.locator('#replace-input').focus();
+    await candidateKeys('#replace-input');
+    await page.keyboard.press('Escape');
+    await page.click('#add-topic');
+    await candidateKeys('#new-topic-name');
+    await page.keyboard.press('Escape');
+    await page.locator('.topic-row[data-topic="Reading"]').click({ button: 'right' });
+    await page.click('#topic-menu [data-action="rename"]');
+    await candidateKeys('.rename-input');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+      tinyEditor.view.focus();
+      tinyEditor.view.dispatch({ selection: { anchor: 4 } });
+      testState.menu('find');
+    });
+    await page.fill('#search', 'Books');
+    await page.keyboard.press('ArrowDown');
+    await page.waitForFunction(() => document.getElementById('title').textContent === 'Books');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => tinyEditor.view.hasFocus && tinyEditor.view.state.selection.main.head === 4);
+    assert.equal(await page.textContent('#title'), 'Gplainn plan');
+    await page.evaluate(() => testState.menu('mode:code'));
+    await page.waitForSelector('#raw:not([hidden])');
+    await page.setViewportSize({ width: 480, height: 720 });
+    await page.locator('#raw').evaluate(t => { t.focus(); t.setSelectionRange(2, 5, 'backward'); });
+    await page.keyboard.press('Control+k');
+    await candidateKeys('#search');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await page.locator('#raw').evaluate(t => [t === document.activeElement, t.selectionStart, t.selectionEnd, t.selectionDirection]),
+      [true, 2, 5, 'backward']);
+    // Enter before the debounce, followed by slow search and read replies in compact Code.
+    await page.keyboard.press('Control+k');
+    await page.evaluate(() => { testState.searchDelay = 140; testState.readDelay = 180; });
+    await page.fill('#search', 'Books');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    assert.ok(await page.locator('#search:focus').count(), 'search retains focus during lookup');
+    await page.waitForSelector('#raw:focus');
+    assert.equal(await page.textContent('#title'), 'Books');
+    await page.keyboard.type('New ');
+    assert.match(await page.inputValue('#raw'), /New /);
+    await page.keyboard.press('Control+k');
+    await page.fill('#search', 'Redirect map');
+    await page.keyboard.press('Enter');
+    await page.fill('#search', 'No such note');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.create-row');
+    assert.ok(await page.locator('#search:focus').count(), 'no match never focuses the previous note');
+    await page.locator('.create-row').click();
+    await page.waitForSelector('#raw:focus');
+    assert.equal(await page.textContent('#title'), 'No such note');
+    await page.locator('#title').focus();
+    await page.keyboard.press('Enter');
+    assert.ok(await page.locator('#raw:focus').isVisible());
 
     assert.deepEqual(errors, []);
     console.log(`touches smoke: ok, screenshots in ${out}`);

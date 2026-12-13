@@ -37,6 +37,8 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
     assert.equal(await page.locator('#editor .check[aria-checked="true"]').count(), 1);
     assert.equal(await page.locator('#editor .cm-opaque table').count(), 1);
     assert.equal(await page.locator('#editor .cm-opaque .callout-title').textContent(), 'Rollback');
+    assert.equal(await page.locator('.cm-table button[title]').count(), 0);
+    assert.equal(await page.locator('.cm-table button[aria-label]').count(), 4);
     await page.screenshot({ path: path.join(out, '01-preview.png') });
     // The text stays in the note's column, and clicking a blank line doesn't push text down.
     const widths = await page.evaluate(() => [document.querySelector('#editor').clientWidth, document.querySelector('#editor .cm-content').getBoundingClientRect().width]);
@@ -54,7 +56,7 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
 
     // Typing changes only what you typed; the rest of the file stays byte-for-byte.
     const before = await raw(page);
-    await lineOf(page, 'Everything we decided').click();
+    await lineOf(page, 'Everything we decided').click({ position: { x: 4, y: 8 } });
     await lineEnd(page);
     await page.keyboard.type(' Ship it.');
     await saved(page, /Ship it\./);
@@ -65,7 +67,7 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
     // Markdown style: the caret's line shows its syntax.
     await page.click('#note-actions');
     await page.click('#note-menu [data-mode="markdown"]');
-    await lineOf(page, 'Everything we decided').click();
+    await lineOf(page, 'Everything we decided').click({ position: { x: 4, y: 8 } });
     assert.ok((await lineOf(page, 'Everything we decided').textContent()).includes('[[Redirect map]]'));
     await page.screenshot({ path: path.join(out, '03-markdown.png') });
     // Code style: the whole file, front matter included.
@@ -113,6 +115,21 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
     // Tables edit in place: clicking a cell keeps the grid, typing changes only that row's text.
     const tableBefore = await raw(page);
     await page.locator('#editor .cm-table td', { hasText: 'Redirects' }).click();
+    assert.deepEqual(await page.evaluate(() => {
+      const c = document.activeElement, before = tinyEditor.markdown(), old = c.textContent;
+      c.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      c.textContent = '候補';
+      c.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+      const keys = ['Enter', 'Tab', 'ArrowDown', 'Escape', 'b'].every(key =>
+        c.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: key === 'b', bubbles: true, cancelable: true })));
+      const unchanged = tinyEditor.markdown() === before && document.activeElement === c;
+      c.textContent = '確定';
+      c.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+      const committed = tinyEditor.markdown().includes('確定');
+      c.textContent = old;
+      c.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      return [keys, unchanged, committed];
+    }), [true, true, true]);
     assert.ok(!(await page.locator('#editor .cm-content').textContent()).includes('| Who |'), 'no Markdown shown');
     await lineEnd(page);
     await page.keyboard.type(' and DNS');
@@ -334,6 +351,61 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
     await typed(['Nice', '!Enter', '-'], 'Nice\n-', 'Dash under a line');
     assert.equal(await page.locator('.cm-line', { hasText: /^-\.$/ }).count(), 1, 'the dash shows');
 
+    // Incomplete syntax stays visible and editable both on open and on deleting a label.
+    assert.deepEqual(await page.evaluate(() => {
+      const e = tinyEditor, v = e.view, results = [];
+      for (const reveal of [false, true]) {
+        e.setReveal(reveal);
+        e.load('[[]] [](https://example.com)', '');
+        results.push(v.contentDOM.textContent);
+        e.load('[[a]] [b](https://example.com)', '');
+        for (const from of [7, 2]) v.dispatch({ changes: { from, to: from + 1 } });
+        v.dispatch({ changes: { from: v.state.doc.length, insert: '!' } });
+        results.push(v.contentDOM.textContent);
+      }
+      return results;
+    }), Array(2).fill(['[[]] [](https://example.com)', '[[]] [](https://example.com)!']).flat());
+
+    // Measure splitter input, not wall clock. A local edit or selection must not rescan 5,000 rows.
+    assert.ok(await page.evaluate(() => {
+      const e = tinyEditor, split = TinyMarkdown.split;
+      e.setReveal(false);
+      let state = e.makeState('- [ ] **hello** [[test]]\n'.repeat(5000)), largest = 0;
+      TinyMarkdown.split = text => { largest = Math.max(largest, text.length); return split(text); };
+      try {
+        state = state.update({ changes: { from: 12, insert: 'x' }, selection: { anchor: 13 } }).state;
+        state.update({ selection: { anchor: 42 } }).state;
+        return largest > 0 && largest < 500;
+      } finally { TinyMarkdown.split = split; }
+    }), 'local preview work');
+    // The syntax past the initial foreground parse arrives without another keystroke.
+    await page.evaluate(() => tinyEditor.load('line\n\n'.repeat(900) + '**later**', ''));
+    await page.waitForFunction(() => {
+      const s = tinyEditor.view.state;
+      if (CM.syntaxTree(s).length < s.doc.length) return false;
+      return s.facet(CM.EditorView.decorations).some(set => {
+        let bold = false;
+        set.between(s.doc.length - 9, s.doc.length, (a, b, d) => { if (d.spec.class === 'cm-strong') bold = true; });
+        return bold;
+      });
+    });
+
+    // A formatted web fragment and Word list, with metadata and unsafe URLs discarded.
+    const paste = (html, reveal = false) => page.evaluate(({ html, reveal }) => {
+      const e = tinyEditor, v = e.view;
+      e.setReveal(reveal); e.load('before X after', '');
+      v.dispatch({ selection: { anchor: 7, head: 8 } });
+      const dt = new DataTransfer();
+      dt.setData('text/plain', 'literal'); dt.setData('text/html', html);
+      v.contentDOM.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      return e.markdown();
+    }, { html, reveal });
+    const fragment = '<h2>Plan</h2><p><strong>Bold</strong> and <i>italic</i> <a href="https://example.org">link</a></p>' +
+      '<ul><li>one</li><li>two</li></ul><ol start="3"><li>three</li></ol>';
+    assert.equal(await paste(fragment), 'before \n\n## Plan\n\n**Bold** and *italic* [link](https://example.org)\n\n- one\n- two\n\n3. three\n\n after');
+    assert.equal(await paste(fragment, true), 'before literal after');
+    assert.equal(await paste('<style>noise</style><p class="MsoListParagraph">·&nbsp;<span style="font-weight:700">item</span></p>' +
+      '<p style="mso-list:l0 level1 lfo1">·&nbsp;<a data-md="bad" href="javascript:void(0)">label</a></p>'), 'before \n\n- **item**\n- label\n\n after');
     assert.deepEqual(errors, []);
     console.log('cm smoke: ok, screenshots in', out);
   } finally {

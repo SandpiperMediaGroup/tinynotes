@@ -35,6 +35,10 @@ const sample = { topics: [], icons: {}, files: { 'A.md': { ago: 1000, raw: 'Hell
     assert.ok(await page.isVisible('text=Search every note'));
 
     // Arrow keys move between sections.
+    assert.ok(await page.evaluate(() => ['Escape', 'ArrowDown'].every(key =>
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing: true, bubbles: true, cancelable: true })))));
+    assert.equal(await current(), 'shortcuts');
+    assert.equal(await page.locator('#win-controls button[title]').count(), 0);
     await page.keyboard.press('ArrowDown');
     assert.equal(await current(), 'agents');
     await page.keyboard.press('ArrowUp');

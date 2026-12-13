@@ -5,7 +5,7 @@
   if (!window.CM) return;
   const {
     EditorState, StateField, StateEffect, EditorView, Decoration, WidgetType, keymap, history, historyKeymap, defaultKeymap,
-    indentWithTab, syntaxTree, ensureSyntaxTree, markdown, markdownLanguage, markdownKeymap, Strikethrough, Table,
+    indentWithTab, syntaxTree, markdown, markdownLanguage, markdownKeymap, Strikethrough, Table,
     TaskList, EditorSelection, Prec,
   } = window.CM;
   const M = window.TinyMarkdown;
@@ -30,12 +30,12 @@
   // ---- widgets ----
 
   class CheckWidget extends WidgetType {
-    constructor(checked, pos) { super(); this.checked = checked; this.pos = pos; }
-    eq(o) { return o.checked === this.checked && o.pos === this.pos; }
+    constructor(checked, offset) { super(); this.checked = checked; this.offset = offset; }
+    eq(o) { return o.checked === this.checked && o.offset === this.offset; }
     toDOM() {
       const s = document.createElement('span');
       s.className = 'cm-check-wrap';
-      s.innerHTML = `<span class="check" data-pos="${this.pos}" role="checkbox" aria-checked="${this.checked}"></span>`;
+      s.innerHTML = `<span class="check" data-offset="${this.offset}" role="checkbox" aria-checked="${this.checked}"></span>`;
       return s;
     }
     ignoreEvent() { return false; }
@@ -53,12 +53,11 @@
 
   /** A block the classic engine also shows read-only (tables, callouts, embeds, math, HTML). */
   class BlockWidget extends WidgetType {
-    constructor(block, from) { super(); this.block = block; this.from = from; }
-    eq(o) { return o.block.src === this.block.src && o.from === this.from; }
+    constructor(block) { super(); this.block = block; }
+    eq(o) { return o.block.src === this.block.src && o.block.kind === this.block.kind; }
     toDOM() {
       const d = document.createElement('div');
       d.className = 'cm-opaque';
-      d.dataset.from = this.from;
       d.innerHTML = M.render(this.block).replace(/ contenteditable="false"/g, '');
       return d;
     }
@@ -160,7 +159,12 @@
     wire(d, view) {
       d._view = view;
       d.addEventListener('mousedown', e => { e.stopPropagation(); if (e.target.closest('.cm-grip, .cm-add')) e.preventDefault(); });
-      d.addEventListener('input', e => { const c = e.target.closest?.('th, td'); if (c) T.commit(d, c); });
+      const commit = e => {
+        const c = e.target.closest?.('th, td');
+        if (c && !e.isComposing && !view._tn.opts.composing?.()) T.commit(d, c);
+      };
+      d.addEventListener('input', commit);
+      d.addEventListener('compositionend', commit);
       d.addEventListener('keydown', e => T.key(d, e));
       d.addEventListener('contextmenu', e => T.cellMenu(d, e));
       d.addEventListener('paste', e => T.paste(d, e));
@@ -198,8 +202,8 @@
           tr.appendChild(cell);
         }
       });
-      const grip = kind => { const b = el('button', `cm-grip cm-grip-${kind}`, kind === 'col' ? DOTS_H : DOTS_V); b.type = 'button'; b.tabIndex = -1; b.dataset.kind = kind; b.title = kind === 'col' ? 'Column' : 'Row'; return b; };
-      const add = kind => { const b = el('button', `cm-add cm-add-${kind}`, PLUS); b.type = 'button'; b.tabIndex = -1; b.dataset.kind = kind; b.title = kind === 'col' ? 'Add column' : 'Add row'; return b; };
+      const grip = kind => { const b = el('button', `cm-grip cm-grip-${kind}`, kind === 'col' ? DOTS_H : DOTS_V); b.type = 'button'; b.tabIndex = -1; b.dataset.kind = kind; b.ariaLabel = kind === 'col' ? 'Column' : 'Row'; return b; };
+      const add = kind => { const b = el('button', `cm-add cm-add-${kind}`, PLUS); b.type = 'button'; b.tabIndex = -1; b.dataset.kind = kind; b.ariaLabel = kind === 'col' ? 'Add column' : 'Add row'; return b; };
       d.replaceChildren(table, grip('col'), grip('row'), add('col'), add('row'));
       table.addEventListener('scroll', () => d._hover && T.hover(d, T.cellAt(d, d._hover.r, d._hover.c)));
       d._hover = null;
@@ -360,6 +364,7 @@
     },
 
     key(d, e) {
+      if (e.altKey || e.defaultPrevented) return;
       const cell = e.target.closest?.('th, td');
       if (!cell) return;
       const r = +cell.dataset.r, c = +cell.dataset.c;
@@ -793,12 +798,11 @@
 
   /** An inline image embed, shown in place of its Markdown. */
   class ImageWidget extends WidgetType {
-    constructor(md, from) { super(); this.md = md; this.from = from; }
+    constructor(md) { super(); this.md = md; }
     eq(o) { return o.md === this.md; }
     toDOM() {
       const d = document.createElement('span');
       d.className = 'cm-img embed-img';
-      d.dataset.from = this.from;
       d.innerHTML = M.imgTag(M.imageOf(this.md));
       return d;
     }
@@ -813,9 +817,9 @@
   const mark = (cls, attrs) => Decoration.mark({ class: cls, attributes: attrs });
 
   /** Block ranges from the classic splitter, so both engines agree on what a block is. */
-  function blocksOf(text) {
+  function blocksOf(text, offset) {
     const parts = M.split(text);
-    let pos = parts.lead.length;
+    let pos = offset + parts.lead.length;
     return parts.blocks.map((b, i) => {
       const r = { ...b, from: pos, to: pos + b.src.length };
       pos = r.to + (parts.seps[i] || '').length;
@@ -837,32 +841,32 @@
     update: (v, tr) => { for (const e of tr.effects) if (e.is(setReveal)) v = e.value; return v; },
   });
 
-  function build(state) {
+  function build(state, tree, start, end) {
     const doc = state.doc;
-    const text = doc.toString();
-    const caretLines = new Set(), headLines = new Set();
+    const firstLine = doc.lineAt(start).number, lastLine = doc.lineAt(end).number;
+    const blocks = [];
+    const caretLines = [], headLines = new Set();
     if (state.field(focused, false)) for (const r of state.selection.ranges) {
-      for (let l = doc.lineAt(r.from).number; l <= doc.lineAt(r.to).number; l++) caretLines.add(l);
+      caretLines.push([doc.lineAt(r.from).from, doc.lineAt(r.to).to]);
       if (r.empty) headLines.add(doc.lineAt(r.head).number);
     }
     // Lines whose syntax shows. Tables, callouts and code fences still open as source under the caret
     // in rich text, because there is no other way to edit them.
-    const active = state.field(reveal, false) ? caretLines : new Set();
+    const showSyntax = state.field(reveal, false);
     const hidden = [];
-    const isActive = (from, to = from) => {
-      for (let l = doc.lineAt(from).number; l <= doc.lineAt(to).number; l++) if (active.has(l)) return true;
-      return false;
-    };
+    const caretIn = (from, to) => caretLines.some(([a, b]) => a <= to && b >= from);
     const decos = [];
     const add = (from, to, d) => {
-      if (to < from) return;
+      if (from < start || from > end || to < from || (from === to && !d.point)) return;
       decos.push(d.range(from, to));
       if (d.spec.widget || d === hide) { if (to > from) hidden.push(Decoration.mark({}).range(from, to)); }
     };
     const covered = []; // ranges replaced by block widgets; nothing else is decorated inside them
 
-    const caretIn = (from, to) => { for (let l = doc.lineAt(from).number; l <= doc.lineAt(to).number; l++) if (caretLines.has(l)) return true; return false; };
-    for (const b of blocksOf(text)) {
+    for (const b of blocksOf(doc.sliceString(start, end), start)) {
+      // Retain boundaries even while the block is open for editing.
+      if (OPAQUE.has(b.kind) || b.kind === 'fence' || b.kind === 'quote')
+        blocks.push(Decoration.mark({}).range(b.from, b.to));
       // Tables always stay a grid you type into; only the Code style shows their Markdown.
       if (b.kind === 'table') {
         if (!isTableSrc(b.src)) continue; // pipes without a delimiter row are just text
@@ -871,19 +875,19 @@
         continue;
       }
       if (!OPAQUE.has(b.kind) || caretIn(b.from, b.to)) continue;
-      add(b.from, b.to, Decoration.replace({ widget: new BlockWidget({ kind: b.kind, src: b.src }, b.from), block: true }));
+      add(b.from, b.to, Decoration.replace({ widget: new BlockWidget({ kind: b.kind, src: b.src }), block: true }));
       covered.push([b.from, b.to]);
     }
     const inCovered = pos => covered.some(([f, t]) => pos >= f && pos <= t);
 
-    const tree = ensureSyntaxTree(state, doc.length, 200) || syntaxTree(state);
     const codeRanges = [];
     tree.iterate({
+      from: start, to: end,
       enter: node => {
         const { name, from, to } = node;
         // The document itself starts where a table at the very top does; only skip what's inside.
         if (name !== 'Document' && inCovered(from)) return false;
-        const on = isActive(from, to);
+        const on = showSyntax && caretIn(from, to);
         switch (name) {
           case 'ATXHeading1': case 'ATXHeading2': case 'ATXHeading3': case 'ATXHeading4': case 'ATXHeading5': case 'ATXHeading6':
             add(doc.lineAt(from).from, doc.lineAt(from).from, line('cm-h cm-h' + name.slice(-1)));
@@ -925,7 +929,7 @@
           case 'Link': {
             const url = node.node.getChild('URL');
             const marks = node.node.getChildren('LinkMark');
-            if (!url || marks.length < 2) break;
+            if (!url || marks.length < 2 || marks[0].to >= marks[1].from) break;
             const href = doc.sliceString(url.from, url.to);
             add(marks[0].to, marks[1].from, mark('cm-link', { 'data-href': href }));
             if (!on) { add(marks[0].from, marks[0].to, hide); add(marks[1].from, to, hide); }
@@ -949,7 +953,7 @@
               if (checked) add(taskMarker.to, doc.lineAt(taskMarker.to).to, mark('cm-task-done'));
               if (!on) {
                 const end = doc.sliceString(taskMarker.to, taskMarker.to + 1) === ' ' ? taskMarker.to + 1 : taskMarker.to;
-                add(listMark.from, end, Decoration.replace({ widget: new CheckWidget(checked, taskMarker.from) }));
+                add(listMark.from, end, Decoration.replace({ widget: new CheckWidget(checked, taskMarker.from - listMark.from) }));
               } else add(listMark.from, taskMarker.to, mark('cm-syntax'));
             } else if (ordered) {
               add(listMark.from, listMark.to, mark('cm-ol-mark'));
@@ -965,15 +969,16 @@
 
     // Obsidian syntax the CommonMark parser doesn't know: [[wikilinks]], #tags, ==highlights==.
     const inCode = pos => codeRanges.some(([f, t]) => pos >= f && pos < t);
-    for (let l = 1; l <= doc.lines; l++) {
+    for (let l = firstLine; l <= lastLine; l++) {
       const ln = doc.line(l);
       if (inCovered(ln.from)) continue;
-      const on = active.has(l);
+      const on = showSyntax && caretIn(ln.from, ln.to);
       const s = ln.text;
       for (const m of s.matchAll(/(!?)\[\[([^\]|#\n]*)(#[^\]|\n]*)?(?:\|([^\]\n]+))?\]\]/g)) {
         const from = ln.from + m.index, to = from + m[0].length;
         if (inCode(from) || m[1]) continue;
         const target = (m[2] + (m[3] || '')).trim();
+        if (!target) continue;
         if (on) { add(from, to, mark('cm-wikilink', { 'data-target': target })); continue; }
         const labelFrom = m[4] ? to - 2 - m[4].length : from + 2;
         add(from, labelFrom, hide);
@@ -984,7 +989,7 @@
       for (const m of s.matchAll(/!\[\[[^\]\n]+\]\]|!\[[^\]\n]*\]\([^)\n]+\)/g)) {
         const from = ln.from + m.index, to = from + m[0].length;
         if (on || inCode(from) || !M.imageOf(m[0])) continue;
-        add(from, to, Decoration.replace({ widget: new ImageWidget(m[0], from) }));
+        add(from, to, Decoration.replace({ widget: new ImageWidget(m[0]) }));
       }
       for (const m of s.matchAll(/(^|[\s(])(#[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu)) {
         const from = ln.from + m.index + m[1].length;
@@ -999,19 +1004,81 @@
       // Blank lines between blocks are small gaps, like paragraph spacing. They stay that size with the
       // caret on them, so clicking one doesn't push the text below down; typing there makes a full line.
       // The browser's caret would shrink to the gap, so a gap with the caret draws a full-size one.
-      if (!s.trim() && !inCode(ln.from)) add(ln.from, ln.from, line(!caretLines.has(l) ? 'cm-gap' : headLines.has(l) ? 'cm-gap cm-gap-caret cm-gap-head' : 'cm-gap cm-gap-caret'));
+      if (!s.trim() && !inCode(ln.from)) add(ln.from, ln.from, line(!caretIn(ln.from, ln.to) ? 'cm-gap' : headLines.has(l) ? 'cm-gap cm-gap-caret cm-gap-head' : 'cm-gap cm-gap-caret'));
     }
 
-    decos.sort((a, b) => a.from - b.from || a.value.startSide - b.value.startSide);
-    let all = Decoration.none, atoms = Decoration.none;
-    try { all = Decoration.set(decos, true); } catch {}
-    try { atoms = Decoration.set(hidden, true); } catch {}
-    return { all, atoms };
+    return { all: decos, atoms: hidden, blocks };
+  }
+
+  function fullPreview(state) {
+    const tree = syntaxTree(state);
+    const { all, atoms, blocks } = build(state, tree, 0, state.doc.length);
+    return { tree, all: Decoration.set(all, true), atoms: Decoration.set(atoms, true), blocks: Decoration.set(blocks) };
+  }
+
+  // Expand a changed line to include syntax that can begin or end on another line.
+  // A list's items are independent. Expanding to the list itself can pull in the whole note.
+  function bounds(doc, tree, blocks, from, to, pad) {
+    let start = doc.line(Math.max(1, doc.lineAt(from).number - pad)).from;
+    let end = doc.line(Math.min(doc.lines, doc.lineAt(to).number + pad)).to;
+    for (const [pos, side] of [[start, 1], [end, -1]]) {
+      blocks.between(pos, pos, (a, b) => { start = Math.min(start, a); end = Math.max(end, b); });
+      for (let n = tree.resolve(pos, side); n; n = n.parent) {
+        if (n.name === 'Document' || n.name === 'BulletList' || n.name === 'OrderedList') continue;
+        start = Math.min(start, n.from);
+        end = Math.max(end, n.to);
+      }
+    }
+    return [doc.lineAt(start).from, doc.lineAt(end).to];
+  }
+
+  function updatePreview(value, tr) {
+    const state = tr.state, tree = syntaxTree(state), changes = tr.changes;
+    if (tr.reconfigured || tr.effects.some(e => e.is(setReveal))) return fullPreview(state);
+    const ranges = [];
+    const include = (from, to, pad = 0) => {
+      const [a, b] = bounds(tr.startState.doc, value.tree, value.blocks, from, to, pad);
+      ranges.push([changes.mapPos(a, -1), changes.mapPos(b, 1)]);
+    };
+    if (tr.docChanged) {
+      // Fence and display-math delimiters can change the interpretation of every later block.
+      let structural = false;
+      const delimiters = (doc, a, b) => doc.sliceString(doc.lineAt(a).from, doc.lineAt(b).to)
+        .match(/^(?:```+|~~~+|\$\$).*|\$\$\s*$/gm)?.join('\n');
+      changes.iterChangedRanges((a, b, c, d) => {
+        if (delimiters(tr.startState.doc, a, b) !== delimiters(state.doc, c, d)) structural = true;
+        include(a, b, 1);
+      });
+      if (structural) return fullPreview(state);
+    }
+    if (tr.selection || tr.effects.some(e => e.is(setFocus))) {
+      if (tr.startState.field(focused)) for (const r of tr.startState.selection.ranges) include(r.from, r.to);
+      if (state.field(focused)) for (const r of state.selection.ranges) ranges.push([r.from, r.to]);
+    }
+    // CodeMirror parses ahead in the background. Decorate the newly available syntax
+    // without forcing the rest of the document to parse on a keystroke.
+    if (tree.length > changes.mapPos(value.tree.length, 1))
+      ranges.push([changes.mapPos(value.tree.length, 1), tree.length]);
+    if (!ranges.length) return value;
+    const next = { tree, all: value.all.map(changes), atoms: value.atoms.map(changes), blocks: value.blocks.map(changes) };
+    const spans = ranges.map(([a, b]) => bounds(state.doc, tree, next.blocks, a, b, 0)).sort((a, b) => a[0] - b[0]);
+    for (let i = 0; i < spans.length; i++) {
+      let [start, end] = spans[i];
+      while (i + 1 < spans.length && spans[i + 1][0] <= end + 1) end = Math.max(end, spans[++i][1]);
+      const patch = build(state, tree, start, end);
+      for (const key of ['all', 'atoms', 'blocks']) {
+        next[key] = next[key].update({
+          filterFrom: start, filterTo: end, filter: from => from < start || from > end,
+          add: patch[key], sort: true,
+        });
+      }
+    }
+    return next;
   }
 
   const preview = StateField.define({
-    create: state => build(state),
-    update: (value, tr) => (tr.docChanged || tr.selection || tr.reconfigured || tr.effects.some(e => e.is(setFocus) || e.is(setReveal))) ? build(tr.state) : value,
+    create: fullPreview,
+    update: updatePreview,
     provide: f => [EditorView.decorations.from(f, v => v.all), EditorView.atomicRanges.of(view => view.state.field(f).atoms)],
   });
 
@@ -1065,7 +1132,7 @@
     e.preventDefault();
     e.clipboardData.clearData();
     e.clipboardData.setData('text/plain', md);
-    e.clipboardData.setData('text/html', html);
+    e.clipboardData.setData('text/html', html + '<!--TinyNotes-->');
     if (cut && !view.state.readOnly) view.dispatch({ changes: ranges, scrollIntoView: true, userEvent: 'delete.cut' });
     // Images from the notes folder go along once they're read (the app copies again with them).
     if (C.hasLocalImages(md)) view.dom.dispatchEvent(new CustomEvent('tiny-rich-copy', { bubbles: true, detail: md }));
@@ -1207,6 +1274,11 @@
         dispatch: (tr, view) => {
           // A read-only note (not UTF-8 text) never changes, whatever asks.
           if (this.readOnly && tr.docChanged && !this.loading) return;
+          if (tr.docChanged && this.find) {
+            const f = this.find;
+            const start = f.dirtyFrom ?? f.ranges[f.index]?.[0] ?? 0;
+            f.dirtyFrom = tr.changes.mapPos(start, 1);
+          }
           view.update([tr]);
           this.trackSlash(tr);
           if (tr.docChanged && !this.loading) this.changed();
@@ -1247,7 +1319,7 @@
           keymap.of([...markdownKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
           // "[] " at the start of a line becomes a checklist item, as the shortcuts guide says.
           EditorView.inputHandler.of((view, from, to, text) => {
-            if (text !== ' ' || from !== to) return false;
+            if (text !== ' ' || from !== to || this.opts.composing?.()) return false;
             const ln = view.state.doc.lineAt(from);
             const before = view.state.doc.sliceString(ln.from, from);
             const m = /^(\s*)\[ ?\]$/.exec(before);
@@ -1257,9 +1329,30 @@
           }),
           // "/" opens the insert menu once it's typed.
           EditorView.inputHandler.of((view, from, to, text) => {
-            if (text === '/' && from === to && slashOpens(view.state, from)) this._slashAt = from;
+            if (text === '/' && from === to && !this.opts.composing?.() && slashOpens(view.state, from)) this._slashAt = from;
             return false;
           }),
+          // Prefer the formatted fragment in Rich text only. Handle it before the
+          // Markdown keymap's plain URL paste, without touching surrounding source.
+          Prec.high(EditorView.domEventHandlers({
+            paste: (e, view) => {
+              if (this.revealSyntax || this.readOnly || this.opts.composing?.()) return false;
+              const md = window.TinyClipboard?.fromHtml(e.clipboardData?.getData('text/html'));
+              if (!md) return false;
+              e.preventDefault();
+              const { state } = view;
+              const changes = state.changeByRange(r => {
+                // Block markers need their own lines even when pasted into a sentence.
+                const block = /^(?:#{1,6}|[-*+]|\d+[.)]|>)\s/;
+                const before = r.from > state.doc.lineAt(r.from).from && block.test(md) ? '\n\n' : '';
+                const after = r.to < state.doc.lineAt(r.to).to && block.test(md.slice(md.lastIndexOf('\n') + 1)) ? '\n\n' : '';
+                const insert = before + md + after;
+                return { changes: { from: r.from, to: r.to, insert }, range: EditorSelection.cursor(r.from + insert.length) };
+              });
+              view.dispatch(changes, { scrollIntoView: true, userEvent: 'input.paste' });
+              return true;
+            },
+          })),
           // Rows copied from a spreadsheet paste as a table.
           EditorView.domEventHandlers({
             // Copy puts formatted text (HTML) beside the Markdown, so the selection pastes into
@@ -1344,16 +1437,20 @@
 
     changed() {
       this.dirty = true;
+      this.scheduleSave();
+      this.opts.onDirty?.();
+    }
+
+    scheduleSave() {
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.flush(), this.opts.delay ?? 700);
-      this.opts.onDirty?.();
     }
 
     flushTimer() { clearTimeout(this.timer); this.timer = null; }
 
     flush() {
       this.flushTimer();
-      if (!this.dirty) return;
+      if (!this.dirty || this.opts.composing?.()) return;
       this.dirty = false;
       this.opts.onChange?.(this.markdown());
     }
@@ -1380,10 +1477,10 @@
 
     onMouseDown(e) {
       if (e.target.closest('.cm-table')) return; // table cells take their own clicks
-      const check = e.target.closest('.check[data-pos]');
+      const check = e.target.closest('.check[data-offset]');
       if (check) {
         e.preventDefault(); e.stopPropagation();
-        const pos = +check.dataset.pos;
+        const pos = this.view.posAtDOM(check.closest('.cm-check-wrap')) + Number(check.dataset.offset);
         const cur = this.view.state.doc.sliceString(pos, pos + 3);
         this.view.dispatch({ changes: { from: pos, to: pos + 3, insert: /x/i.test(cur) ? '[ ]' : '[x]' }, userEvent: 'input.toggle' });
         this.flush();
@@ -1406,7 +1503,7 @@
       if (block) {
         e.preventDefault();
         this.view.focus();
-        this.view.dispatch({ selection: { anchor: +block.dataset.from } });
+        this.view.dispatch({ selection: { anchor: this.view.posAtDOM(block) } });
       }
     }
 
@@ -1577,7 +1674,8 @@
         btn.type = 'button';
         btn.dataset.cmd = b[0];
         btn.setAttribute('aria-label', b[1]);
-        btn.title = b[1];
+        const key = { bold: 'B', italic: 'I', strike: 'X', code: 'E', link: 'K' }[b[0]];
+        if (key && this.opts.shortcut) btn.title = this.opts.shortcut(b[1], key, b[0] === 'strike');
         btn.innerHTML = b[2];
         if (b[0] === 'linknote') btn.className = 'wide';
         btn.addEventListener('mousedown', e => e.preventDefault());
@@ -1698,11 +1796,16 @@
           for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length)) ranges.push([from[i], to[i + needle.length - 1]]);
         }
       }
-      const head = this.view.state.selection.main.from;
-      let index = this.find && this.find.q === q && this.find.matchCase === !!opts.matchCase ? this.find.index : ranges.findIndex(r => r[0] >= head);
+      const same = this.find && this.find.q === q && this.find.matchCase === !!opts.matchCase;
+      const head = opts.from ?? (same ? this.find.dirtyFrom : null) ?? this.view.state.selection.main.from;
+      let index = same && this.find.dirtyFrom == null && opts.from == null ? this.find.index : ranges.findIndex(r => r[0] >= head);
       if (index < 0) index = 0;
       if (index >= ranges.length) index = ranges.length ? ranges.length - 1 : 0;
-      this.find = { q, matchCase: !!opts.matchCase, ranges, index };
+      // Once Replace has wrapped around to its own insertion, wait for explicit
+      // navigation or another edit before replacing those same characters again.
+      const wrapped = opts.insertedAt != null && ranges[index]?.[0] >= opts.insertedAt && ranges[index][0] < head;
+      const paused = wrapped || (same && !opts.reveal && this.find.dirtyFrom == null && this.find.paused);
+      this.find = { q, matchCase: !!opts.matchCase, ranges, index, paused };
       this.drawFind(opts.reveal);
       return { count: ranges.length, index };
     }
@@ -1719,22 +1822,30 @@
       this.view.dispatch({ effects, ...(cur && reveal ? { selection: { anchor: cur[0], head: cur[1] } } : {}) });
     }
 
-    stepFind(d) {
+    currentFind() {
       const f = this.find;
+      if (f?.dirtyFrom != null) this.setFind(f.q, { matchCase: f.matchCase });
+      return this.find;
+    }
+
+    stepFind(d) {
+      const f = this.currentFind();
       if (!f || !f.ranges.length) return { count: 0, index: 0 };
       f.index = (f.index + d + f.ranges.length) % f.ranges.length;
+      f.paused = false;
       this.drawFind(true);
       return { count: f.ranges.length, index: f.index };
     }
 
     replaceFind(text, all) {
-      const f = this.find;
+      if (this.opts.composing?.()) return { count: this.find?.ranges.length || 0, index: this.find?.index || 0 };
+      const f = this.currentFind();
       if (!f || !f.ranges.length) return { count: 0, index: 0 };
+      if (!all && f.paused) return { count: f.ranges.length, index: f.index };
       const targets = all ? f.ranges : [f.ranges[f.index]];
       this.view.dispatch({ changes: targets.map(([from, to]) => ({ from, to, insert: text })), userEvent: 'input.replace' });
-      const res = this.setFind(f.q, { matchCase: f.matchCase });
-      if (res.count) this.drawFind(true);
-      return res;
+      const start = targets[0][0];
+      return this.setFind(f.q, { matchCase: f.matchCase, from: start + text.length, insertedAt: all ? null : start, reveal: true });
     }
 
     clearFind() {

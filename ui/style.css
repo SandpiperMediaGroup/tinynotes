@@ -153,11 +153,13 @@ body:not(.no-sidebar) .head-side {
 .nav-row[data-open="true"] .chevron svg { transform: rotate(90deg); }
 .nav-row.has-children:hover .chevron, .nav-row.has-children:focus-within .chevron { opacity: 1; }
 .nav-row.has-children:hover .topic-icon, .nav-row.has-children:focus-within .topic-icon { visibility: hidden; }
-.nav-row .more { display: none; width: 20px; height: 20px; place-items: center; border-radius: 5px; color: var(--muted); }
+.topic-row { position: relative; }
+.topic-row .n { min-width: 20px; text-align: right; }
+.nav-row .more { display: none; position: absolute; right: 8px; width: 20px; height: 20px; place-items: center; border-radius: 5px; color: var(--muted); }
 .nav-row .more svg { width: 14px; height: 14px; }
 /* The ⋯ takes the count's place on hover, so counts line up with the counts and + above. */
 .nav-row:hover .more, .nav-row:focus-within .more { display: grid; }
-.topic-row:hover .n, .topic-row:focus-within .n { display: none; }
+.topic-row:hover .n, .topic-row:focus-within .n { visibility: hidden; }
 .nav-row .more:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 /* Sticky notes are hidden: an eye beside Stickies' count; clicking it shows them. */
 .nav-row .stickies-eye { display: grid; place-items: center; width: 20px; height: 16px; margin-block: -2px; border-radius: 5px; color: var(--muted); flex: none; }
@@ -774,15 +776,17 @@ body.own-titlebar.compact-list #win-controls { margin-left: auto; }
 #topic-icon-menu button[aria-pressed="true"] { background: var(--bg-hover); outline: 1px solid var(--accent); }
 
 /* Row actions: on hover a ⋯ takes the time's place (as in TinyTasks), and the star stays beside it. */
+.row-end { display: grid; flex: none; min-width: 20px; align-items: center; justify-items: end; }
+.row-end > * { grid-area: 1 / 1; }
 .row-more {
-  display: none; align-self: center; width: 26px; height: 26px; margin: -6px -7px -6px -4px; place-items: center;
+  display: grid; visibility: hidden; justify-self: start; width: 26px; height: 26px; margin: -6px -7px -6px -4px; place-items: center;
   border-radius: 6px; color: var(--muted); flex: none;
 }
 .row-more svg { width: 16px; height: 16px; }
 .row-more:hover, .row-more[aria-expanded="true"] { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
-.row:hover .row-more, .row:focus-visible .row-more, .row-more[aria-expanded="true"] { display: grid; }
-.row:hover .row-time, .row:focus-visible .row-time, .row:has(.row-more[aria-expanded="true"]) .row-time { display: none; }
-@media (hover: none) { .row-more { display: grid; } .row-time { display: none; } }
+.row:hover .row-more, .row:focus-visible .row-more, .row-more[aria-expanded="true"] { visibility: visible; }
+.row:hover .row-time, .row:focus-visible .row-time, .row:has(.row-more[aria-expanded="true"]) .row-time { visibility: hidden; }
+@media (hover: none) { .row-more { visibility: visible; } .row-time { display: none; } }
 /* Windows and Linux: the header is a solid title bar. The note starts below it instead of running
    under it, so text never shows behind the window buttons, and Star and ⋯ need no island. */
 .own-titlebar #note-pane { margin-top: 0; padding-top: 0; }
