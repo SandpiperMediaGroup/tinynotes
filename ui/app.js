@@ -23,11 +23,16 @@ function startComposition(e) {
 }
 document.addEventListener('compositionstart', startComposition, true);
 document.addEventListener('input', e => { if (e.isComposing) startComposition(e); }, true);
-document.addEventListener('compositionend', e => {
-  if (!composing.delete(e.target) || composing.size) return;
+function endComposition(target) {
+  if (!composing.delete(target) || composing.size) return;
   // Allow the final input event and CodeMirror's DOM observer to run before a waiting flush.
   setTimeout(finishComposition, 0);
-}, true);
+}
+document.addEventListener('compositionend', e => endComposition(e.target), true);
+// Some webviews never send compositionend when focus leaves mid-composition or the field is
+// removed. A composition stuck open would block saves and shortcuts, so leaving ends it too.
+document.addEventListener('focusout', e => endComposition(e.target), true);
+window.addEventListener('blur', () => { for (const t of [...composing]) endComposition(t); });
 document.addEventListener('keydown', e => {
   if (composing.size || e.isComposing || e.keyCode === 229 || e.key === 'Dead' ||
       e.getModifierState('AltGraph') || e.defaultPrevented) e.stopImmediatePropagation();

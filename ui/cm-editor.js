@@ -1337,6 +1337,22 @@
           Prec.high(EditorView.domEventHandlers({
             paste: (e, view) => {
               if (this.revealSyntax || this.readOnly || this.opts.composing?.()) return false;
+              // A copied link or address bar URL arrives as HTML too. Leave a lone URL to the
+              // plain paste, which links selected text and keeps a bare URL bare.
+              const plain = (e.clipboardData?.getData('text/plain') || '').trim();
+              if (/^[a-z][\w+.-]*:\/\/\S+$/i.test(plain)) {
+                const { state } = view;
+                if (state.selection.ranges.every(r => r.empty || /\n/.test(state.sliceDoc(r.from, r.to)))) return false;
+                // Selected text becomes the link's label, and the caret goes after the whole
+                // link so the next Enter or letter doesn't land inside its hidden address.
+                e.preventDefault();
+                const url = plain.replace(/[()\s]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+                view.dispatch(state.changeByRange(r => {
+                  const insert = r.empty ? plain : `[${state.sliceDoc(r.from, r.to)}](${url})`;
+                  return { changes: { from: r.from, to: r.to, insert }, range: EditorSelection.cursor(r.from + insert.length) };
+                }), { scrollIntoView: true, userEvent: 'input.paste' });
+                return true;
+              }
               const md = window.TinyClipboard?.fromHtml(e.clipboardData?.getData('text/html'));
               if (!md) return false;
               e.preventDefault();

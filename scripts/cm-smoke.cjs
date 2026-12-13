@@ -406,6 +406,18 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
     assert.equal(await paste(fragment, true), 'before literal after');
     assert.equal(await paste('<style>noise</style><p class="MsoListParagraph">·&nbsp;<span style="font-weight:700">item</span></p>' +
       '<p style="mso-list:l0 level1 lfo1">·&nbsp;<a data-md="bad" href="javascript:void(0)">label</a></p>'), 'before \n\n- **item**\n- label\n\n after');
+    // A copied URL (which carries HTML too) over selected text links it, and the caret ends up
+    // after the hidden address, so the next keys don't land inside it.
+    assert.equal(await page.evaluate(() => {
+      const e = tinyEditor, v = e.view;
+      e.setReveal(false); e.load('read the docs', '');
+      v.dispatch({ selection: { anchor: 9, head: 13 } });
+      const dt = new DataTransfer();
+      dt.setData('text/plain', 'https://example.org/a b'.replace(' ', '')); dt.setData('text/html', '<a href="https://example.org/ab">https://example.org/ab</a>');
+      v.contentDOM.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      v.dispatch(v.state.replaceSelection('!'));
+      return e.markdown();
+    }), 'read the [docs](https://example.org/ab)!');
     assert.deepEqual(errors, []);
     console.log('cm smoke: ok, screenshots in', out);
   } finally {
