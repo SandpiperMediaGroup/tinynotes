@@ -231,11 +231,39 @@ pub enum Place {
 /// Opens (or brings forward) the sticky window for a note. A note stacked behind another comes
 /// to the front of its stack, so a note is never in two sticky windows.
 pub fn open(app: &AppHandle, path: &str, title: &str, place: Place) -> Res<()> {
-    open_window(app, path, title, place, true)
+    open_window(app, path, title, place, true, true)
 }
 
-/// `show` false leaves a restored note out of sight until sticky notes are shown again.
-fn open_window(app: &AppHandle, path: &str, title: &str, place: Place, show: bool) -> Res<()> {
+/// Like `open`, for an agent: the sticky note appears without taking the keyboard from whatever
+/// the person is typing in.
+pub fn open_quietly(app: &AppHandle, path: &str, title: &str, place: Place) -> Res<()> {
+    open_window(app, path, title, place, true, false)
+}
+
+/// Shows a sticky window that's hidden or minimized without making it the active window, so
+/// typing elsewhere carries on. One already showing is left as it is.
+pub fn show_quietly(w: &WebviewWindow) {
+    if w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false) { return; }
+    // A window that can't take focus isn't activated as it's shown (Windows); it can be clicked
+    // into again right after.
+    let _ = w.set_focusable(false);
+    let _ = w.unminimize();
+    let _ = w.show();
+    let _ = w.set_focusable(true);
+}
+
+/// A physical screen point in the logical pixels of the screen it's on.
+fn logical_at(app: &AppHandle, x: i32, y: i32) -> (f64, f64) {
+    let scale = app.available_monitors().unwrap_or_default().into_iter().find(|m| {
+        let (p, s) = (m.position(), m.size());
+        x >= p.x && x < p.x + s.width as i32 && y >= p.y && y < p.y + s.height as i32
+    }).map(|m| m.scale_factor()).unwrap_or(1.0);
+    (x as f64 / scale, y as f64 / scale)
+}
+
+/// `show` false leaves a restored note out of sight until sticky notes are shown again. `focus`
+/// false (an agent's request, or restoring at startup) never takes the keyboard.
+fn open_window(app: &AppHandle, path: &str, title: &str, place: Place, show: bool, focus: bool) -> Res<()> {
     // Opening a sticky note while they're hidden brings them all back out.
     if show && !matches!(place, Place::Saved(_)) && crate::startup::stickies_hidden() {
         let _ = crate::arrange::set_stickies_visible(app.clone(), true);
@@ -248,6 +276,7 @@ fn open_window(app: &AppHandle, path: &str, title: &str, place: Place, show: boo
             set_stack(&window, path, stack);
             let _ = app.emit("stack-changed", window.label());
         }
+        if !focus { show_quietly(&window); return Ok(()); }
         window.unminimize().map_err(|e| e.to_string())?;
         window.show().map_err(|e| e.to_string())?;
         return window.set_focus().map_err(|e| e.to_string());
@@ -257,20 +286,34 @@ fn open_window(app: &AppHandle, path: &str, title: &str, place: Place, show: boo
     let mut n = 1;
     while app.get_webview_window(&label).is_some() { n += 1; label = format!("{}-{n}", self::label(path)); }
     let restoring = matches!(place, Place::Saved(_));
+    let focus = focus && !restoring;
     let fresh = match &place { Place::Beside(_) => "&fresh=1", Place::Saved(e) if e.collapsed => "&collapsed=1", _ => "" };
     if let Ok(mut m) = OPEN.lock() { m.insert(label.clone(), path.to_string()); }
     if let (Place::Saved(e), Ok(mut m)) = (&place, STACKS.lock()) { if !e.stack.is_empty() { m.insert(label.clone(), e.stack.clone()); } }
-    let window = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(format!("index.html?note={}{fresh}", encode(path)).into()))
+    // Shown as it's made when it mustn't take focus: on Windows only a window that starts visible
+    // and unfocused is shown without being activated, so it's made in its place already.
+    let quiet = show && !focus;
+    let mut builder = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(format!("index.html?note={}{fresh}", encode(path)).into()))
         .title(format!("{title} — TinyNotes"))
         .inner_size(WIDTH, HEIGHT)
         .min_inner_size(240.0, 180.0)
         .decorations(false)
         .shadow(true)
-        .visible(false)
-        .focused(!restoring)
-        .disable_drag_drop_handler()
-        .build()
-        .map_err(|e| e.to_string())?;
+        // Sticky notes aren't taskbar windows; the main window is.
+        .skip_taskbar(true)
+        .visible(quiet)
+        .focused(focus)
+        .disable_drag_drop_handler();
+    if quiet {
+        let at = match &place { Place::At(x, y) => Some((*x, *y)), Place::Saved(e) => Some((e.x, e.y)), _ => None };
+        if let Some((x, y)) = at { let (lx, ly) = logical_at(app, x, y); builder = builder.position(lx, ly); }
+        if let Place::Saved(e) = &place {
+            let (lx, ly) = logical_at(app, e.x, e.y);
+            let scale = if lx != 0.0 { e.x as f64 / lx } else if ly != 0.0 { e.y as f64 / ly } else { 1.0 };
+            builder = builder.inner_size(e.w as f64 / scale, e.h as f64 / scale);
+        }
+    }
+    let window = builder.build().map_err(|e| e.to_string())?;
     crate::corner::watch(&window);
     match place {
         Place::Default => {}
@@ -303,8 +346,8 @@ fn open_window(app: &AppHandle, path: &str, title: &str, place: Place, show: boo
             if on_screen { let _ = window.set_position(PhysicalPosition::new(e.x, e.y)); }
         }
     }
-    if show { window.show().map_err(|e| e.to_string())?; }
-    if !restoring { let _ = window.set_focus(); }
+    if show && !quiet { window.show().map_err(|e| e.to_string())?; }
+    if focus { let _ = window.set_focus(); }
     remember(&window);
     changed(app);
     Ok(())
@@ -397,7 +440,7 @@ pub fn restore(app: &AppHandle, title: impl Fn(&str) -> Option<String>, show: bo
             if let Some(next) = e.stack.pop() { forget(&e.path); e.path = next; }
         }
         match title(&e.path) {
-            Some(t) => { let _ = open_window(app, &e.path.clone(), &t, Place::Saved(e), show); }
+            Some(t) => { let _ = open_window(app, &e.path.clone(), &t, Place::Saved(e), show, false); }
             None => forget(&e.path),
         }
     }

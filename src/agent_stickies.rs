@@ -143,7 +143,8 @@ fn list(app: &AppHandle) -> Value {
         let front = path_of(&w)?;
         let scale = w.scale_factor().unwrap_or(1.0);
         let p = w.outer_position().ok()?.to_logical::<f64>(scale);
-        let s = w.outer_size().ok().filter(|s| s.width > 0).or_else(|| w.inner_size().ok())?.to_logical::<f64>(scale);
+        // The size move_sticky sets: the note itself, without the frame and shadow around it.
+        let s = w.inner_size().ok()?.to_logical::<f64>(scale);
         let (x, y) = (p.x.round() as i32, p.y.round() as i32);
         Some((y, x, json!({
             "front": front,
@@ -202,16 +203,14 @@ fn place(app: &AppHandle, w: &WebviewWindow, args: &Value) -> Res<()> {
 fn open(app: &AppHandle, path: &str, title: &str, args: &Value) -> Res<()> {
     if let Some(w) = stickies::holder(app, path) {
         if path_of(&w).as_deref() != Some(path) { to_front(app, &w, path); }
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
+        stickies::show_quietly(&w);
         return place(app, &w, args);
     }
     let at = match (args["x"].as_f64(), args["y"].as_f64()) {
         (Some(x), Some(y)) => Some(physical(app, x, y)),
         _ => free_spot(app),
     };
-    stickies::open(app, path, title, at.map(|(x, y)| Place::At(x, y)).unwrap_or(Place::Default))?;
+    stickies::open_quietly(app, path, title, at.map(|(x, y)| Place::At(x, y)).unwrap_or(Place::Default))?;
     match stickies::window_for(app, path) {
         Some(w) => place(app, &w, &json!({"width": args["width"], "height": args["height"]})),
         None => Ok(()),
@@ -288,16 +287,14 @@ fn stack(app: &AppHandle, args: &Value) -> Res<()> {
     behind.extend(paths[1..].iter().rev().cloned());
     stickies::set_stack(&target, &front, behind);
     let _ = app.emit("stack-changed", target.label());
-    let _ = target.unminimize();
-    let _ = target.show();
-    let _ = target.set_focus();
+    stickies::show_quietly(&target);
     Ok(())
 }
 
 fn unstack(app: &AppHandle, path: &str, title: &str) -> Res<()> {
     let w = stickies::holder(app, path).ok_or(NOT_OPEN)?;
     if stickies::behind(w.label()).is_empty() { return Err("That sticky note isn't in a stack.".into()); }
-    tauri::async_runtime::block_on(crate::stacks::unstack(app.clone(), w, path.to_string(), title.to_string(), None, None))
+    tauri::async_runtime::block_on(crate::stacks::unstack_from(app.clone(), w, path.to_string(), title.to_string(), None, None, false))
 }
 
 #[cfg(test)]
