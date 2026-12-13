@@ -199,8 +199,8 @@ Dot, Claude Desktop, and other clients: use the client's local MCP settings and 
 { "mcpServers": { "tinynotes": { "command": "/absolute/path/to/tinynotes", "args": ["mcp"] } } }
 ```
 
-Agents get `list_topics`, `list_notes`, `search_notes`, `read_note`, `create_note`, `update_note` and
-`star_note`. When you ask, they can also see, open, move, arrange, stack and unstack your sticky notes
+Agents get `list_topics`, `list_notes`, `search_notes`, `read_note`, `create_note`, `update_note` (including a
+sticky note color), `star_note` and `trash_note` (only when you ask to delete a note). When you ask, they can also see, open, move, arrange, stack and unstack your sticky notes
 (`list_stickies`, `open_sticky`, `move_sticky`, `arrange_stickies`, `stack_stickies`,
 `unstack_sticky`, `close_sticky`, `show_stickies`), so "put that on a sticky note" works from a chat.
 Those need TinyNotes running and start it quietly if it isn't. See [the tool contract](specs/001-notes-app/contracts/mcp-tools.md). Save an instruction
@@ -230,7 +230,10 @@ agent: claude-code
 | `starred: true` | Shows in Starred |
 | `agent:` | Which agent created the note; none means you did |
 
-Topics with no notes yet are kept in `<folder>/.tinynotes/topics.json`. If a note changes on disk
+Topics with no notes yet are kept in `<folder>/.tinynotes/topics.json`. For agents that work on
+the files without the MCP server, TinyNotes writes a short guide to these conventions at
+`<folder>/.tinynotes/AGENTS.md`; it stays hidden in the app and in Obsidian, and if you edit it,
+TinyNotes leaves your version alone. If a note changes on disk
 while you're editing it, TinyNotes keeps the other version in `<folder>/.tinynotes/conflicts/`
 instead of overwriting it. Local settings stay in `~/.tinynotes`; sync the notes folder, not that
 settings folder. See [the library format](specs/001-notes-app/contracts/library-format.md).

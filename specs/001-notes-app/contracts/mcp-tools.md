@@ -18,8 +18,9 @@ All results are `content: [{type: "text", text}]`; the text is JSON for reads. E
 | `search_notes` | `query`, `limit?` (default 20) | `[{path, title, topics, snippet}]`, title matches first. |
 | `read_note` | `path` or `title` | `{path, title, topics, properties, body, backlinks}`. |
 | `create_note` | `title`, `body?`, `topics?` (array) | `{path}`. Fails if a note with that title already exists, naming it. |
-| `update_note` | `path`, and any of `body` (replace), `append` (adds a paragraph at the end), `title`, `add_topics`, `remove_topics` | `{path}`. `body` and `append` together are rejected. The whole request is checked first and written once, so a rejected request changes nothing. A new `title` is written as the `title` property; the path never changes. |
+| `update_note` | `path`, and any of `body` (replace), `append` (adds a paragraph at the end), `title`, `add_topics`, `remove_topics`, `color` (a sticky note color, or `theme` to remove it) | `{path}`. `body` and `append` together are rejected. The whole request is checked first and written once, so a rejected request changes nothing. A new `title` is written as the `title` property; the path never changes. |
 | `star_note` | `path`, `starred` (bool) | `{path}`. |
+| `trash_note` | `path` | `{trashed: path}`. Moves the note to `.trash/` (as deleting in the app does), closing its sticky note first when the app is running. Only when the user asks to delete a note. |
 
 Sticky note tools, for when the user asks to put a note on a sticky note or to look at or organize
 their sticky notes. The MCP server can't reach the app's windows, so it writes a request to
