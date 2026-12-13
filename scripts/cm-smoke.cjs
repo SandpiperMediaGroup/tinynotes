@@ -43,13 +43,12 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
     assert.ok(widths[1] <= widths[0] + 1, `content fits the column: ${widths}`);
     const yOf = () => page.evaluate(() => [...document.querySelectorAll('.cm-line')].find(l => l.textContent === 'Order of events').getBoundingClientRect().top);
     const y0 = await yOf();
-    const gapBox = await page.locator('#editor .cm-line.cm-gap').first().boundingBox();
-    await page.mouse.click(gapBox.x + 20, gapBox.y + gapBox.height / 2);
+    const blankBox = await page.locator('#editor .cm-line').filter({ hasText: /^$/ }).first().boundingBox();
+    const paraH = await page.evaluate(() => [...document.querySelectorAll('#editor .cm-line')].find(l => l.textContent.startsWith('Everything')).getBoundingClientRect().height);
+    assert.ok(Math.abs(blankBox.height - paraH) < 1, `a blank line is as tall as a line of text: ${blankBox.height} vs ${paraH}`);
+    await page.mouse.click(blankBox.x + 20, blankBox.y + blankBox.height / 2);
     await page.waitForTimeout(200);
-    assert.equal(await yOf(), y0, 'blank line keeps its height with the caret on it');
-    // ...and the caret there is as tall as on a line of text, not squeezed into the gap.
-    const caretH = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.cm-gap-head'), '::before').height));
-    assert.ok(caretH >= 16, `full-size caret on a blank line: ${caretH}`);
+    assert.equal(await yOf(), y0, 'clicking a blank line moves nothing');
     await page.keyboard.press('Escape');
 
     // Typing changes only what you typed; the rest of the file stays byte-for-byte.
