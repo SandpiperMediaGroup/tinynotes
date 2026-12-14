@@ -150,6 +150,7 @@ pub fn run(background: bool) {
             launch::heartbeat();
             let identity_just_registered = notify::init(app.handle());
             crate::layers::init(app.handle());
+            crate::appicon::init(app.handle());
             // Windows and Linux: a tray icon brings back the hidden main window. macOS has the
             // Dock for that, so TinyNotes adds nothing to the menu bar.
             #[cfg(not(target_os = "macos"))]
