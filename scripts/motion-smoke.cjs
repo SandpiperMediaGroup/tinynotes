@@ -62,6 +62,25 @@ const ui = name => pathToFileURL(path.join(__dirname, '..', 'ui', name)).href;
     await page.click('#panes-toggle'); await page.click('#panes-toggle'); await settle();
     seen = await anims();
     assert.ok(seen.some(a => a.id === 'sidebar' && a.frames.includes('translateX')), 'the sidebar slides in');
+    // From just the note, the sidebar and list open as one sheet: partway through, the sidebar's edge
+    // meets the list, and the title bar's sidebar color and list stretch end where they do below.
+    {
+      await page.click('#panes-toggle'); await page.click('#panes-toggle'); await settle();
+      await page.click('#panes-toggle');
+      const edges = await page.evaluate(() => {
+        for (const a of document.getAnimations()) { a.pause(); a.currentTime = 100; }
+        const r = s => document.querySelector(s).getBoundingClientRect();
+        const ghost = [...document.querySelectorAll('header div')].find(d => d.style.zIndex === '-1');
+        const out = { side: r('#sidebar').right, list: r('#list-pane').left, listRight: r('#list-pane').right, head: r('header .head-left').right, band: ghost?.getBoundingClientRect().right };
+        for (const a of document.getAnimations()) a.finish();
+        return out;
+      });
+      assert.ok(edges.list > 5, `caught mid-slide: ${JSON.stringify(edges)}`);
+      assert.ok(Math.abs(edges.side - edges.list) < 1.5, `the sidebar's edge stays on the list's edge: ${JSON.stringify(edges)}`);
+      assert.ok(Math.abs(edges.band - edges.side) < 1.5, `the title bar's sidebar color moves with the sidebar: ${JSON.stringify(edges)}`);
+      assert.ok(Math.abs(edges.head - edges.listRight) < 1.5, `the title bar's list stretch ends where the list does: ${JSON.stringify(edges)}`);
+      await settle(); await anims();
+    }
 
     // Pressing a button: it shrinks a touch while the mouse is down.
     {
