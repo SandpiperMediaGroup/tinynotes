@@ -79,25 +79,33 @@ pub fn set_app_icon(app: AppHandle, window: tauri::WebviewWindow, theme: String)
     if !changed { return; }
     #[cfg(target_os = "macos")]
     {
-        // Parchment is the installed icon, so hand the Dock back to it.
-        let bytes = if theme == "parchment" { None } else { Some(png(&theme)) };
+        // Always paint the Dock ourselves, Parchment too: macOS 26 sets the installed icon
+        // small on a gray tile, while an image set at runtime fills the Dock slot.
+        let bytes = png(&theme);
         let _ = app.run_on_main_thread(move || dock(bytes));
     }
     if let Some(tray) = app.tray_by_id("main") { let _ = tray.set_icon(Some(icon)); }
 }
 
+/// Paints the Dock icon full size as soon as the app starts, before any window has said
+/// which theme it uses, so the Dock doesn't show the installed icon's small gray tile.
+pub fn init(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    { let _ = app.run_on_main_thread(|| dock(png("parchment"))); }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
 #[cfg(target_os = "macos")]
-fn dock(png: Option<&'static [u8]>) {
+fn dock(png: &'static [u8]) {
     use objc2::rc::{Allocated, Retained};
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
     unsafe {
         let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-        let image: Option<Retained<AnyObject>> = png.and_then(|b| {
-            let data: *mut AnyObject = msg_send![class!(NSData), dataWithBytes: b.as_ptr().cast::<std::ffi::c_void>(), length: b.len()];
-            let alloc: Allocated<AnyObject> = msg_send![class!(NSImage), alloc];
-            msg_send![alloc, initWithData: data]
-        });
+        let data: *mut AnyObject = msg_send![class!(NSData), dataWithBytes: png.as_ptr().cast::<std::ffi::c_void>(), length: png.len()];
+        let alloc: Allocated<AnyObject> = msg_send![class!(NSImage), alloc];
+        let image: Option<Retained<AnyObject>> = msg_send![alloc, initWithData: data];
         let _: () = msg_send![app, setApplicationIconImage: image.as_deref()];
     }
 }
