@@ -95,6 +95,9 @@ preview that note, click it to bring the note forward. Drag any strip to move th
 strip to unstack that note, and X closes only the front note. Double-click a
 sticky note's corner to set it back to the default size.
 
+**Pasting into Rich text** keeps headings, lists, links, bold and italic from web pages and Word as
+Markdown. Note titles stay plain text.
+
 **Copying keeps formatting.** Copy text, pick **Copy note** in a sticky note's **⋯**, or use **Copy Note**
 (⇧⌘C) and it pastes into OneNote, Word, Outlook or email as formatted text: headings, lists,
 checklists (☐ ☑), tables, links and images. Plain-text places get the Markdown.

@@ -51,6 +51,14 @@ fs.mkdirSync(out, { recursive: true });
 
     // Topics: subtopic hidden until expanded; chevron replaces the icon on hover.
     const projects = page.locator('.topic-row[data-topic="Projects"]');
+    const labelWidth = el => el.evaluate(n => n.getBoundingClientRect().width);
+    const topicWidth = await labelWidth(projects.locator('.label'));
+    await projects.hover();
+    assert.equal(await labelWidth(projects.locator('.label')), topicWidth, 'topic actions reserve space on hover');
+    await projects.focus();
+    await page.mouse.move(5, 700);
+    assert.equal(await labelWidth(projects.locator('.label')), topicWidth, 'topic actions reserve space on focus');
+    await projects.blur();
     assert.equal(await page.locator('.topic-row[data-topic="Projects/Website refresh"]').count(), 0);
     const chevBox = () => projects.locator('.chevron svg').evaluate(e => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height, getComputedStyle(e).transitionProperty]; });
     const restingChev = await chevBox();
@@ -120,13 +128,20 @@ fs.mkdirSync(out, { recursive: true });
     assert.ok(Math.abs(starBox.y + starBox.height / 2 - timeMid) < 1.5, `star centered on the time (${starBox.y + starBox.height / 2} vs ${timeMid})`);
     // Hovering a row swaps its time for ⋯, which opens the note's menu.
     const hovered = page.locator('.row[data-path="Projects/Website refresh/Launch day notes.md"]');
+    const titleWidth = await labelWidth(hovered.locator('.row-title'));
     await hovered.hover();
+    assert.equal(await labelWidth(hovered.locator('.row-title')), titleWidth, 'time and actions share a slot');
     assert.equal(await hovered.locator('.row-time').isVisible(), false);
     const [star, more] = [await hovered.locator('.row-star').boundingBox(), await hovered.locator('.row-more').boundingBox()];
     assert.ok(more.x - (star.x + star.width) < 12, 'star stays beside the ⋯');
     const rowH = (await hovered.boundingBox()).height;
     await page.mouse.move(5, 700);
     assert.equal((await hovered.boundingBox()).height, rowH, 'hover does not change row height');
+    await hovered.locator('.row-time').evaluate(t => t.hidden = true);
+    const withoutTime = await labelWidth(hovered.locator('.row-title'));
+    await hovered.hover();
+    assert.equal(await labelWidth(hovered.locator('.row-title')), withoutTime, 'no shift with time hidden');
+    await hovered.locator('.row-time').evaluate(t => t.hidden = false);
     await hovered.hover();
     await hovered.locator('.row-more').click();
     await page.waitForSelector('#row-menu:not([hidden])');

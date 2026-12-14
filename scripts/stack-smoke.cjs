@@ -32,6 +32,7 @@ const BOOKS = 'Reading/Books.md';
     assert.deepEqual(await page.locator('.stack-tab').allTextContents(), ['Books', 'Redirect map']);
     assert.equal(await page.locator('#handle-title').textContent(), 'Launch day notes');
     assert.ok(await page.locator('#handle-title').isVisible(), 'the front note shows its title in its strip');
+    assert.equal(await page.locator('#note-handle[title], .stack-tab[title], #note-handle button[title]:not(#new-sticky)').count(), 0);
     const fit = await page.evaluate(() => testState.calls.filter(c => c.cmd === 'collapse_note').pop()?.a);
     assert.deepEqual(fit, { collapsed: false, height: 420, min: 240 }, 'a restored stack keeps its size and gets a taller minimum');
     const [tabBox, handleBox] = [await page.locator('.stack-tab').last().boundingBox(), await page.locator('#note-handle').boundingBox()];

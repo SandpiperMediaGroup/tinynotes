@@ -5,6 +5,43 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 const windows = /Win/.test(navigator.platform);
+const shortcut = (label, key, shift = false) =>
+  `${label} (${mac ? (shift ? '⌘⇧' : '⌘') : (shift ? 'Ctrl+Shift+' : 'Ctrl+')}${key})`;
+for (const id of ['new-note', 'new-sticky']) $(id).title = shortcut('New note', 'N');
+$('search-toggle').title = shortcut('Search notes', 'K');
+$('add-topic').title = shortcut('New topic', 'N', true);
+$('size-down').title = shortcut('Smaller', '−');
+$('size-up').title = shortcut('Bigger', '=');
+
+// Leave candidate keys to the platform, including in nested editors and CodeMirror keymaps.
+// Don't preventDefault here. Some webviews send 229 without isComposing.
+const composing = new Set();
+let compositionDone, finishComposition;
+function startComposition(e) {
+  if (!composing.size) compositionDone = new Promise(resolve => { finishComposition = resolve; });
+  composing.add(e.target);
+}
+document.addEventListener('compositionstart', startComposition, true);
+document.addEventListener('input', e => { if (e.isComposing) startComposition(e); }, true);
+function endComposition(target) {
+  if (!composing.delete(target) || composing.size) return;
+  // Allow the final input event and CodeMirror's DOM observer to run before a waiting flush.
+  setTimeout(finishComposition, 0);
+}
+document.addEventListener('compositionend', e => endComposition(e.target), true);
+// Some webviews never send compositionend when focus leaves mid-composition or the field is
+// removed. A composition stuck open would block saves and shortcuts, so leaving ends it too.
+document.addEventListener('focusout', e => endComposition(e.target), true);
+window.addEventListener('blur', () => { for (const t of [...composing]) endComposition(t); });
+document.addEventListener('keydown', e => {
+  if (composing.size || e.isComposing || e.keyCode === 229 || e.key === 'Dead' ||
+      e.getModifierState('AltGraph') || e.defaultPrevented) e.stopImmediatePropagation();
+}, true);
+
+function onShortcut(handler) {
+  document.addEventListener('keydown', e => { if (!e.defaultPrevented) handler(e); });
+}
+
 // Name the file manager the way each system does.
 for (const el of document.querySelectorAll('.reveal-label')) el.textContent = mac ? 'Show in Finder' : windows ? 'Show in File Explorer' : 'Show in folder';
 const stickyPath = new URLSearchParams(location.search).get('note');
@@ -176,7 +213,7 @@ async function loadAll() {
     state.stickiesHidden = await invoke('stickies_hidden').catch(() => false);
   }
   if (state.view.kind === 'topic' && !state.topics.some(t => t.name.toLowerCase() === state.view.topic.toLowerCase())) state.view = { kind: 'recent' };
-  if (state.query) state.hits = await invoke('search', { query: state.query }).catch(() => []);
+  if (state.query && !composing.has($('search'))) await runSearch(true);
 }
 
 function viewNotes() {
@@ -197,11 +234,12 @@ function renderSidebar() {
   return motion.flip($('sidebar'), '#primary-nav > .nav-row, #topic-nav > .topic-row', sidebarMotionKey, renderSidebarNow);
 }
 function renderSidebarNow() {
+  if (composing.has($('topic-nav').querySelector('.rename-input'))) return;
   const counts = { recent: state.notes.length, stickies: state.notes.filter(n => state.stickies.has(n.path)).length, starred: state.notes.filter(n => n.starred).length, agents: state.notes.filter(n => n.agent).length };
   // Stickies, Starred and From Agents only show once they have notes (or are the open view).
   const shown = id => id === 'recent' || counts[id] > 0 || state.view.kind === id;
   $('primary-nav').innerHTML = Object.entries(VIEWS).filter(([id]) => shown(id)).map(([id, label]) =>
-    `<button class="nav-row" data-view="${id}"${state.view.kind === id ? ' aria-current="page"' : ''}><span class="nav-icon">${ICON[id]}</span><span class="label">${label}</span>${id === 'stickies' && state.stickiesHidden ? `<span class="stickies-eye" role="button" aria-label="Show sticky notes" title="Sticky notes are hidden. Click to show them.">${ICON.eyeOff}</span>` : ''}<span class="n">${counts[id].toLocaleString()}</span></button>`).join('');
+    `<button class="nav-row" data-view="${id}"${state.view.kind === id ? ' aria-current="page"' : ''}><span class="nav-icon">${ICON[id]}</span><span class="label">${label}</span>${id === 'stickies' && state.stickiesHidden ? `<span class="stickies-eye" role="button" aria-label="Show sticky notes">${ICON.eyeOff}</span>` : ''}<span class="n">${counts[id].toLocaleString()}</span></button>`).join('');
   for (const b of $('primary-nav').children) b.onclick = e => {
     if (e.target.closest('.stickies-eye')) { setStickiesVisible(true); return; }
     setView({ kind: b.dataset.view });
@@ -223,12 +261,12 @@ function renderSidebarNow() {
       const children = kids.get(key) || [];
       const open = state.openTopics.has(key);
       const current = state.view.kind === 'topic' && state.view.topic.toLowerCase() === key;
-      const icon = `<span class="topic-icon" title="Change icon">${topicIcon(t)}</span>`;
+      const icon = `<span class="topic-icon" aria-label="Change icon">${topicIcon(t)}</span>`;
       const motion = state.toggled === key ? ' just-toggled' : state.toggled && parent === state.toggled ? ' entering' : '';
       rows.push(`<div class="nav-row topic-row${children.length ? ' has-children' : ''}${motion}" role="button" tabindex="0" data-topic="${esc(t.name)}" data-open="${open}" style="padding-left:${8 + depth * 16}px"${current ? ' aria-current="page"' : ''}>
         <span class="nav-icon">${icon}${children.length ? `<span class="chevron" role="button" aria-label="${open ? 'Collapse' : 'Expand'} ${esc(t.label)}">${ICON.chevron}</span>` : ''}</span>
         <span class="label">${esc(t.label)}</span><span class="n">${t.count.toLocaleString()}</span>
-        <button class="more" aria-label="Topic actions for ${esc(t.label)}" title="Topic actions">${ICON.more}</button></div>`);
+        <button class="more" aria-label="Topic actions for ${esc(t.label)}">${ICON.more}</button></div>`);
       if (open) walk(key, depth + 1);
     }
   };
@@ -352,7 +390,7 @@ function rowHtml(n, hit, group) {
   const time = P.updated ? esc(when(n.modified)) : '';
   const meta = (where ? `<span class="where">${where}</span>` : '') + agent + (time ? `<span class="time-sub">${time}</span>` : '');
   return `<div class="row" role="listitem" tabindex="0" data-path="${esc(n.path)}" aria-selected="${n.path === state.selected}">
-    <div class="row-top"><span class="row-title">${esc(n.title)}</span>${n.starred ? `<span class="row-star" role="img" aria-label="Starred">${ICON.starred}</span>` : ''}${time ? `<span class="row-time">${time}</span>` : ''}<button class="row-more" tabindex="-1" aria-label="Note actions for ${esc(n.title)}" title="Note actions" aria-haspopup="menu" aria-expanded="false">${ICON.more}</button></div>
+    <div class="row-top"><span class="row-title">${esc(n.title)}</span>${n.starred ? `<span class="row-star" role="img" aria-label="Starred">${ICON.starred}</span>` : ''}<span class="row-end">${time ? `<span class="row-time">${time}</span>` : ''}<button class="row-more" tabindex="-1" aria-label="Note actions for ${esc(n.title)}" aria-haspopup="menu" aria-expanded="false">${ICON.more}</button></span></div>
     ${P.preview || hit ? `<div class="row-preview">${pre || '&nbsp;'}</div>` : ''}
     ${meta ? `<div class="row-meta">${meta}</div>` : ''}
   </div>`;
@@ -422,21 +460,25 @@ function renderListNow() {
   renderHeader();
 }
 
-function moveSelection(step, focus) {
+function moveSelection(step, focus, current) {
   const rows = [...$('list').querySelectorAll('.row')];
   if (!rows.length) return;
+  const selected = current ? searchTarget : state.selected;
   // A note can sit in more than one group, so start from the focused row and skip its copies.
   let i = rows.indexOf(document.activeElement?.closest?.('.row'));
-  if (i < 0 || rows[i].dataset.path !== state.selected) i = rows.findIndex(r => r.dataset.path === state.selected);
+  if (i < 0 || rows[i].dataset.path !== selected) i = rows.findIndex(r => r.dataset.path === selected);
   if (i < 0) i = 0;
-  else {
+  else if (step) {
     let j = i + step;
-    while (j >= 0 && j < rows.length && rows[j].dataset.path === state.selected) j += step;
+    while (j >= 0 && j < rows.length && rows[j].dataset.path === selected) j += step;
     i = j < 0 || j >= rows.length ? i : j;
   }
-  selectNote(rows[i].dataset.path);
+  // Arrow navigation may still be reading its note when Enter arrives.
+  const path = rows[i].dataset.path;
+  if (current) searchTarget = path;
   rows[i].scrollIntoView({ block: 'nearest' });
   if (focus) rows[i].focus();
+  return selectNote(path, { current });
 }
 
 function renderHeader() {
@@ -446,7 +488,7 @@ function renderHeader() {
   applyPanes();
   if (note) {
     $('star-toggle').setAttribute('aria-pressed', String(note.starred));
-    $('star-toggle').title = $('star-toggle').ariaLabel = note.starred ? 'Unstar' : 'Star';
+    $('star-toggle').ariaLabel = note.starred ? 'Unstar' : 'Star';
   }
   for (const b of $('note-menu').querySelectorAll('[data-mode]')) {
     b.setAttribute('aria-checked', String(b.dataset.mode === state.mode));
@@ -467,6 +509,8 @@ const MODES = ['rich', 'markdown', 'code'];
 state.mode = MODES.includes(store.get('editMode', 'rich')) ? store.get('editMode', 'rich') : 'rich';
 state.rawMode = state.mode === 'code';
 const editor = new Engine($('editor'), {
+  shortcut,
+  composing: () => composing.size > 0,
   revealSyntax: state.mode === 'markdown',
   onChange: body => save(body),
   onDirty: () => { editGen++; },
@@ -476,7 +520,7 @@ const editor = new Engine($('editor'), {
   askLink: () => askLink(),
   pickNote: (done, anchor) => openPicker({ anchor, placeholder: 'Link to note…', items: q => noteItems(q), onPick: item => done(item.title) }),
   linkItems: q => noteItems(q),
-  onText: () => { scheduleStatus(); refreshFind(); },
+  onText: () => { scheduleStatus(250); refreshFind(); },
 });
 
 window.tinyEditor = editor; // for tests
@@ -498,20 +542,28 @@ function askLink() {
 
 async function selectNote(path, opts = {}) {
   if (!path) return;
-  // Unsaved edits stay on screen: the note doesn't change until they're saved.
-  if (!(await leaveNote())) return;
   const seq = ++selectNote.seq;
+  const current = () => seq === selectNote.seq && (!opts.current || opts.current());
+  // Unsaved edits stay on screen: the note doesn't change until they're saved.
+  if (!(await leaveNote()) || !current()) return;
+  const previous = state.note, gen = editGen;
+  if (previous?.path === path) {
+    state.compactList = false;
+    applyPanes();
+    return true;
+  }
   let data;
   try { data = await invoke('read_note', { path }); }
   catch (err) { notice(String(err)); return; }
   // A later click won while this one was reading.
-  if (seq !== selectNote.seq) return;
+  if (!current() || previous !== state.note) return;
+  // The previous editor was still live throughout the read.
+  if ((editGen !== gen || composing.size) && !(await leaveNote())) return;
+  if (!current() || previous !== state.note) return;
   const switching = state.selected !== path;
-  state.selected = path;
-  state.compactList = false;
   showNote(data, opts);
   if (switching) replay($('note'), 'note-enter');
-  for (const row of $('list').querySelectorAll('.row')) row.setAttribute('aria-selected', String(row.dataset.path === path));
+  return true;
 }
 
 selectNote.seq = 0;
@@ -525,11 +577,14 @@ function replay(el, cls) {
 
 function showNote(data, opts = {}) {
   const { head, body, crlf } = splitRaw(data.raw);
+  state.selected = data.path;
+  state.compactList = false;
+  for (const row of $('list').querySelectorAll('.row')) row.setAttribute('aria-selected', String(row.dataset.path === data.path));
   // `saved` is the text last known to be in the file; `raw` is the text last sent to be saved.
   state.note = { ...data, head, crlf, saved: data.raw, failed: false };
   $('note').hidden = false;
   $('no-note').hidden = true;
-  if (document.activeElement !== $('title') || opts.force) $('title').textContent = data.title;
+  setTitleText(opts.fresh ? '' : data.title);
   renderChips();
   renderProps();
   if (state.rawMode) { $('raw').value = data.raw; $('raw').readOnly = !!data.readOnly; }
@@ -541,7 +596,7 @@ function showNote(data, opts = {}) {
   renderHeader();
   if (opts.fresh) {
     // A new note opens blank, with the caret in the title, ready to type.
-    const t = $('title'); t.textContent = ''; t.focus();
+    $('title').focus();
   } else if (opts.focusTitle) {
     const t = $('title'); t.focus();
     const r = document.createRange(); r.selectNodeContents(t);
@@ -553,6 +608,7 @@ function showNote(data, opts = {}) {
 }
 
 function clearNote() {
+  selectNote.seq++;
   state.note = null;
   state.selected = null;
   $('note').hidden = true;
@@ -647,6 +703,8 @@ function showText(note, text) {
  * away so the app keeps both versions and the clash bar shows. */
 async function takeText(note, base, theirs, revision) {
   for (let tries = 0; tries < 5; tries++) {
+    while (composing.size) await compositionDone;
+    if (state.note !== note) return;
     const mine = currentRaw(note);
     if (mine === base || mine === theirs) {
       showText(note, theirs);
@@ -656,6 +714,7 @@ async function takeText(note, base, theirs, revision) {
       return;
     }
     const merged = await invoke('merge_text', { base, mine, theirs }).catch(() => null);
+    while (composing.size) await compositionDone;
     if (state.note !== note) return;
     if (currentRaw(note) !== mine) continue; // typed while merging: again with the newest text
     if (merged == null) {
@@ -679,11 +738,14 @@ async function takeText(note, base, theirs, revision) {
 /** Saves everything typed in this window (text, Code style text and title) and waits for it.
  * True when nothing is left unsaved. */
 async function flushAll() {
+  while (composing.size) await compositionDone;
+  const gen = editGen;
   clearTimeout(titleTimer); clearTimeout(rawTimer);
   if (state.rawMode) saveRaw(); else editor.flush();
   await state.saving;
   const titled = await commitTitle();
   await state.saving;
+  if (gen !== editGen || composing.size) return flushAll();
   const note = state.note;
   return !note || note.readOnly || (titled !== false && !unsaved(note));
 }
@@ -767,6 +829,7 @@ async function rereadCurrent(opts = {}) {
   const seq = ++readSeq, gen = editGen, saving = state.saving;
   let data;
   try { data = await invoke('read_note', { path: note.path }); } catch { return; }
+  while (composing.size) await compositionDone;
   if (state.note !== note || seq !== readSeq) return;
   // A save started while reading: read again once it's done, so the text compared is current.
   if (state.saving !== saving) { await state.saving; return rereadCurrent(opts); }
@@ -779,13 +842,13 @@ async function rereadCurrent(opts = {}) {
  * agent, a synced folder) right away, as small edits, so the caret and what's being typed stay. */
 async function takeFromDisk(note, data) {
   const renamed = note.path !== data.path;
-  const oldTitle = note.title;
   Object.assign(note, { path: data.path, title: data.title, topics: data.topics, ownTopics: data.ownTopics, starred: data.starred,
     agent: data.agent, props: data.props, backlinks: data.backlinks, modified: data.modified });
   // The title box follows too unless something new is being typed in it.
-  const t = $('title'), titleTyped = document.activeElement === t && t.textContent.replace(/\s+/g, ' ').trim() !== oldTitle;
-  if (!titleTyped) t.textContent = data.title;
-  if (stickyPath && !titleTyped) { document.title = `${data.title} — TinyNotes`; $('handle-title').textContent = data.title; }
+  if (!note.titleDirty && !($('title') === document.activeElement && !$('title').textContent)) {
+    setTitleText(data.title);
+    if (stickyPath) { document.title = `${data.title} — TinyNotes`; $('handle-title').textContent = data.title; }
+  }
   if (renamed) {
     state.selected = data.path;
     if (stickyPath) history.replaceState(null, '', '?note=' + encodeURIComponent(data.path));
@@ -807,9 +870,10 @@ function renderChips() {
   const own = new Set(note.ownTopics.map(t => t.toLowerCase()));
   const chips = note.topics.map(t => {
     const mine = own.has(t.toLowerCase());
-    return `<span class="chip${mine ? '' : ' folder'}" title="${mine ? '' : 'From the note’s folder'}"><button class="open" data-topic="${esc(t)}">${esc(t.split('/').join(' › '))}</button>${mine ? `<button class="x" data-remove="${esc(t)}" aria-label="Remove ${esc(t)}">${ICON.x}</button>` : ''}</span>`;
+    return `<span class="chip${mine ? '' : ' folder'}"><button class="open" data-topic="${esc(t)}">${esc(t.split('/').join(' › '))}</button>${mine ? `<button class="x" data-remove="${esc(t)}" aria-label="Remove ${esc(t)}">${ICON.x}</button>` : ''}</span>`;
   });
   $('chips').innerHTML = chips.join('') + '<button class="add-chip" id="add-chip" aria-label="Add topic">+ Topic</button>';
+  $('add-chip').onmousedown = e => e.preventDefault();
   for (const b of $('chips').querySelectorAll('[data-topic]')) b.onclick = () => { if (!stickyPath) setView({ kind: 'topic', topic: b.dataset.topic }); };
   for (const b of $('chips').querySelectorAll('[data-remove]')) b.onclick = () => setTopics(note.ownTopics.filter(t => t !== b.dataset.remove));
   $('add-chip').onclick = () => openPicker({
@@ -868,16 +932,42 @@ async function openLink(target, markdown = false) {
 }
 
 // Title edits: debounce, then retitle (which may rename a fresh note's file).
-let titleTimer = null;
+function setTitleText(text) {
+  const t = $('title'), old = t.textContent;
+  if (text === old) return;
+  const sel = getSelection();
+  const keep = document.activeElement === t && t.contains(sel.anchorNode) && t.contains(sel.focusNode);
+  const offset = (node, i) => {
+    const r = document.createRange();
+    r.setStart(t, 0); r.setEnd(node, i);
+    return r.toString().length;
+  };
+  const a = keep && offset(sel.anchorNode, sel.anchorOffset);
+  const b = keep && offset(sel.focusNode, sel.focusOffset);
+  t.textContent = text;
+  if (keep) {
+    const d = diffOne(old, text);
+    const map = i => i <= d.from ? i : i >= d.to ? i + text.length - old.length : d.from + d.insert.length;
+    sel.setBaseAndExtent(t.firstChild || t, map(a), t.firstChild || t, map(b));
+  }
+}
+let titleTimer = null, titleGen = 0;
 $('title').addEventListener('input', () => {
+  editGen++; titleGen++;
+  if (state.note) state.note.titleDirty = true;
   clearTimeout(titleTimer); titleTimer = setTimeout(commitTitle, 700);
   // A stacked sticky note shows its title in its strip, so typing a new one changes it there too.
   if (stickyPath) $('handle-title').textContent = $('title').textContent.replace(/\s+/g, ' ').trim();
 });
 $('title').addEventListener('blur', () => { clearTimeout(titleTimer); commitTitle(); });
 $('title').addEventListener('keydown', e => {
-  if (e.key === 'Enter') { e.preventDefault(); clearTimeout(titleTimer); commitTitle(); editor.focus(true); }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[biu]$/i.test(e.key)) e.preventDefault();
+  if (e.key === 'Enter') { e.preventDefault(); clearTimeout(titleTimer); commitTitle(); focusBody(true); }
 });
+$('title').addEventListener('beforeinput', e => {
+  if (/^format|^insertFromDrop/.test(e.inputType)) e.preventDefault();
+});
+$('title').addEventListener('drop', e => e.preventDefault());
 $('title').addEventListener('paste', e => { e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s+/g, ' ')); });
 let titleChain = Promise.resolve(true);
 function commitTitle() {
@@ -889,9 +979,15 @@ function commitTitle() {
 async function retitle() {
   const note = state.note;
   if (!note || note.readOnly) return true;
+  while (composing.size) await compositionDone;
+  if (note !== state.note) return true;
+  const gen = titleGen;
   const title = $('title').textContent.replace(/\s+/g, ' ').trim();
-  if (!title) { if (document.activeElement !== $('title')) $('title').textContent = note.title; return true; }
-  if (title === note.title) return true;
+  if (!title || title === note.title) {
+    note.titleDirty = false;
+    if (!title && document.activeElement !== $('title')) setTitleText(note.title);
+    return true;
+  }
   if (state.rawMode) saveRaw(); else editor.flush();
   await state.saving;
   if (note.failed) return false;
@@ -903,16 +999,15 @@ async function retitle() {
     note.path = r.path;
     state.selected = r.path;
     if (stickyPath && moved) history.replaceState(null, '', '?note=' + encodeURIComponent(r.path));
-    const focused = document.activeElement === $('title');
+    if (gen === titleGen) note.titleDirty = false;
     if (state.note === note) await rereadCurrent();
-    if (focused) $('title').focus();
     await refresh();
     return true;
   } catch (err) {
     notice(String(err), true);
     if (/somewhere else/.test(String(err)) && state.note === note) {
+      if (gen === titleGen) note.titleDirty = false;
       await rereadCurrent();
-      if (state.note === note) $('title').textContent = note.title;
       return true;
     }
     return false;
@@ -927,6 +1022,7 @@ $('raw').addEventListener('input', () => {
 $('raw').addEventListener('blur', () => { clearTimeout(rawTimer); saveRaw(); });
 let rawTimer = null;
 function saveRaw() {
+  if (composing.size) return;
   const note = state.note;
   // The text box gives every line break as \n; compare and save against the file's own.
   if (!note || !state.rawMode || note.readOnly || (keepNewlines(note.raw, $('raw').value) === note.raw && !note.failed)) return;
@@ -947,8 +1043,26 @@ async function setMode(mode) {
   if (state.note && wasRaw !== state.rawMode) await rereadCurrent({ reload: true });
   scheduleStatus();
   renderHeader();
-  if (state.note) { if (state.rawMode) $('raw').focus(); else editor.focus(); }
+  if (state.note) focusBody();
 }
+
+function focusBody(atEnd = false) {
+  if (!state.note) return;
+  state.peekList = state.compactList = false;
+  applyPanes();
+  if (state.rawMode) {
+    const raw = $('raw');
+    raw.focus();
+    if (atEnd) raw.setSelectionRange(raw.value.length, raw.value.length);
+  } else editor.focus(atEnd);
+}
+
+// A pending debounce may have fired while the input method was still open.
+document.addEventListener('compositionend', () => {
+  if (state.rawMode) {
+    clearTimeout(rawTimer); rawTimer = setTimeout(saveRaw, 700);
+  } else if (editor.dirty) editor.scheduleSave();
+});
 for (const b of $('note-menu').querySelectorAll('[data-mode]')) b.onclick = () => { closeMenus(); setMode(b.dataset.mode); };
 $('star-toggle').onclick = () => toggleStar(state.note?.path, !state.note?.starred);
 async function toggleStar(path, on) {
@@ -983,17 +1097,21 @@ async function trash(path) {
 
 // ---- new note ----
 
-async function newNote() {
-  if (!state.lib?.chosen || state.lib.missing) return;
+function newNote() { return createNote('Untitled', true); }
+async function createNote(title, fresh) {
+  if (!title || !state.lib?.chosen || state.lib.missing) return;
+  const seq = ++selectNote.seq;
   if (!(await leaveNote())) return;
+  const gen = editGen;
   const topics = state.view.kind === 'topic' ? [state.view.topic] : [];
   try {
-    const data = await call('create_note', { title: 'Untitled', topics });
-    if (state.query) closeSearch();
-    state.selected = data.path;
+    const data = await call('create_note', { title, topics });
+    if (!$('search-box').hidden) closeSearch();
     await refresh();
-    state.compactList = false;
-    showNote(data, { fresh: true, force: true });
+    if ((gen !== editGen || composing.size) && !(await leaveNote())) return;
+    if (seq !== selectNote.seq) return;
+    showNote(data, { fresh });
+    if (!fresh) focusBody(true);
   } catch {}
 }
 $('new-note').onclick = newNote;
@@ -1001,42 +1119,93 @@ $('create-new').onclick = newNote;
 
 // ---- search ----
 
-let searchTimer = null, searchSeq = 0;
+// CodeMirror maps its own selection while blurred. Native fields need their selection back.
+function rememberFocus(restoreNote = false) {
+  const el = document.activeElement, note = state.note;
+  const sel = getSelection();
+  const selection = el === editor.view.contentDOM && editor.view.state.selection;
+  const range = el.isContentEditable && !selection && sel.rangeCount &&
+    el.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
+  const titleOffsets = range && el === $('title') && sel.anchorNode === el.firstChild &&
+    sel.focusNode === el.firstChild && [sel.anchorOffset, sel.focusOffset];
+  const input = el.selectionStart != null && [el.selectionStart, el.selectionEnd, el.selectionDirection];
+  return async () => {
+    // Search arrows preview other notes. On cancellation restore the original writing position.
+    if (note !== state.note && $('note').contains(el)) {
+      if (!restoreNote || !note || !(await selectNote(note.path))) return;
+      if (selection && selection.main.to <= editor.view.state.doc.length)
+        editor.view.dispatch({ selection, scrollIntoView: true });
+    }
+    if (!el.isConnected) return;
+    if (selection) { focusBody(); return; }
+    el.focus({ preventScroll: true });
+    if (input) el.setSelectionRange(...input);
+    if (titleOffsets && el.firstChild && Math.max(...titleOffsets) <= el.firstChild.length) {
+      sel.setBaseAndExtent(el.firstChild, titleOffsets[0], el.firstChild, titleOffsets[1]);
+    } else if (range && el.contains(range.commonAncestorContainer)) {
+      sel.removeAllRanges(); sel.addRange(range);
+    }
+  };
+}
+
+let searchTimer, searchRequest, searchOrigin, searchTarget, searchSeq = 0;
 function openSearch() {
   if (stickyPath) return;
+  if (document.activeElement !== $('search')) searchOrigin = rememberFocus(true);
   state.peekList = true; applyPanes();
   $('search-box').hidden = false;
   $('search').focus();
   $('search').select();
   renderHeader();
 }
-function closeSearch() {
+function closeSearch(cancel = false) {
+  invalidateSearch();
   state.peekList = false; applyPanes();
   $('search-box').hidden = true;
   $('search').value = '';
   state.query = '';
   state.hits = null;
   renderList();
+  if (cancel) searchOrigin?.();
+  searchOrigin = null;
 }
+$('search-toggle').onmousedown = e => e.preventDefault();
 $('search-toggle').onclick = () => { if ($('search-box').hidden) openSearch(); else closeSearch(); };
-$('search').addEventListener('input', () => {
+function invalidateSearch() {
+  searchSeq++;
+  searchTarget = null;
+  searchRequest = null;
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(runSearch, 60);
-});
-async function runSearch() {
-  const q = $('search').value;
-  state.query = q.trim();
-  if (!state.query) { state.hits = null; renderList(); return; }
-  const seq = ++searchSeq;
-  const hits = await invoke('search', { query: state.query }).catch(() => []);
+}
+function queueSearch() {
+  invalidateSearch();
+  if (!composing.has($('search'))) searchTimer = setTimeout(runSearch, 60);
+}
+$('search').addEventListener('input', queueSearch);
+$('search').addEventListener('compositionend', queueSearch);
+async function runSearch(refresh = false) {
+  clearTimeout(searchTimer);
+  if (searchRequest) return searchRequest;
+  const seq = searchSeq, query = $('search').value.trim();
+  if (!refresh && query === state.query && state.hits != null) return;
+  const request = query ? invoke('search', { query }).catch(() => []) : Promise.resolve(null);
+  searchRequest = request;
+  const hits = await request;
   if (seq !== searchSeq) return;
-  state.hits = hits;
+  searchRequest = null;
+  state.query = query; state.hits = hits;
   renderList();
 }
-$('search').addEventListener('keydown', e => {
-  if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moveSelection(e.key === 'ArrowDown' ? 1 : -1, false); }
-  if (e.key === 'Enter') { e.preventDefault(); if (!state.selected || !$('list').querySelector(`[aria-selected="true"]`)) moveSelection(0, false); editor.focus(); }
+$('search').addEventListener('keydown', async e => {
+  if (e.key === 'Escape') { e.preventDefault(); closeSearch(true); return; }
+  if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return;
+  e.preventDefault();
+  const seq = searchSeq;
+  const current = () => seq === searchSeq && document.activeElement === $('search') && !composing.size;
+  await runSearch();
+  if (!current()) return;
+  const step = e.key === 'Enter' ? 0 : e.key === 'ArrowDown' ? 1 : -1;
+  if (await moveSelection(step, false, current) && !step && current()) focusBody();
 });
 $('search-kbd').textContent = mac ? '⌘K' : 'Ctrl K';
 
@@ -1181,8 +1350,7 @@ function openTopicIconMenu(name, anchor) {
   $('topic-icon-options').replaceChildren(...Object.keys(TOPIC_ICONS).map(icon => {
     const b = document.createElement('button');
     b.dataset.icon = icon;
-    b.title = icon === 'hash' ? 'No icon' : icon[0].toUpperCase() + icon.slice(1);
-    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-label', icon === 'hash' ? 'No icon' : icon[0].toUpperCase() + icon.slice(1));
     b.setAttribute('aria-pressed', String(icon === (Object.hasOwn(TOPIC_ICONS, current) ? current : 'hash')));
     b.innerHTML = `<svg viewBox="0 0 24 24">${TOPIC_ICONS[icon]}</svg>`;
     return b;
@@ -1267,7 +1435,10 @@ function inlineTopicInput({ parent, rename }) {
     if (e.key === 'Enter') { e.preventDefault(); finish(true); }
     if (e.key === 'Escape') { e.preventDefault(); finish(false); }
   };
-  input.onblur = () => finish(true);
+  input.onblur = async () => {
+    while (composing.has(input)) await compositionDone;
+    if (document.activeElement !== input) finish(true);
+  };
 }
 $('add-topic').onclick = () => inlineTopicInput({});
 $('new-topic').onsubmit = e => e.preventDefault();
@@ -1301,6 +1472,7 @@ $('row-menu').onclick = e => {
 
 // A small search-as-you-type picker (topics, notes to link, a URL).
 function openPicker({ anchor, placeholder, items, onPick }) {
+  const restore = rememberFocus();
   closeMenus('picker');
   const picker = $('picker'), input = $('picker-input'), list = $('picker-list');
   input.value = '';
@@ -1321,7 +1493,7 @@ function openPicker({ anchor, placeholder, items, onPick }) {
   input.onkeydown = e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); index = Math.max(0, Math.min(current.length - 1, index + (e.key === 'ArrowDown' ? 1 : -1))); draw(); }
     if (e.key === 'Enter') { e.preventDefault(); choose(current[index]); }
-    if (e.key === 'Escape') { e.preventDefault(); picker.hidden = true; }
+    if (e.key === 'Escape') { e.preventDefault(); picker.hidden = true; restore(); }
   };
   input.onblur = () => setTimeout(() => { if (!picker.contains(document.activeElement)) picker.hidden = true; }, 120);
   draw();
@@ -1424,7 +1596,7 @@ async function onLibraryChanged(mine) {
     if (!state.lib?.chosen) return;
     // Text that isn't saved yet is kept: the next save writes the note back.
     // A sync client can take a file away for a moment: the note stays as it is.
-    if (unsaved(note)) return;
+    if (composing.size || note.titleDirty || unsaved(note)) return;
     notice('This note was moved or deleted outside TinyNotes.');
     clearNote();
     return;
@@ -1441,7 +1613,7 @@ if (!stickyPath) listen('stickies-changed', async () => {
   state.stickiesHidden = await invoke('stickies_hidden').catch(() => false);
   renderSidebar(); if (state.view.kind === 'stickies') renderList();
 });
-listen('new-note', () => newNote());
+listen('new-note', () => { if (!composing.size) newNote(); });
 // Quitting, closing this window, stacking it or switching folders: save everything, then say so.
 listen('flush-request', async e => {
   let ok = false;
@@ -1456,8 +1628,8 @@ window.addEventListener('beforeunload', () => editor.flush());
 
 // ---- keyboard ----
 
-document.addEventListener('keydown', e => {
-  const mod = e.metaKey || e.ctrlKey;
+onShortcut(e => {
+  const mod = !e.altKey && (e.metaKey || e.ctrlKey);
   const key = e.key.toLowerCase();
   if (document.body.classList.contains('no-folder') && mod && (key === 'k' || key === 'n')) { e.preventDefault(); return; }
   if (mod && key === 'k' && !($('editor').contains(document.activeElement) && !getSelection().isCollapsed)) { e.preventDefault(); openSearch(); }
@@ -1475,7 +1647,7 @@ document.addEventListener('keydown', e => {
 // window shows notes the same whatever their color.
 const COLORS = [['', 'Theme color'], ['yellow', 'Yellow'], ['green', 'Green'], ['pink', 'Pink'], ['purple', 'Purple'], ['blue', 'Blue'], ['gray', 'Gray']];
 for (const box of document.querySelectorAll('.swatches')) {
-  box.innerHTML = COLORS.map(([id, name]) => `<button class="swatch" role="menuitemradio" aria-checked="false" data-color="${id}" title="${name}" aria-label="${name}" style="--sw: var(${id ? `--sticky-${id}` : '--theme-note-surface'})"></button>`).join('');
+  box.innerHTML = COLORS.map(([id, name]) => `<button class="swatch" role="menuitemradio" aria-checked="false" data-color="${id}" aria-label="${name}" style="--sw: var(${id ? `--sticky-${id}` : '--theme-note-surface'})"></button>`).join('');
   box.onclick = e => {
     const b = e.target.closest('.swatch');
     if (!b) return;
@@ -1637,7 +1809,6 @@ function renderStack() {
     b.className = 'stack-tab';
     b.dataset.path = path;
     b.textContent = titleOf(path);
-    b.title = 'Click to bring to front. Right-click to unstack.';
     b.style.zIndex = String(i + 1);
     b.style.setProperty('--tab-bg', noteTone(path)); // each note keeps its own color in a stack
     b.addEventListener('pointerdown', tabDown);
@@ -1803,7 +1974,7 @@ $('editor').addEventListener('tiny-rich-copy', async e => {
   if (!path) return;
   try {
     const html = await TinyClipboard.html(md, { image: ref => invoke('image_data', { note: path, target: ref }) });
-    await invoke('copy_rich', { html, text: md });
+    await invoke('copy_rich', { html: html + '<!--TinyNotes-->', text: md });
   } catch {}
 });
 
@@ -1815,8 +1986,8 @@ function copyNoteOnce() {
   lastCopyNote = Date.now();
   copyNote();
 }
-listen('copy-note', e => { if (String(e.payload) === myLabel) copyNoteOnce(); });
-document.addEventListener('keydown', e => {
+listen('copy-note', e => { if (!composing.size && String(e.payload) === myLabel) copyNoteOnce(); });
+onShortcut(e => {
   if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c') { e.preventDefault(); copyNoteOnce(); }
 });
 
@@ -1903,8 +2074,8 @@ function stepPanes() {
   closeMenus(); movePanes(); syncMenu();
 }
 $('panes-toggle').onclick = stepPanes;
-document.addEventListener('keydown', e => {
-  if ((mac ? e.metaKey : e.ctrlKey) && e.key === '\\' && !stickyPath) { e.preventDefault(); stepPanes(); }
+onShortcut(e => {
+  if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && e.key === '\\' && !stickyPath) { e.preventDefault(); stepPanes(); }
 });
 addEventListener('resize', () => applyPanes());
 
@@ -1980,7 +2151,6 @@ const TinyImages = (() => {
     let host = ref;
     try { host = new URL(ref).host; } catch {}
     b.textContent = `Load image from ${host}`;
-    b.title = ref;
     b.contentEditable = 'false';
     b.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
     b.addEventListener('click', e => {
@@ -2015,6 +2185,7 @@ const TinyImages = (() => {
       const name = f.name && f.name !== 'image.png' ? f.name : `Pasted image ${stamp}.${ext}`;
       try {
         const link = await invoke('save_image', { note, name, data: await b64(f), library: current.library });
+        while (composing.size) await compositionDone;
         // The link goes only into the note the image was saved beside.
         if (state.note !== current) { notice(`The image was saved beside “${current.title}”, which is no longer open.`); return; }
         editor.cmd('image', link);
@@ -2082,6 +2253,7 @@ function toggleSidebar() {
 // A key can reach both the native menu and the page; act on it once.
 var lastMenu = { id: "", at: 0 };
 function runMenu(id) {
+  if (composing.size) return;
   const now = Date.now();
   if (lastMenu.id === id && now - lastMenu.at < 250) return;
   lastMenu = { id, at: now };
@@ -2124,8 +2296,8 @@ function runMenu(id) {
 }
 listen('menu', e => runMenu(String(e.payload)));
 // The same shortcuts when no native menu catches them (tests, other platforms).
-document.addEventListener('keydown', e => {
-  if (!(mac ? e.metaKey : e.ctrlKey) || stickyPath) return;
+onShortcut(e => {
+  if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || stickyPath) return;
   if (!e.shiftKey && !e.altKey && ['1', '2', '3'].includes(e.key)) { e.preventDefault(); runMenu('view:' + ['recent', 'starred', 'agents'][+e.key - 1]); }
   else if (e.key === '=' || e.key === '+') { e.preventDefault(); runMenu('size-up'); }
   else if (e.key === '-') { e.preventDefault(); runMenu('size-down'); }
@@ -2151,11 +2323,11 @@ if (document.body.classList.contains('own-titlebar')) {
   const syncMax = async () => {
     const on = !!(await win?.isMaximized?.().catch(() => false));
     document.body.classList.toggle('maximized', on);
-    $('win-max').setAttribute('aria-label', on ? 'Restore' : 'Maximize'); $('win-max').title = on ? 'Restore' : 'Maximize';
+    $('win-max').setAttribute('aria-label', on ? 'Restore' : 'Maximize');
   };
   win?.onResized?.(syncMax); syncMax();
   // Shortcuts the menu shows; without a menu bar nothing else catches them.
-  document.addEventListener('keydown', e => {
+  onShortcut(e => {
     if (!e.ctrlKey || e.metaKey || stickyPath) return;
     const k = e.key.toLowerCase();
     const id = e.shiftKey && !e.altKey && k === 'n' ? 'new-topic'
@@ -2205,27 +2377,13 @@ $('title').addEventListener('input', markScrolled);
 
 // ---- touches borrowed from Obsidian: create from search, find in note, counts, all commands ----
 
-async function newNoteTitled(title) {
-  title = title.trim();
-  if (!title || !state.lib?.chosen || state.lib.missing) return;
-  if (!(await leaveNote())) return;
-  const topics = state.view.kind === 'topic' ? [state.view.topic] : [];
-  try {
-    const data = await call('create_note', { title, topics });
-    closeSearch();
-    state.selected = data.path;
-    await refresh();
-    state.compactList = false;
-    showNote(data, { force: true });
-    editor.focus(true);
-  } catch {}
-}
+function newNoteTitled(title) { return createNote(title.trim(), false); }
 
 // Backlinks, words and characters, quiet in the bottom corner.
-var statusFrame = 0;
-function scheduleStatus() {
-  cancelAnimationFrame(statusFrame);
-  statusFrame = requestAnimationFrame(renderStatus);
+var statusTimer;
+function scheduleStatus(delay = 0) {
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(renderStatus, delay);
 }
 function renderStatus() {
   const el = $('note-status');
@@ -2257,7 +2415,7 @@ function openFind() {
   runFind(true);
 }
 function runFind(reveal) {
-  if ($('find-bar').hidden) return;
+  if ($('find-bar').hidden || composing.has($('find-input'))) return;
   showFindCount(editor.setFind($('find-input').value, { ...findOpts, reveal }));
 }
 var findTimer = null;
@@ -2275,6 +2433,7 @@ function closeFind(refocus) {
 $('find-note').onclick = () => openFind();
 $('find-bar').onsubmit = e => e.preventDefault();
 $('find-input').addEventListener('input', () => runFind(true));
+$('find-input').addEventListener('compositionend', () => runFind(true));
 $('find-input').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); showFindCount(editor.stepFind(e.shiftKey ? -1 : 1)); }
   if (e.key === 'Escape') { e.preventDefault(); closeFind(true); }
@@ -2340,7 +2499,9 @@ function drawCommands() {
   }
   $('commands-list').querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
 }
+let commandOrigin;
 function openCommands() {
+  commandOrigin = rememberFocus();
   closeMenus();
   $('commands').hidden = false;
   $('commands-input').value = '';
@@ -2358,6 +2519,6 @@ $('commands-input').addEventListener('input', () => { commandIndex = 0; drawComm
 $('commands-input').addEventListener('keydown', e => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); commandIndex = Math.max(0, Math.min(commandItems.length - 1, commandIndex + (e.key === 'ArrowDown' ? 1 : -1))); drawCommands(); }
   if (e.key === 'Enter') { e.preventDefault(); runCommand(commandItems[commandIndex]); }
-  if (e.key === 'Escape') { e.preventDefault(); closeCommands(); }
+  if (e.key === 'Escape') { e.preventDefault(); closeCommands(); commandOrigin?.(); }
 });
 $('commands').addEventListener('mousedown', e => { if (e.target === $('commands')) closeCommands(); });

@@ -125,6 +125,7 @@ function installMock(sample) {
         case 'agent_prompt': return 'Organize my notes in /Users/you/Notes for TinyNotes. … Don\'t move or rename files.';
         case 'set_organize': saved.organize = a.mode; return { chosen: true, missing: false, root: '/Users/you/Notes', short: 'you › Notes', noteCount: 4, organize: a.mode, isVault: true };
         case 'search': {
+          if (testState.searchDelay) await sleep(testState.searchDelay);
           const words = a.query.toLowerCase().split(/\s+/).filter(Boolean);
           return all().filter(n => words.every(w => (n.title + '\n' + files[n.path].raw).toLowerCase().includes(w))).map(n => {
             const body = split(files[n.path].raw).body.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1'), i = body.toLowerCase().indexOf(words[0]);
@@ -132,6 +133,7 @@ function installMock(sample) {
           });
         }
         case 'read_note': {
+          if (testState.readDelay) await sleep(testState.readDelay);
           if (!files[a.path]) throw new Error('That note is gone.');
           const s = summary(a.path);
           const backlinks = all().filter(n => n.path !== a.path && files[n.path].raw.includes(`[[${s.title}]]`)).map(n => ({ path: n.path, title: n.title, topics: n.topics }));

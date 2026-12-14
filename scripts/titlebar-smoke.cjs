@@ -42,6 +42,23 @@ fs.mkdirSync(out, { recursive: true });
     assert.ok(!(await page.locator('#app-menu img').isVisible()) && await page.locator('#app-menu svg').isVisible());
     await page.screenshot({ path: path.join(out, '00-menu-hover.png'), clip: { x: 0, y: 0, width: 300, height: 44 } });
     assert.ok(await page.locator('#win-controls').isVisible());
+    const tooltips = p => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('button[title], [role="button"][title]')]
+      .map(b => [b.id || b.dataset.cmd, b.title])));
+    const expectedTips = (mod, shift) => ({
+      'new-sticky': `New note (${mod}N)`, 'new-note': `New note (${mod}N)`,
+      'search-toggle': `Search notes (${mod}K)`, 'panes-toggle': `Hide sidebar (${mod}\\)`,
+      'size-down': `Smaller (${mod}−)`, 'size-up': `Bigger (${mod}=)`, 'add-topic': `New topic (${mod}${shift}N)`,
+      bold: `Bold (${mod}B)`, italic: `Italic (${mod}I)`, code: `Inline code (${mod}E)`,
+      strike: `Strikethrough (${mod}${shift}X)`, link: `Link (${mod}K)`,
+    });
+    assert.deepEqual(await tooltips(page), expectedTips('Ctrl+', 'Shift+'));
+    const mac = await context.newPage();
+    await mac.addInitScript(installMock);
+    await mac.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }));
+    await mac.goto(page.url());
+    await mac.waitForSelector('.row');
+    assert.deepEqual(await tooltips(mac), expectedTips('⌘', '⇧'));
+    await mac.close();
     // The header sits at the very top and is 44px, the same as on a Mac.
     const head = await page.locator('header').boundingBox();
     assert.equal(head.y, 0); assert.equal(head.height, 44);

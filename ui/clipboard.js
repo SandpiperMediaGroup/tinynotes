@@ -43,6 +43,71 @@
   // Built in a document of its own that loads nothing, so copying a note with a web image
   // doesn't fetch it (the app that gets the paste decides that).
   const inert = document.implementation.createHTMLDocument('');
+
+  // Import only text and supported formatting. Never attach clipboard nodes to the page
+  // or trust editor-specific classes, attributes or data-md from another application.
+  function fromHtml(html) {
+    if (!html || html.includes('<!--TinyNotes-->')) return '';
+    const box = inert.createElement('div');
+    box.innerHTML = html;
+    for (const el of box.querySelectorAll('script,style,link,meta,title,iframe,object,svg,template,[hidden]')) el.remove();
+    if (box.querySelector('table,pre')) return ''; // keep the literal text / spreadsheet path
+    let formatted = false;
+    for (const el of [...box.querySelectorAll('*')]) {
+      const tag = el.localName;
+      const href = el.getAttribute('href')?.trim();
+      const { fontWeight, fontStyle } = el.style;
+      const word = tag === 'p' && (/MsoListParagraph/i.test(el.className) || /mso-list:/i.test(el.getAttribute('style')));
+      const heading = tag === 'p' && el.className.match(/MsoHeading([1-6])/i);
+      for (const attr of [...el.attributes]) if (attr.name !== 'start') el.removeAttribute(attr.name);
+      if (tag === 'a') {
+        if (!/^(https?:\/\/|mailto:)/i.test(href) || /[\x00-\x1f]/.test(href)) {
+          el.replaceWith(...el.childNodes); continue;
+        }
+        el.setAttribute('href', href.replace(/[ ()]/g, c => '%' + c.charCodeAt(0).toString(16)));
+        formatted = true;
+      }
+      if (/^(h[1-6]|strong|b|i|em|ul|ol|code|s|del)$/.test(tag)) formatted = true;
+      if (word) el.dataset.list = 'true';
+      if (heading) el.dataset.heading = heading[1];
+      if (word || heading) formatted = true;
+      if (tag === 'span') {
+        for (const name of [fontStyle === 'italic' && 'em', (fontWeight === 'bold' || +fontWeight >= 600) && 'strong']) {
+          if (!name) continue;
+          const wrap = inert.createElement(name);
+          wrap.append(...el.childNodes); el.append(wrap); formatted = true;
+        }
+      }
+    }
+    if (!formatted) return '';
+    const out = [];
+    let previousList = false;
+    function emit(text, list = false) {
+      if (!text.trim()) return;
+      if (out.length) out.push(list && previousList ? '\n' : '\n\n');
+      out.push(text.trim());
+      previousList = list;
+    }
+    function visit(parent) {
+      const inline = inert.createElement('span');
+      const flush = () => { emit(M.inlineMd(inline)); inline.replaceChildren(); };
+      for (const node of [...parent.childNodes]) {
+        if (node.nodeType !== 1 || !node.matches('p,div,section,article,main,h1,h2,h3,h4,h5,h6,ul,ol,blockquote')) {
+          inline.append(node); continue;
+        }
+        flush();
+        if (node.matches('div,section,article,main')) visit(node);
+        else if (node.dataset.list) {
+          const s = M.inlineMd(node).trim();
+          emit(/^\d+[.)]\s/.test(s) ? s : '- ' + s.replace(/^(?:[•·§▪\uf0b7-]\s*|o\s+)/, ''), true);
+        } else if (node.dataset.heading) emit('#'.repeat(+node.dataset.heading) + ' ' + M.inlineMd(node).trim());
+        else emit(M.toMd(node));
+      }
+      flush();
+    }
+    visit(box);
+    return out.join('');
+  }
   function build(md) {
     const box = inert.createElement('div');
     box.innerHTML = M.split(md).blocks.map(b => M.render(b)).join('');
@@ -135,7 +200,7 @@
   /** A whole note: its title as a heading, then the body. */
   async function noteHtml(title, body, opts) {
     const inner = await html(stripTitle(body, title), opts);
-    return `<h1>${esc(title)}</h1>${inner}`;
+    return `<h1>${esc(title)}</h1>${inner}<!--TinyNotes-->`;
   }
 
   /** Drops a first "# Title" line that only repeats the note's title. */
@@ -149,5 +214,5 @@
     return `# ${title}\n\n${stripTitle(body, title).trim()}\n`;
   }
 
-  window.TinyClipboard = { html, htmlNow, hasLocalImages, noteHtml, noteText, stripTitle };
+  window.TinyClipboard = { html, htmlNow, fromHtml, hasLocalImages, noteHtml, noteText, stripTitle };
 })();

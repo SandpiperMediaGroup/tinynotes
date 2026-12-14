@@ -95,6 +95,35 @@ const { installMock } = require('./ui-mock.cjs');
     await page.waitForFunction(p => testState.files[p]?.raw.includes('Typed during the rename.'), renamed);
     assert.equal(await page.evaluate(() => !!testState.files['Projects/Website refresh/Redirect maps.md']), false, 'the old path wasn’t written again');
 
+    // A reply to the first title must leave the second draft and the body focus alone.
+    await page.evaluate(() => { testState.titleDelay = 350; });
+    await page.locator('#title').fill('XY');
+    await page.waitForFunction(() => testState.calls.some(c => c.cmd === 'set_title' && c.a.title === 'XY'));
+    await page.keyboard.press('End');
+    await page.keyboard.type('Z');
+    await page.locator('.cm-content').focus();
+    await page.waitForFunction(() => !!testState.files['Projects/Website refresh/XYZ.md']);
+    assert.equal(await page.textContent('#title'), 'XYZ');
+    assert.ok(await page.evaluate(() => tinyEditor.view.hasFocus), 'rename does not reclaim focus');
+    await page.evaluate(async () => {
+      testState.titleDelay = 0;
+      const t = document.getElementById('title');
+      t.focus();
+      window.titleNode = t.firstChild;
+      getSelection().setBaseAndExtent(titleNode, 1, titleNode, 2);
+      await rereadCurrent();
+    });
+    assert.deepEqual(await page.evaluate(() => [titleNode === document.getElementById('title').firstChild, getSelection().toString()]), [true, 'Y']);
+
+    // The old editor is still writable between the first flush and the destination read.
+    await page.evaluate(() => { testState.readDelay = 300; });
+    await page.locator('.row[data-path="Reading/Books.md"]').first().click();
+    await page.waitForFunction(() => testState.calls.at(-1)?.cmd === 'read_note');
+    await typeAtEnd(' During switch.');
+    await page.waitForFunction(() => document.getElementById('title').textContent === 'Books');
+    assert.match(await file('Projects/Website refresh/XYZ.md'), /During switch\./);
+    await page.evaluate(() => { testState.readDelay = 0; });
+
     // A slow read doesn't replace a note picked after it.
     await page.locator('.row[data-path="Reading/Books.md"]').first().click();
     await page.locator('.row[data-path="Daily/2026-12-07.md"]').first().click();
@@ -113,6 +142,23 @@ const { installMock } = require('./ui-mock.cjs');
     await page.evaluate(() => window.tinyEditor.replaceFind('b', true));
     assert.equal(await page.evaluate(() => window.tinyEditor.view.state.doc.toString()), 'b '.repeat(6000));
     await page.evaluate(() => window.tinyEditor.clearFind());
+
+    // An edit and Replace in the very same event turn, before the highlight debounce.
+    assert.deepEqual(await page.evaluate(() => {
+      const e = tinyEditor, v = e.view;
+      const reset = text => v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, selection: { anchor: 0 } });
+      reset('cat dog'); e.setFind('dog');
+      v.dispatch({ changes: { from: 0, insert: 'X' } });
+      e.replaceFind('W', false);
+      const before = v.state.doc.toString();
+      reset('foo'); e.setFind('foo');
+      e.replaceFind('food', false); e.replaceFind('food', false);
+      const single = v.state.doc.toString();
+      reset('foo foo'); e.setFind('foo');
+      e.replaceFind('food', false); e.replaceFind('food', false);
+      e.clearFind();
+      return [before, single, v.state.doc.toString()];
+    }), ['Xcat W', 'food', 'food food']);
 
     // A note that isn't UTF-8 text opens read-only and never saves.
     await page.evaluate(() => { testState.files['Legacy.md'] = { m: Date.now(), raw: 'Caf�\n', readOnly: true }; testState.fire('library-switched'); });
@@ -156,6 +202,30 @@ const { installMock } = require('./ui-mock.cjs');
     assert.deepEqual([linkCall.target, linkCall.markdown, linkCall.from], ['Books.md', true, 'Windows.md']);
     await page.waitForFunction(() => document.querySelector('#title').textContent === 'Books');
     assert.equal(await page.evaluate(() => testState.calls.some(c => c.cmd === 'open_link')), false);
+
+    // Candidate text must survive a reread without being sent to disk. A quit request
+    // waits for confirmation even when the normal save delay has already expired.
+    const composing = async (selector, edit, id) => {
+      const field = page.locator(selector);
+      await field.focus();
+      const writes = () => page.evaluate(() => testState.calls.filter(c => ['save_note', 'set_title'].includes(c.cmd)).length);
+      const before = await writes();
+      await field.dispatchEvent('compositionstart');
+      await edit(field);
+      await page.evaluate(id => { testState.fire('flush-request', id); }, id);
+      await page.waitForTimeout(800);
+      assert.equal(await writes(), before, selector + ' held provisional text');
+      assert.ok(await page.evaluate(id => !testState.flushed.some(f => f.id === id), id));
+      await field.dispatchEvent('compositionend');
+      await page.waitForFunction(id => testState.flushed.some(f => f.id === id && f.ok), id);
+      assert.ok(await writes() > before);
+    };
+    await composing('#title', t => t.fill('書籍'), 20);
+    await composing('.cm-content', () => page.evaluate(() => tinyEditor.view.dispatch({ changes: { from: 0, insert: '本文' } })), 21);
+    await page.evaluate(() => testState.menu('mode:code'));
+    await page.waitForSelector('#raw:not([hidden])');
+    await composing('#raw', t => t.fill('本文と追記'), 22);
+    assert.equal(await file('Reading/書籍.md'), '本文と追記');
 
     // Sticky notes show save problems (and only problems).
     const sticky = await browser.newPage({ viewport: { width: 340, height: 360 } });

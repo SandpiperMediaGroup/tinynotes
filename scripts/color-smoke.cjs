@@ -31,7 +31,7 @@ const raw = (page, p) => page.evaluate(p => testState.files[p].raw, p);
     await page.locator('#sticky-color').click();
     const swatches = page.locator('#sticky-menu .swatch');
     assert.equal(await swatches.count(), 7);
-    assert.equal(await page.locator('#sticky-menu .swatch[aria-checked="true"]').getAttribute('title'), 'Theme color');
+    assert.equal(await page.locator('#sticky-menu .swatch[aria-checked="true"]').getAttribute('aria-label'), 'Theme color');
     const menuBox = await page.locator('#sticky-menu').boundingBox();
     assert.ok(menuBox.x >= 0 && menuBox.x + menuBox.width <= 340, 'the colors fit on the note');
     await page.mouse.move(menuBox.x + 4 * 32 + 16, menuBox.y + 16);
