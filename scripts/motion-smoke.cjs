@@ -117,6 +117,9 @@ const ui = name => pathToFileURL(path.join(__dirname, '..', 'ui', name)).href;
       // With both columns hidden, the header's bar runs under the floating tools too: no island beside its line.
       const panesBefore = await page.evaluate(() => state.panes);
       while (await page.evaluate(() => !document.body.matches('.no-sidebar.no-list'))) await page.click('#panes-toggle');
+      await page.locator('#note-pane').evaluate(el => { el.scrollTop = 10; });
+      await page.waitForFunction(() => document.body.classList.contains('note-scrolled'));
+      assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.head-left')).boxShadow), 'none', 'no island behind the floating tools while the note scrolls');
       await page.locator('#note-pane').evaluate(el => { el.scrollTop = 600; });
       await page.waitForFunction(() => document.body.classList.contains('note-title-up'));
       await page.waitForFunction(() => getComputedStyle(document.querySelector('header'), '::before').opacity === '1');
