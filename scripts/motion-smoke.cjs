@@ -114,6 +114,21 @@ const ui = name => pathToFileURL(path.join(__dirname, '..', 'ui', name)).href;
       await page.waitForFunction(() => getComputedStyle(document.querySelector('#scroll-title')).opacity === '1');
       await page.locator('#note-pane').evaluate(el => { el.scrollTop = 0; });
       await page.waitForFunction(() => !document.body.classList.contains('note-title-up'));
+      // With both columns hidden, the header's bar runs under the floating tools too: no island beside its line.
+      const panesBefore = await page.evaluate(() => state.panes);
+      while (await page.evaluate(() => !document.body.matches('.no-sidebar.no-list'))) await page.click('#panes-toggle');
+      await page.locator('#note-pane').evaluate(el => { el.scrollTop = 600; });
+      await page.waitForFunction(() => document.body.classList.contains('note-title-up'));
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('header'), '::before').opacity === '1');
+      const bar = await page.evaluate(() => {
+        const h = document.querySelector('header'), b = getComputedStyle(h, '::before'), left = getComputedStyle(document.querySelector('.head-left'));
+        return { line: b.borderBottomWidth, island: left.boxShadow, right: getComputedStyle(document.querySelector('.head-right'), '::before').display };
+      });
+      assert.deepEqual(bar, { line: '1px', island: 'none', right: 'none' }, 'one bar with one line runs under the floating tools');
+      await page.locator('#note-pane').evaluate(el => { el.scrollTop = 0; });
+      await page.waitForFunction(() => !document.body.classList.contains('note-title-up'));
+      while (await page.evaluate(p => state.panes !== p, panesBefore)) await page.click('#panes-toggle');
+      await settle();
       await page.evaluate(() => document.querySelector('#test-pad').remove());
     }
 
