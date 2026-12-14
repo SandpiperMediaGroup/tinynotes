@@ -62,6 +62,25 @@ const ui = name => pathToFileURL(path.join(__dirname, '..', 'ui', name)).href;
     await page.click('#panes-toggle'); await page.click('#panes-toggle'); await settle();
     seen = await anims();
     assert.ok(seen.some(a => a.id === 'sidebar' && a.frames.includes('translateX')), 'the sidebar slides in');
+    // From just the note, the sidebar and list open as one sheet: partway through, the sidebar's edge
+    // meets the list, and the title bar's sidebar color and list stretch end where they do below.
+    {
+      await page.click('#panes-toggle'); await page.click('#panes-toggle'); await settle();
+      await page.click('#panes-toggle');
+      const edges = await page.evaluate(() => {
+        for (const a of document.getAnimations()) { a.pause(); a.currentTime = 100; }
+        const r = s => document.querySelector(s).getBoundingClientRect();
+        const ghost = [...document.querySelectorAll('header div')].find(d => d.style.zIndex === '-1');
+        const out = { side: r('#sidebar').right, list: r('#list-pane').left, listRight: r('#list-pane').right, head: r('header .head-left').right, band: ghost?.getBoundingClientRect().right };
+        for (const a of document.getAnimations()) a.finish();
+        return out;
+      });
+      assert.ok(edges.list > 5, `caught mid-slide: ${JSON.stringify(edges)}`);
+      assert.ok(Math.abs(edges.side - edges.list) < 1.5, `the sidebar's edge stays on the list's edge: ${JSON.stringify(edges)}`);
+      assert.ok(Math.abs(edges.band - edges.side) < 1.5, `the title bar's sidebar color moves with the sidebar: ${JSON.stringify(edges)}`);
+      assert.ok(Math.abs(edges.head - edges.listRight) < 1.5, `the title bar's list stretch ends where the list does: ${JSON.stringify(edges)}`);
+      await settle(); await anims();
+    }
 
     // Pressing a button: it shrinks a touch while the mouse is down.
     {
@@ -95,6 +114,25 @@ const ui = name => pathToFileURL(path.join(__dirname, '..', 'ui', name)).href;
       await page.waitForFunction(() => getComputedStyle(document.querySelector('#scroll-title')).opacity === '1');
       await page.locator('#note-pane').evaluate(el => { el.scrollTop = 0; });
       await page.waitForFunction(() => !document.body.classList.contains('note-title-up'));
+      // With both columns hidden, the header's bar runs under the floating tools too: no island beside its line.
+      const panesBefore = await page.evaluate(() => state.panes);
+      while (await page.evaluate(() => !document.body.matches('.no-sidebar.no-list'))) await page.click('#panes-toggle');
+      await page.locator('#note-pane').evaluate(el => { el.scrollTop = 10; });
+      await page.waitForFunction(() => document.body.classList.contains('note-scrolled'));
+      assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.head-left')).boxShadow), 'none', 'no island behind the floating tools while the note scrolls');
+      assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.note-tools')).boxShadow), 'none', 'no island behind Star and ⋯ either');
+      await page.locator('#note-pane').evaluate(el => { el.scrollTop = 600; });
+      await page.waitForFunction(() => document.body.classList.contains('note-title-up'));
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('header'), '::before').opacity === '1');
+      const bar = await page.evaluate(() => {
+        const h = document.querySelector('header'), b = getComputedStyle(h, '::before'), left = getComputedStyle(document.querySelector('.head-left'));
+        return { line: b.borderBottomWidth, island: left.boxShadow, right: getComputedStyle(document.querySelector('.head-right'), '::before').display };
+      });
+      assert.deepEqual(bar, { line: '1px', island: 'none', right: 'none' }, 'one bar with one line runs under the floating tools');
+      await page.locator('#note-pane').evaluate(el => { el.scrollTop = 0; });
+      await page.waitForFunction(() => !document.body.classList.contains('note-title-up'));
+      while (await page.evaluate(p => state.panes !== p, panesBefore)) await page.click('#panes-toggle');
+      await settle();
       await page.evaluate(() => document.querySelector('#test-pad').remove());
     }
 

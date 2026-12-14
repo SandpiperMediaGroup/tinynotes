@@ -99,14 +99,20 @@ window.motion = (() => {
       parent.style.setProperty('background-color', color);
       setTimeout(() => parent.style.setProperty('background-color', saved, priority), SLIDE);
     }
+    // When panes open, a box's right edge starts where the panes' edge starts, not at its own old
+    // width, so it stays lined up with the panes under it all the way (its old width can be a small
+    // floating island that has nothing to do with where the panes are).
     widths.forEach((el, i) => {
       const w = el.getBoundingClientRect().width;
       if (oldWidths[i] == null || !shown(el) || Math.abs(w - oldWidths[i]) < 1) return;
-      el.animate([{ width: `${oldWidths[i]}px`, flexBasis: 'auto', boxSizing: 'border-box' }, { width: `${w}px`, flexBasis: 'auto', boxSizing: 'border-box' }], timing);
+      const start = sheet < 0 ? Math.max(0, w + sheet) : oldWidths[i];
+      el.animate([{ width: `${start}px`, flexBasis: 'auto', boxSizing: 'border-box' }, { width: `${w}px`, flexBasis: 'auto', boxSizing: 'border-box' }], timing);
     });
     const nowShown = shown(sidebarEl);
     if (!wasShown && nowShown) {
-      const off = -sidebarEl.getBoundingClientRect().right;
+      // It rides with the panes: when the list opens with it, they travel further than its own
+      // width, and it starts that far back so its edge stays on the list's edge.
+      const off = Math.min(-sidebarEl.getBoundingClientRect().right, sheet);
       sidebarEl.animate([{ transform: `translateX(${off}px)` }, { transform: 'none' }], timing);
       if (band) slideBand(band, bandPicture(band), [`translateX(${off}px)`, 'none'], timing, true);
     } else if (wasShown && !nowShown) {
