@@ -610,18 +610,14 @@ body.no-folder #onboard { background: var(--bg); }
 .menu .menu-row [data-mode][aria-checked="true"] { background: var(--bg-hover); color: var(--accent); }
 .note-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 16px; min-height: 24px; }
 #chips:empty { display: none; }
-/* The note runs up under the header strip; when it scrolls, Star and ⋯ sit on a small island. */
+/* The note runs up under the header strip. Star and ⋯ float on their own, with no island behind them. */
 header { position: relative; z-index: 6; pointer-events: none; }
 header > * { pointer-events: auto; }
 .head-left { background: var(--list-bg); }
 .head-right .spacer { pointer-events: auto; }
 #note-pane { margin-top: calc(-1 * var(--header-h)); padding-top: var(--header-h); }
 .sticky-note #note-pane { margin-top: 0; padding-top: 0; }
-.note-tools { padding: 2px; margin-right: -2px; border-radius: 9px; transition: background-color .15s ease, box-shadow .15s ease; }
-body.note-scrolled .note-tools {
-  background: color-mix(in srgb, var(--bg-menu) 88%, transparent); box-shadow: 0 2px 10px rgba(0, 0, 0, .14), 0 0 0 1px var(--line);
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-}
+.note-tools { padding: 2px; margin-right: -2px; }
 /* Once the note's title scrolls up under the header, it fades into the header as one line, on a bar
    that fades in behind it so the note's text doesn't run under the words. */
 .head-right, #win-controls { position: relative; }
@@ -637,7 +633,6 @@ body.note-scrolled .note-tools {
 }
 #win-controls::before { left: -4px; }
 body.note-title-up :is(.head-right, #win-controls)::before, body.note-title-up #scroll-title { opacity: 1; }
-body.note-title-up .note-tools { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* Medium windows: the sidebar opens over the list instead of squeezing it. */
 body.sidebar-drawer #sidebar {
   display: flex !important; position: absolute; top: var(--header-h); left: 0; bottom: 0; z-index: 15;
@@ -690,7 +685,7 @@ body.no-sidebar.no-list .head-left {
 body.no-sidebar.no-list #title-label { display: none; }
 body.no-sidebar.no-list #panes-toggle { margin-left: 0; }
 /* Once the note's title is up in the header, the bar behind it runs the whole width, under these
-   tools too, so they sit on the bar like Star and ⋯ do. */
+   tools too. */
 body.no-sidebar.no-list header::before {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0; transition: opacity .18s ease;
   background: color-mix(in srgb, var(--bg) 92%, transparent); border-bottom: 1px solid var(--line);
@@ -790,10 +785,9 @@ body.own-titlebar.compact-list #win-controls { margin-left: auto; }
 .row:hover .row-time, .row:focus-visible .row-time, .row:has(.row-more[aria-expanded="true"]) .row-time { display: none; }
 @media (hover: none) { .row-more { display: grid; } .row-time { display: none; } }
 /* Windows and Linux: the header is a solid title bar. The note starts below it instead of running
-   under it, so text never shows behind the window buttons, and Star and ⋯ need no island. */
+   under it, so text never shows behind the window buttons. */
 .own-titlebar #note-pane { margin-top: 0; padding-top: 0; }
 .own-titlebar header { background: var(--bg); }
-.own-titlebar.note-scrolled .note-tools { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .own-titlebar .note-tools { margin-right: 8px; }
 html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidden; }
 
