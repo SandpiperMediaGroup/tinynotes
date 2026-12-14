@@ -434,6 +434,45 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
       v.dispatch(v.state.replaceSelection('!'));
       return e.markdown();
     }), 'read the [docs](https://example.org/ab)!');
+    // Enter in a list with blank lines between items adds no blank line (as in Joplin and SilverBullet).
+    assert.equal(await page.evaluate(() => {
+      const e = tinyEditor, v = e.view;
+      e.setReveal(false); e.load('- one\n\n- two', '');
+      v.focus(); v.dispatch({ selection: { anchor: v.state.doc.length } });
+      return true;
+    }), true);
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => tinyEditor.markdown()), '- one\n\n- two\n- ');
+    // Selection rows line up with the text even when the note starts with an indented list line.
+    await page.evaluate(() => { tinyEditor.load('- first item\n- second\n\nParagraph text', ''); tinyEditor.view.focus(); });
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
+    await page.waitForTimeout(100);
+    assert.ok(await page.evaluate(() => {
+      const left = document.querySelector('.cm-content').getBoundingClientRect().left;
+      const rows = [...document.querySelectorAll('.cm-selectionBackground')].map(r => r.getBoundingClientRect().left);
+      return rows.length > 1 && rows.every(x => Math.abs(x - left) < 1);
+    }), 'selection rows start at the text column');
+    // Code gets no spelling squiggles.
+    await page.evaluate(() => tinyEditor.load('Some `inlne` code\n\n```\nfnuction()\n```', ''));
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('.cm-content [spellcheck="false"]')].some(e => /inlne/.test(e.textContent))));
+    // In the Markdown style, pressing the mouse reveals nothing until the click is done, so the text
+    // being dragged over doesn't move.
+    const hereX = () => page.evaluate(() => {
+      const ln = [...document.querySelectorAll('.cm-line')].find(l => l.textContent.includes(' here'));
+      const walker = document.createTreeWalker(ln, NodeFilter.SHOW_TEXT); let n;
+      while ((n = walker.nextNode())) if (n.textContent.includes('here')) { const r = document.createRange(); r.setStart(n, n.textContent.indexOf('here')); return r.getBoundingClientRect().left; }
+    });
+    await page.evaluate(() => { tinyEditor.setReveal(true); tinyEditor.load('First line\n\nSome **bold** and a [link](https://example.com/long/address) here', ''); tinyEditor.view.focus(); tinyEditor.view.dispatch({ selection: { anchor: 0 } }); });
+    const line3 = await page.locator('.cm-line', { hasText: 'Some' }).boundingBox();
+    const x0 = await hereX();
+    await page.mouse.move(line3.x + 20, line3.y + line3.height / 2); await page.mouse.down();
+    assert.equal(await hereX(), x0, 'nothing moves while the mouse is down');
+    await page.mouse.move(x0 + 10, line3.y + line3.height / 2, { steps: 4 }); await page.mouse.up();
+    await page.waitForTimeout(100);
+    const x2 = await hereX();
+    assert.ok(x2 > x0, `syntax shows once the click is done (${x0} -> ${x2})`);
+    assert.match(await page.evaluate(() => { const r = tinyEditor.view.state.selection.main; return tinyEditor.view.state.sliceDoc(r.from, r.to); }), /^me \*\*bold\*\* and a \[link\]\(.*\) h$/);
+    await page.evaluate(() => tinyEditor.setReveal(false));
     assert.deepEqual(errors, []);
     console.log('cm smoke: ok, screenshots in', out);
   } finally {

@@ -6,7 +6,7 @@
   const {
     EditorState, StateField, StateEffect, EditorView, Decoration, WidgetType, keymap, history, historyKeymap, defaultKeymap,
     indentWithTab, syntaxTree, markdown, markdownLanguage, markdownKeymap, Strikethrough, Table,
-    TaskList, EditorSelection, Prec, drawSelection,
+    TaskList, EditorSelection, Prec, drawSelection, ViewPlugin,
   } = window.CM;
   const M = window.TinyMarkdown;
 
@@ -813,6 +813,7 @@
 
   const OPAQUE = new Set(['callout', 'table', 'embed', 'math', 'html']);
   const hide = Decoration.replace({});
+  const noSpell = Decoration.mark({ attributes: { spellcheck: 'false' } });
   const line = cls => Decoration.line({ class: cls });
   const mark = (cls, attrs) => Decoration.mark({ class: cls, attributes: attrs });
 
@@ -835,6 +836,15 @@
   });
 
   // Rich text: symbols never show and the caret steps over them. Markdown: they show on the caret's lines.
+  // A mouse press freezes what's revealed until the click or drag ends, as Joplin and SilverBullet
+  // do: revealing syntax under the pointer moves the text the drag is selecting.
+  const setHeld = StateEffect.define();
+  const held = StateField.define({
+    create: () => null,
+    update: (v, tr) => { for (const e of tr.effects) if (e.is(setHeld)) v = e.value; return v && tr.docChanged ? v.map(tr.changes) : v; },
+  });
+  // Lines to draw again (after a click ends or an input method finishes a word).
+  const redraw = StateEffect.define();
   const setReveal = StateEffect.define();
   const reveal = StateField.define({
     create: () => false,
@@ -887,6 +897,8 @@
         // The document itself starts where a table at the very top does; only skip what's inside.
         if (name !== 'Document' && inCovered(from)) return false;
         const on = showSyntax && caretIn(from, to);
+        // Code isn't prose: no spelling squiggles in it.
+        if ((name === 'InlineCode' || name === 'FencedCode' || name === 'CodeBlock') && to > from) add(from, to, noSpell);
         switch (name) {
           case 'ATXHeading1': case 'ATXHeading2': case 'ATXHeading3': case 'ATXHeading4': case 'ATXHeading5': case 'ATXHeading6':
             add(doc.lineAt(from).from, doc.lineAt(from).from, line('cm-h cm-h' + name.slice(-1)));
@@ -1034,7 +1046,14 @@
   function updatePreview(value, tr) {
     const state = tr.state, tree = syntaxTree(state), changes = tr.changes;
     if (tr.reconfigured || tr.effects.some(e => e.is(setReveal))) return fullPreview(state);
+    const shift = () => ({ tree, all: value.all.map(changes), atoms: value.atoms.map(changes), blocks: value.blocks.map(changes) });
+    // While an input method is composing a word, only move what's drawn, as SilverBullet does:
+    // redrawing under the composition can break it. The word's lines are drawn once it's done.
+    if (tr.isUserEvent('input.type.compose')) return shift();
+    // During a click or drag nothing is revealed or hidden yet.
+    if (!tr.docChanged && state.field(held, false) && !tr.effects.some(e => e.is(redraw))) return value;
     const ranges = [];
+    for (const e of tr.effects) if (e.is(redraw)) for (const [a, b] of e.value) ranges.push([Math.min(a, state.doc.length), Math.min(b, state.doc.length)]);
     const include = (from, to, pad = 0) => {
       const [a, b] = bounds(tr.startState.doc, value.tree, value.blocks, from, to, pad);
       ranges.push([changes.mapPos(a, -1), changes.mapPos(b, 1)]);
@@ -1073,6 +1092,40 @@
       }
     }
     return next;
+  }
+
+  // drawSelection measures where full-width selection rows start from the first line it finds,
+  // and a list line is indented, so rows started 22px in. SilverBullet's fix: answer that one
+  // lookup with an unpadded line outside the document.
+  const selectionEdges = ViewPlugin.define(view => {
+    const content = view.contentDOM, probe = document.createElement('div');
+    probe.className = 'cm-line';
+    probe.style.cssText = 'display:none;padding:0';
+    view.dom.appendChild(probe);
+    const own = content.querySelector;
+    content.querySelector = function (sel) { return sel === '.cm-line' ? probe : own.call(this, sel); };
+    return { destroy() { delete content.querySelector; probe.remove(); } };
+  });
+
+  // Enter in a list never adds a blank line, even where the items have blank lines between them.
+  // CodeMirror's own Enter does, and Joplin and SilverBullet both change it the same way.
+  const markdownEnter = markdownKeymap.find(b => b.key === 'Enter')?.run;
+  function tightEnter(view) {
+    if (!markdownEnter) return false;
+    let made = null;
+    if (!markdownEnter({ state: view.state, dispatch: tr => { made = tr; } }) || !made) return false;
+    const specs = [];
+    let changed = false;
+    made.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
+      const text = inserted.toString(), tight = text.replace(/^\n[ \t>]*\n/, '\n');
+      if (tight !== text) changed = true;
+      specs.push({ from: fromA, to: toA, insert: tight, cut: text.length - tight.length, fromB });
+    });
+    if (!changed) { view.dispatch(made); return true; }
+    const changes = view.state.changes(specs.map(({ from, to, insert }) => ({ from, to, insert })));
+    const back = pos => pos - specs.filter(c => c.fromB < pos).reduce((n, c) => n + c.cut, 0);
+    view.dispatch({ changes, selection: EditorSelection.create(made.selection.ranges.map(r => EditorSelection.range(back(r.anchor), back(r.head)))), scrollIntoView: true, userEvent: 'input' });
+    return true;
   }
 
   const preview = StateField.define({
@@ -1256,7 +1309,7 @@
         { key: 'Shift-Tab', run: v => indentItem(v, -1) },
         { key: 'Backspace', run: v => removeMarker(v) },
         { key: 'Escape', run: () => { if (!self.slash) return false; self.closeSlash(); return true; } },
-        { key: 'Enter', run: v => self.slashPick() || startTable(v) || exitEmptyItem(v) },
+        { key: 'Enter', run: v => self.slashPick() || startTable(v) || exitEmptyItem(v) || tightEnter(v) },
       ];
       // While the [[ list is open, arrows move in it and Enter or Tab picks.
       const open = () => this.suggest && !this.suggest.hidden;
@@ -1286,6 +1339,36 @@
         },
       });
       this.view.dom.addEventListener('mousedown', e => this.onMouseDown(e), true);
+      // Hold reveals while the mouse is down; draw them once the click or drag is done.
+      this.view.dom.addEventListener('mousedown', e => {
+        if (e.button !== 0 || !this.view.contentDOM.contains(e.target) || e.target.closest?.('.cm-table')) return;
+        this.view.dispatch({ effects: setHeld.of(this.view.state.selection) });
+      }, true);
+      const release = () => {
+        const start = this.view.state.field(held, false);
+        if (!start) return;
+        const spans = [...start.ranges, ...this.view.state.selection.ranges].map(r => [r.from, r.to]);
+        this.view.dispatch({ effects: [setHeld.of(null), redraw.of(spans)] });
+      };
+      document.addEventListener('mouseup', () => requestAnimationFrame(release));
+      document.addEventListener('dragend', release);
+      window.addEventListener('blur', release);
+      // An input method finished a word: draw its lines now.
+      this.view.contentDOM.addEventListener('compositionend', () => setTimeout(() => {
+        const { doc, selection } = this.view.state;
+        const spans = selection.ranges.map(r => [doc.lineAt(r.from).from, doc.lineAt(r.to).to]);
+        this.view.dispatch({ effects: redraw.of(spans) });
+      }));
+      // WebKit (Safari, the Mac app) can keep drawing the caret where it was before a paste, though
+      // the selection moved. SilverBullet's fix: nudge the selection and put it back.
+      if (/Apple Computer/.test(navigator.vendor)) this.view.contentDOM.addEventListener('paste', () => setTimeout(() => {
+        const v = this.view, sel = v.state.selection, head = sel.main.head, len = v.state.doc.length;
+        const bump = head > 0 ? head - 1 : len > 0 ? head + 1 : head;
+        if (bump === head) return;
+        const Transaction = v.state.update({}).constructor;
+        v.dispatch({ selection: EditorSelection.cursor(bump), annotations: Transaction.addToHistory.of(false) });
+        v.dispatch({ selection: sel, annotations: Transaction.addToHistory.of(false) });
+      }));
       this.view.contentDOM.addEventListener('blur', () => { this.flush(); this.closeSlash(); setTimeout(() => this.onSelection(), 0); });
       this.view.scrollDOM.addEventListener('scroll', () => this.slash && this.placeSlash());
       this.view.contentDOM.addEventListener('keydown', e => {
@@ -1314,6 +1397,10 @@
           // The editor draws the selection itself, as Obsidian and Joplin do, so blank lines and
           // line ends inside it are highlighted too (the browser's own selection skips them).
           drawSelection(),
+          selectionEdges,
+          held,
+          // Typing at the bottom of the window keeps the caret clear of the edge (Zettlr uses 50px).
+          EditorView.cursorScrollMargin.of(48),
           markdown({ base: markdownLanguage, extensions: [Strikethrough, Table, TaskList], addKeymap: false }),
           Prec.highest(keymap.of(this.suggestKeys)),
           Prec.high(keymap.of(this.keys)),
@@ -1407,6 +1494,8 @@
       this.prefix = this.prefixFor(body, title);
       this.loading = true;
       this.view.setState(this.makeState(body.slice(this.prefix.length)));
+      // A new state starts unfocused; keep showing the caret's syntax if the editor still has focus.
+      if (this.view.hasFocus) this.view.dispatch({ effects: setFocus.of(true) });
       this.loading = false;
       this.dirty = false;
       this.closeSuggest();
