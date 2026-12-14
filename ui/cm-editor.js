@@ -6,7 +6,7 @@
   const {
     EditorState, StateField, StateEffect, EditorView, Decoration, WidgetType, keymap, history, historyKeymap, defaultKeymap,
     indentWithTab, syntaxTree, markdown, markdownLanguage, markdownKeymap, Strikethrough, Table,
-    TaskList, EditorSelection, Prec,
+    TaskList, EditorSelection, Prec, drawSelection,
   } = window.CM;
   const M = window.TinyMarkdown;
 
@@ -845,10 +845,9 @@
     const doc = state.doc;
     const firstLine = doc.lineAt(start).number, lastLine = doc.lineAt(end).number;
     const blocks = [];
-    const caretLines = [], headLines = new Set();
+    const caretLines = [];
     if (state.field(focused, false)) for (const r of state.selection.ranges) {
       caretLines.push([doc.lineAt(r.from).from, doc.lineAt(r.to).to]);
-      if (r.empty) headLines.add(doc.lineAt(r.head).number);
     }
     // Lines whose syntax shows. Tables, callouts and code fences still open as source under the caret
     // in rich text, because there is no other way to edit them.
@@ -969,6 +968,7 @@
 
     // Obsidian syntax the CommonMark parser doesn't know: [[wikilinks]], #tags, ==highlights==.
     const inCode = pos => codeRanges.some(([f, t]) => pos >= f && pos < t);
+    const blank = n => { const ln = doc.line(n); return !ln.text.trim() && !inCode(ln.from) && !inCovered(ln.from); };
     for (let l = firstLine; l <= lastLine; l++) {
       const ln = doc.line(l);
       if (inCovered(ln.from)) continue;
@@ -1001,10 +1001,9 @@
         add(from, to, mark('cm-highlight'));
         if (!on) { add(from, from + 2, hide); add(to - 2, to, hide); }
       }
-      // Blank lines between blocks are small gaps, like paragraph spacing. They stay that size with the
-      // caret on them, so clicking one doesn't push the text below down; typing there makes a full line.
-      // The browser's caret would shrink to the gap, so a gap with the caret draws a full-size one.
-      if (!s.trim() && !inCode(ln.from)) add(ln.from, ln.from, line(!caretIn(ln.from, ln.to) ? 'cm-gap' : headLines.has(l) ? 'cm-gap cm-gap-caret cm-gap-head' : 'cm-gap cm-gap-caret'));
+      // A blank line is a line: as tall as a line of text, so typing on one moves nothing below it. Only
+      // the file's final newline stays out of sight, unless the caret is there.
+      if (l === doc.lines && blank(l) && !caretIn(ln.from, ln.to)) add(ln.from, ln.from, line('cm-gap'));
     }
 
     return { all: decos, atoms: hidden, blocks };
@@ -1312,6 +1311,9 @@
           history(),
           EditorView.editable.of(!this.readOnly),
           EditorView.lineWrapping,
+          // The editor draws the selection itself, as Obsidian and Joplin do, so blank lines and
+          // line ends inside it are highlighted too (the browser's own selection skips them).
+          drawSelection(),
           markdown({ base: markdownLanguage, extensions: [Strikethrough, Table, TaskList], addKeymap: false }),
           Prec.highest(keymap.of(this.suggestKeys)),
           Prec.high(keymap.of(this.keys)),
