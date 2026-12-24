@@ -562,25 +562,35 @@ const editor = new Engine($('editor'), {
   onWikilink: target => openLink(target),
   // A Markdown link to a note (`[B](B.md)`, no scheme) opens that note; other links open outside.
   onLink: url => isNoteLink(url) ? openLink(decodeURI(url), true) : call('open_link', { url }).catch(() => {}),
-  askLink: () => askLink(),
+  askLink: url => askLink(url),
   pickNote: (done, anchor) => openPicker({ anchor, placeholder: 'Link to note…', items: q => noteItems(q), onPick: item => done(item.title) }),
   linkItems: q => noteItems(q),
+  // Up from the first line goes to the end of the title.
+  onLeaveTop: () => {
+    const t = $('title'), sel = getSelection();
+    if (t.contentEditable === 'false') return false;
+    t.focus(); sel.selectAllChildren(t); sel.collapseToEnd();
+    return true;
+  },
   onText: () => { scheduleStatus(250); refreshFind(); },
 });
 
 window.tinyEditor = editor; // for tests
 
-function askLink() {
+function askLink(url) {
   // Inline prompt for a URL; returns synchronously only when the clipboard holds one.
   const s = getSelection();
   const range = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
-  openPicker({ anchor: editor.toolbar, placeholder: 'Paste a link and press Enter', items: q => q.trim() ? [{ title: q.trim(), hint: 'Link to this address' }] : [], onPick: item => {
+  openPicker({ anchor: editor.toolbar, placeholder: 'Paste a link and press Enter', value: url, items: q => [
+    ...(q.trim() ? [{ title: q.trim(), hint: 'Link to this address' }] : []),
+    ...(url ? [{ title: 'Remove link', remove: true }] : []),
+  ], onPick: item => {
     if (editor.view) editor.view.focus(); // CodeMirror keeps its own selection
     else {
       $('editor').focus();
       if (range) { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range); }
     }
-    editor.cmd('link', /^[a-z][\w+.-]*:/i.test(item.title) ? item.title : `https://${item.title}`);
+    editor.cmd('link', item.remove ? '' : /^[a-z][\w+.-]*:/i.test(item.title) ? item.title : `https://${item.title}`);
   } });
   return null;
 }
@@ -1009,7 +1019,12 @@ $('title').addEventListener('input', () => {
 $('title').addEventListener('blur', () => { clearTimeout(titleTimer); commitTitle(); });
 $('title').addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[biu]$/i.test(e.key)) e.preventDefault();
-  if (e.key === 'Enter') { e.preventDefault(); clearTimeout(titleTimer); commitTitle(); focusBody(true); }
+  if (e.key === 'Enter') { e.preventDefault(); clearTimeout(titleTimer); commitTitle(); focusBody('start'); }
+  if (e.key === 'ArrowDown' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    // From the title's last row, down goes into the note.
+    const s = getSelection(), r = s.rangeCount && s.isCollapsed && s.getRangeAt(0).getClientRects()[0], box = $('title').getBoundingClientRect();
+    if (!r || r.bottom > box.bottom - r.height) { e.preventDefault(); focusBody('top'); }
+  }
 });
 $('title').addEventListener('beforeinput', e => {
   if (/^format|^insertFromDrop/.test(e.inputType)) e.preventDefault();
@@ -1100,8 +1115,10 @@ function focusBody(atEnd = false) {
   if (state.rawMode) {
     const raw = $('raw');
     raw.focus();
-    if (atEnd) raw.setSelectionRange(raw.value.length, raw.value.length);
-  } else editor.focus(atEnd);
+    if (atEnd === true) raw.setSelectionRange(raw.value.length, raw.value.length);
+    else if (atEnd) { const at = splitRaw(raw.value).head.length; raw.setSelectionRange(at, at); }
+  } else if (typeof atEnd === 'string') editor.focusStart(atEnd === 'start');
+  else editor.focus(atEnd);
 }
 
 // A pending debounce may have fired while the input method was still open.
@@ -1521,11 +1538,11 @@ $('row-menu').onclick = e => {
 };
 
 // A small search-as-you-type picker (topics, notes to link, a URL).
-function openPicker({ anchor, placeholder, items, onPick }) {
+function openPicker({ anchor, placeholder, items, onPick, value = '' }) {
   const restore = rememberFocus();
   closeMenus('picker');
   const picker = $('picker'), input = $('picker-input'), list = $('picker-list');
-  input.value = '';
+  input.value = value;
   input.placeholder = placeholder;
   let current = [], index = 0;
   const draw = () => {
@@ -1551,6 +1568,7 @@ function openPicker({ anchor, placeholder, items, onPick }) {
   const r = anchor.getBoundingClientRect();
   placeFloating(picker, r.left, r.bottom + 6);
   input.focus();
+  input.select();
 }
 
 function noteItems(q) {
@@ -2407,11 +2425,11 @@ $('note-pane').addEventListener('mousedown', e => {
   const box = view.contentDOM.getBoundingClientRect();
   e.preventDefault();
   if (e.clientY >= box.bottom) { editor.focus(true); return; }
-  if (e.clientY < box.top) { editor.focus(); view.dispatch({ selection: { anchor: 0 } }); return; }
+  if (e.clientY < box.top) { editor.focusStart(); return; }
   const x = Math.min(Math.max(e.clientX, box.left + 1), box.right - 1);
   const pos = view.posAtCoords({ x, y: e.clientY }, false);
   view.focus();
-  view.dispatch({ selection: { anchor: pos ?? view.state.doc.length } });
+  view.dispatch({ selection: { anchor: pos ?? view.state.doc.length }, userEvent: 'select.pointer' });
 });
 
 // Once the note scrolls under the header strip, Star and ⋯ get a small island behind them. Once the

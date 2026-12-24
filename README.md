@@ -261,7 +261,8 @@ existing install. `TINYNOTES_DATA_DIR` and `TINYNOTES_LIBRARY` override the sett
 folder for isolated checks, and `TINYNOTES_NO_LAUNCH=1` stops MCP from starting the app.
 
 `node scripts/panes-smoke.cjs` checks hiding and resizing the sidebar and list and the narrow layouts.
-`node scripts/cm-smoke.cjs` checks the editor and its editing styles. `node scripts/touches-smoke.cjs`
+`node scripts/cm-smoke.cjs` checks the editor and its editing styles, and `node scripts/rich-smoke.cjs`
+checks typing, deleting and formatting in Rich text. `node scripts/touches-smoke.cjs`
 checks the `[[` list, find and replace in a note, the word count, all commands, and creating a note
 from search. CodeMirror is
 bundled into `ui/vendor/codemirror.js`, committed so the app needs no build step; after changing

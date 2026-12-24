@@ -53,10 +53,22 @@
     for (const el of box.querySelectorAll('script,style,link,meta,title,iframe,object,svg,template,[hidden]')) el.remove();
     if (box.querySelector('table,pre')) return ''; // keep the literal text / spreadsheet path
     let formatted = false;
+    // Google Docs wraps everything it copies in a <b> that isn't bold.
+    for (const el of [...box.querySelectorAll('b,strong')]) if (/^(normal|400)$/.test(el.style.fontWeight)) el.replaceWith(...el.childNodes);
+    const boxOf = li => {
+      if (li.getAttribute('role') === 'checkbox') return li.getAttribute('aria-checked') === 'true';
+      const input = li.querySelector('input[type="checkbox"]');
+      if (!input || input.closest('li') !== li) return null;
+      const on = input.hasAttribute('checked');
+      input.remove();
+      return on;
+    };
+    const tasks = new Map([...box.querySelectorAll('li')].map(li => [li, boxOf(li)]).filter(([, on]) => on != null));
+    for (const li of box.querySelectorAll('li')) while (li.firstChild?.nodeType === 3 && !li.firstChild.nodeValue.trim()) li.firstChild.remove();
     for (const el of [...box.querySelectorAll('*')]) {
       const tag = el.localName;
       const href = el.getAttribute('href')?.trim();
-      const { fontWeight, fontStyle } = el.style;
+      const { fontWeight, fontStyle } = el.style, struck = /line-through/.test(el.style.textDecoration || el.style.textDecorationLine);
       const word = tag === 'p' && (/MsoListParagraph/i.test(el.className) || /mso-list:/i.test(el.getAttribute('style')));
       const heading = tag === 'p' && el.className.match(/MsoHeading([1-6])/i);
       for (const attr of [...el.attributes]) if (attr.name !== 'start') el.removeAttribute(attr.name);
@@ -72,7 +84,7 @@
       if (heading) el.dataset.heading = heading[1];
       if (word || heading) formatted = true;
       if (tag === 'span') {
-        for (const name of [fontStyle === 'italic' && 'em', (fontWeight === 'bold' || +fontWeight >= 600) && 'strong']) {
+        for (const name of [fontStyle === 'italic' && 'em', (fontWeight === 'bold' || +fontWeight >= 600) && 'strong', struck && 's']) {
           if (!name) continue;
           const wrap = inert.createElement(name);
           wrap.append(...el.childNodes); el.append(wrap); formatted = true;
@@ -80,6 +92,7 @@
       }
     }
     if (!formatted) return '';
+    for (const [li, on] of tasks) { li.className = 'task'; li.dataset.checked = String(on); if (li.firstChild?.nodeType === 3) li.firstChild.nodeValue = li.firstChild.nodeValue.trimStart(); }
     const out = [];
     let previousList = false;
     function emit(text, list = false) {
