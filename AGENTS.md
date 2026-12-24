@@ -45,6 +45,7 @@ cargo test                                   # storage, front matter, links, sea
 cargo build && python3 scripts/mcp-smoke.py target/debug/tinynotes   # the MCP protocol
 node scripts/ui-smoke.cjs                    # main UI with a mocked backend
 node scripts/cm-smoke.cjs                    # the editor and editing styles
+node scripts/window-smoke.cjs                # clicks right after typing, keyboard focus, menus, scrolling and times in the main window
 node scripts/panes-smoke.cjs                 # sidebar/list toggling, resizing, narrow windows
 node scripts/images-smoke.cjs                # image embeds, pasting images
 node scripts/titlebar-smoke.cjs              # Windows/Linux title bar: menu button, window buttons

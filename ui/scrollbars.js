@@ -29,6 +29,13 @@
     layer.append(t);
     return t;
   }
+  // A list or box that closes takes its scrollbar with it at once.
+  const gone = new ResizeObserver(entries => {
+    for (const { target } of entries) {
+      const b = bars.get(target);
+      if (b && !target.getClientRects().length) { b.y.classList.remove('visible'); b.x.classList.remove('visible'); }
+    }
+  });
   function bar(el) {
     if (!layer) {
       layer = document.createElement('div');
@@ -36,7 +43,7 @@
       document.body.append(layer);
     }
     let b = bars.get(el);
-    if (!b) { b = { y: thumb(el, 'y'), x: thumb(el, 'x'), timer: 0, dragging: false }; bars.set(el, b); }
+    if (!b) { b = { y: thumb(el, 'y'), x: thumb(el, 'x'), timer: 0, dragging: false }; bars.set(el, b); gone.observe(el); }
     return b;
   }
 
@@ -72,7 +79,7 @@
     if (!b) return;
     if (b.dragging || b.y.matches(':hover') || b.x.matches(':hover')) { b.timer = setTimeout(() => hide(el), HIDE_AFTER); return; }
     b.y.classList.remove('visible'); b.x.classList.remove('visible');
-    if (!el.isConnected) { b.y.remove(); b.x.remove(); bars.delete(el); }
+    if (!el.isConnected) { gone.unobserve(el); b.y.remove(); b.x.remove(); bars.delete(el); }
   }
 
   function drag(event, el, axis, t) {

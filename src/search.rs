@@ -71,8 +71,24 @@ pub fn snippet(n: &Note, words: &[String]) -> Snippet {
     let mut end = line_end.min(end_hit + 140).max(end_hit);
     while !body.is_char_boundary(end) { end -= 1; }
     let tidy = |s: &str| crate::links::plain(s).trim_start_matches(['#', '>', '-', '*', ' ']).to_string();
-    let pre = format!("{}{}", if start > line_start { "…" } else { "" }, tidy(&body[start..i]));
-    Snippet { pre, hit: body[i..end_hit].to_string(), post: crate::links::plain(&body[end_hit..end]) }
+    let pre = format!("{}{}", if start > line_start { "…" } else { "" }, open_link(&tidy(&body[start..i])));
+    Snippet { pre, hit: body[i..end_hit].to_string(), post: close_link(&crate::links::plain(&body[end_hit..end])) }
+}
+
+/// A match inside a `[[link]]` cuts it in two, so neither half is a whole link that `plain` can
+/// tidy. This drops the brackets left before the match (and a link's target when the match is in
+/// its shown label), and `close_link` those after it.
+fn open_link(pre: &str) -> String {
+    match pre.rfind("[[") {
+        Some(i) => format!("{}{}", &pre[..i], pre[i + 2..].split_once('|').map_or(&pre[i + 2..], |(_, label)| label)),
+        None => pre.to_string(),
+    }
+}
+fn close_link(post: &str) -> String {
+    match (post.find("]]"), post.find("[[")) {
+        (Some(i), open) if open.is_none_or(|o| i < o) => format!("{}{}", &post[..i], &post[i + 2..]),
+        _ => post.to_string(),
+    }
 }
 
 pub fn search(lib: &Library, query: &str, limit: usize) -> Vec<Hit> {
@@ -112,6 +128,17 @@ mod tests {
         assert_eq!(search(&lib, "#ops", 10).len(), 1);
         assert!(search(&lib, "  ", 10).is_empty());
         assert!(search(&lib, "zzz", 10).is_empty());
+    }
+
+    #[test]
+    fn matches_inside_links_show_no_brackets() {
+        let root = temp_library(&[("A.md", "See [[Beta plan]] and [[Other]]."), ("B.md", "Read [[Notes/Long name|the gamma list]] today.")]);
+        let lib = Library::load(&root);
+        let s = |q: &str| { let s = search(&lib, q, 10).remove(0).snippet; format!("{}|{}|{}", s.pre, s.hit, s.post) };
+        assert_eq!(s("beta"), "See |Beta| plan and Other.");
+        assert_eq!(s("plan"), "See Beta |plan| and Other.");
+        assert_eq!(s("gamma"), "Read the |gamma| list today.");
+        assert_eq!(s("other"), "See Beta plan and |Other|.");
     }
 
     #[test]

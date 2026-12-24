@@ -795,11 +795,15 @@ impl Library {
         let text = retitle_heading(&text, &note.title, new_title);
         let props = fm::split(&text).block.map(fm::props).unwrap_or_default();
         let has_title_prop = fm::get(&props, "title").is_some();
-        let renamable = !linked && !has_title_prop && stem(rel) == note.title;
+        // A second new note is "Untitled 2.md" with `title: Untitled`: that property is ours, there
+        // only because the plain name was taken, so its first real title still names the file.
+        let numbered = note.title == "Untitled" && stem(rel).strip_prefix("Untitled ").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        let renamable = !linked && (numbered || (!has_title_prop && stem(rel) == note.title));
         if renamable {
             let new_rel = self.path_for(folder(rel), new_title);
             if stem(&new_rel) == new_title {
                 let to = abs(&self.root, &new_rel)?;
+                let text = if numbered { fm::set(&text, "title", None) } else { text };
                 atomic_write(&to, &text)?;
                 fs::remove_file(abs(&self.root, rel)?).map_err(|e| e.to_string())?;
                 self.refresh();
@@ -1152,6 +1156,12 @@ pub mod tests {
         let rel3 = lib.set_title(&rel2, "Groceries").unwrap();
         assert_eq!(rel3, "Groceries.md");
         assert!(!root.join("Untitled.md").exists());
+        // The same for a new note made while another is still untitled.
+        lib.create("Untitled", "", &[], None).unwrap();
+        let second = lib.create("Untitled", "Hi\n", &["Ideas".into()], None).unwrap();
+        assert_eq!(second, "Untitled 2.md");
+        assert_eq!(lib.set_title(&second, "Packing").unwrap(), "Packing.md");
+        assert_eq!(fs::read_to_string(root.join("Packing.md")).unwrap(), "---\ntopics: [Ideas]\n---\nHi\n");
         // Linked notes keep their file name and get a title property instead.
         let linked = "Projects/Website refresh/Launch day notes.md";
         assert_eq!(lib.set_title(linked, "Launch day").unwrap(), linked);
