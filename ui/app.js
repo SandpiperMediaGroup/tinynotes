@@ -227,6 +227,27 @@ function viewTitle() {
   return state.view.kind === 'topic' ? topicLabel(state.view.topic) : VIEWS[state.view.kind] || 'All Notes';
 }
 
+// A click only counts when the button comes up on the element it went down on. Saving a title or
+// text (which leaving the editor does) redraws the lists, so while the mouse is down on one of them
+// that waits until the click has been handled.
+let pressed = null, releasePress = () => {};
+document.addEventListener('pointerdown', e => {
+  if (stickyPath || e.button !== 0 || !e.target.closest('#sidebar, #list-pane')) return;
+  releasePress();
+  pressed = new Promise(resolve => { releasePress = () => { pressed = null; releasePress = () => {}; resolve(); }; });
+}, true);
+// Opening a right-click menu (Control-click on a Mac) can keep the button's release from the page.
+for (const type of ['pointerup', 'pointercancel', 'contextmenu']) document.addEventListener(type, () => setTimeout(releasePress), true);
+window.addEventListener('blur', () => releasePress());
+
+/** Drawing a list again replaces its rows: call the result afterwards to put the keyboard focus
+ * back on the row that had it. */
+function keepFocus(root, rows, find) {
+  const row = root.contains(document.activeElement) && document.activeElement.closest(rows);
+  const selector = row && find(row);
+  return () => { if (selector && document.activeElement === document.body) root.querySelector(selector)?.focus({ preventScroll: true }); };
+}
+
 // ---- rendering: sidebar ----
 
 const sidebarMotionKey = el => el.dataset.topic != null ? `t${el.dataset.topic}` : `v${el.dataset.view}`;
@@ -234,7 +255,9 @@ function renderSidebar() {
   return motion.flip($('sidebar'), '#primary-nav > .nav-row, #topic-nav > .topic-row', sidebarMotionKey, renderSidebarNow);
 }
 function renderSidebarNow() {
-  if (composing.has($('topic-nav').querySelector('.rename-input'))) return;
+  // A name being typed stays put; the sidebar is drawn again once it's done.
+  if ($('topic-nav').querySelector('.rename-input:not([data-done])')) return;
+  const refocus = keepFocus($('sidebar'), '[data-topic], [data-view]', el => el.dataset.topic != null ? `[data-topic="${CSS.escape(el.dataset.topic)}"]` : `[data-view="${el.dataset.view}"]`);
   const counts = { recent: state.notes.length, stickies: state.notes.filter(n => state.stickies.has(n.path)).length, starred: state.notes.filter(n => n.starred).length, agents: state.notes.filter(n => n.agent).length };
   // Stickies, Starred and From Agents only show once they have notes (or are the open view).
   const shown = id => id === 'recent' || counts[id] > 0 || state.view.kind === id;
@@ -289,6 +312,7 @@ function renderSidebarNow() {
     };
     row.oncontextmenu = e => { e.preventDefault(); openTopicMenu(name, row); };
   }
+  refocus();
 }
 
 // Clicking a topic with subtopics opens it and shows its subtopics; clicking it again while it's
@@ -406,6 +430,7 @@ function renderList() {
 }
 function renderListNow() {
   const list = $('list');
+  const refocus = keepFocus(list, '.row, .group-head', el => el.dataset.path != null ? `.row[data-path="${CSS.escape(el.dataset.path)}"]` : `.group-head[data-fold="${CSS.escape(el.dataset.fold)}"]`);
   let html = '';
   let count;
   if (state.query) {
@@ -454,11 +479,32 @@ function renderListNow() {
       if (more) { e.stopPropagation(); const r = more.getBoundingClientRect(); openRowMenu(row.dataset.path, r.right, r.bottom + 4, more); return; }
       selectNote(row.dataset.path);
     };
-    row.onkeydown = e => { if (e.key === 'Enter') selectNote(row.dataset.path); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') moveSelection(e.key === 'ArrowDown' ? 1 : -1, true); };
+    row.onkeydown = e => { if (e.key === 'Enter') selectNote(row.dataset.path); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moveSelection(e.key === 'ArrowDown' ? 1 : -1, true); } };
     row.oncontextmenu = e => { e.preventDefault(); openRowMenu(row.dataset.path, e.clientX, e.clientY); };
   }
+  refocus();
   renderHeader();
 }
+
+// Times on rows ("5m", "Yesterday") move on while the window stays open, and at midnight notes
+// move to their new groups.
+let listDay = new Date().toDateString();
+function refreshTimes() {
+  if (stickyPath || !state.lib?.chosen) return;
+  const today = new Date().toDateString();
+  if (today !== listDay) {
+    listDay = today;
+    if (!pressed) renderList(); else pressed.then(renderList);
+    return;
+  }
+  const byPath = new Map(state.notes.map(n => [n.path, n]));
+  for (const el of $('list').querySelectorAll('.row-time, .time-sub')) {
+    const n = byPath.get(el.closest('.row').dataset.path), text = n && when(n.modified);
+    if (n && el.textContent !== text) el.textContent = text;
+  }
+}
+setInterval(refreshTimes, 30000);
+window.addEventListener('focus', refreshTimes);
 
 function moveSelection(step, focus, current) {
   const rows = [...$('list').querySelectorAll('.row')];
@@ -577,6 +623,7 @@ function replay(el, cls) {
 
 function showNote(data, opts = {}) {
   const { head, body, crlf } = splitRaw(data.raw);
+  const another = state.note?.path !== data.path;
   state.selected = data.path;
   state.compactList = false;
   for (const row of $('list').querySelectorAll('.row')) row.setAttribute('aria-selected', String(row.dataset.path === data.path));
@@ -594,6 +641,7 @@ function showNote(data, opts = {}) {
   $('raw').hidden = !state.rawMode;
   renderBacklinks();
   renderHeader();
+  if (another) $('note-pane').scrollTop = 0; // every note opens at its top, not where the last one was
   if (opts.fresh) {
     // A new note opens blank, with the caret in the title, ready to type.
     $('title').focus();
@@ -1100,6 +1148,7 @@ async function trash(path) {
 function newNote() { return createNote('Untitled', true); }
 async function createNote(title, fresh) {
   if (!title || !state.lib?.chosen || state.lib.missing) return;
+  closeMenus();
   const seq = ++selectNote.seq;
   if (!(await leaveNote())) return;
   const gen = editGen;
@@ -1241,7 +1290,7 @@ $('display-menu').onclick = e => {
   renderList();
 };
 document.addEventListener('mousedown', e => {
-  if (!e.target.closest('.menu, .icon, .view-btn, .more, .add-chip, .format-bar')) closeMenus();
+  if (!e.target.closest('.menu, .icon[aria-haspopup], .view-btn, .more, .add-chip, .format-bar')) closeMenus();
 });
 
 function placeFloating(menu, x, y) {
@@ -1410,6 +1459,7 @@ function inlineTopicInput({ parent, rename }) {
   const finish = async ok => {
     if (done) return;
     done = true;
+    input.dataset.done = '1';
     const value = input.value.trim();
     if (!rename) { $('new-topic').hidden = true; }
     if (ok && value) {
@@ -1454,6 +1504,7 @@ function openRowMenu(path, x, y, button) {
   menu.querySelector('[data-action="star"]').textContent = note?.starred ? 'Unstar' : 'Star';
   menu.hidden = false;
   placeFloating(menu, button ? x - menu.offsetWidth : x, y); // from the ⋯, the menu's right edge lines up with it
+  menu.querySelector('button').focus({ preventScroll: true }); // or arrow keys would move the list behind it
 }
 $('row-menu').onclick = e => {
   const b = e.target.closest('button');
@@ -1487,6 +1538,7 @@ function openPicker({ anchor, placeholder, items, onPick }) {
       b.onmousedown = e => e.preventDefault();
       b.onclick = () => choose(current[+b.dataset.i]);
     }
+    list.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   };
   const choose = it => { if (!it) return; picker.hidden = true; onPick(it); };
   input.oninput = () => { index = 0; draw(); };
@@ -1556,6 +1608,7 @@ async function refresh() {
   if (refreshing) return refreshing;
   refreshing = (async () => {
     try { await loadAll(); } catch (err) { notice(String(err)); }
+    while (pressed) await pressed;
     if (!stickyPath) { showFolderState(); renderSidebar(); renderList(); }
     renderHeader();
   })().finally(() => { refreshing = null; });
@@ -1611,6 +1664,7 @@ listen('notes-changed', e => libraryChanged(e.payload));
 if (!stickyPath) listen('stickies-changed', async () => {
   state.stickies = new Set(await invoke('open_sticky_notes').catch(() => []));
   state.stickiesHidden = await invoke('stickies_hidden').catch(() => false);
+  while (pressed) await pressed;
   renderSidebar(); if (state.view.kind === 'stickies') renderList();
 });
 listen('new-note', () => { if (!composing.size) newNote(); });
@@ -2513,6 +2567,7 @@ function closeCommands() { $('commands').hidden = true; }
 function runCommand(c) {
   if (!c) return;
   closeCommands();
+  commandOrigin?.(); // back to where the caret was, unless the command goes somewhere itself
   runMenu(c.id);
 }
 $('commands-input').addEventListener('input', () => { commandIndex = 0; drawCommands(); });
@@ -2521,4 +2576,4 @@ $('commands-input').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); runCommand(commandItems[commandIndex]); }
   if (e.key === 'Escape') { e.preventDefault(); closeCommands(); commandOrigin?.(); }
 });
-$('commands').addEventListener('mousedown', e => { if (e.target === $('commands')) closeCommands(); });
+$('commands').addEventListener('mousedown', e => { if (e.target === $('commands')) { e.preventDefault(); closeCommands(); commandOrigin?.(); } });
