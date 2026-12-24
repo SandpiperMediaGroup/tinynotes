@@ -138,7 +138,7 @@ pub fn run(background: bool) {
         .invoke_handler(tauri::generate_handler![
             stickies::open_sticky_notes, crate::startup::get_open_at_start, crate::startup::set_open_at_start, get_show_tray, set_show_tray,
             flush_done, library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
-            resolve_link, create_note, save_note, merge_text, set_title, set_note_topics, set_starred, set_color, trash_note,
+            resolve_link, create_note, save_note, merge_text, set_title, set_note_topics, set_starred, set_color, trash_note, untrash_note, discard_note,
             create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
             open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::selfupdate::install_update, crate::otherapps::other_apps, crate::otherapps::open_other_app, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
             crate::clipboard::copy_rich, crate::clipboard::image_data, crate::assistants::ai_access, crate::assistants::set_ai_access, crate::assistants::set_assistant,
@@ -343,6 +343,7 @@ fn watch(app: AppHandle, identity_just_registered: bool, mut restored: bool) {
                                 let missed = l.take_unreported();
                                 for p in missed.paths { if !changes.paths.contains(&p) { changes.paths.push(p); } }
                                 changes.settings |= missed.settings;
+                                changes.renamed.extend(missed.renamed);
                             }
                         }
                     }
@@ -350,7 +351,7 @@ fn watch(app: AppHandle, identity_just_registered: bool, mut restored: bool) {
                         let lib = Library::load(&root);
                         if let Ok(mut guard) = state.0.lock() {
                             if guard.as_ref().is_none_or(|l| l.root != root) {
-                                changes = library::Changes { paths: lib.notes.iter().map(|n| n.path.clone()).collect(), settings: true };
+                                changes = library::Changes { paths: lib.notes.iter().map(|n| n.path.clone()).collect(), settings: true, ..Default::default() };
                                 *guard = Some(lib);
                             }
                         }
@@ -363,6 +364,11 @@ fn watch(app: AppHandle, identity_just_registered: bool, mut restored: bool) {
                 if !restored { restored = restore_stickies(&app); }
             }
             if !fresh.is_empty() { notify::new_notes(&app, &fresh); }
+            // A note's file renamed outside TinyNotes: windows showing it follow it, as for a new title.
+            for (old, new) in &changes.renamed {
+                stickies::renamed(old, new);
+                let _ = app.emit("notes-changed", json!({ "paths": [old, new], "renamed": [old, new] }));
+            }
             if changes.any() { changed_notes(&app, &changes.paths, changes.settings); }
             std::thread::sleep(Duration::from_millis(1500));
         }
@@ -574,13 +580,34 @@ fn set_color(app: AppHandle, state: State<Shared>, path: String, color: Option<S
 }
 
 #[tauri::command]
-fn trash_note(app: AppHandle, state: State<Shared>, path: String, library: Option<String>) -> Res<()> {
-    state.with_in(library.as_deref(), |l| l.trash(&path))?;
-    if !crate::stacks::let_go(&app, &path) {
-        if let Some(w) = stickies::window_for(&app, &path) { let _ = w.close(); }
-    }
+fn trash_note(app: AppHandle, state: State<Shared>, path: String, library: Option<String>) -> Res<String> {
+    let trashed = state.with_in(library.as_deref(), |l| l.trash(&path))?;
+    note_gone(&app, &path);
+    Ok(trashed)
+}
+
+/// Undoes `trash_note`: `trashed` is what it returned. Returns the note's path.
+#[tauri::command]
+fn untrash_note(app: AppHandle, state: State<Shared>, trashed: String, path: String, library: Option<String>) -> Res<String> {
+    let path = state.with_in(library.as_deref(), |l| l.untrash(&trashed, &path))?;
     changed_notes(&app, std::slice::from_ref(&path), false);
-    Ok(())
+    Ok(path)
+}
+
+/// Removes a new note its window leaves with nothing in it (see `Library::discard_empty`).
+#[tauri::command]
+fn discard_note(app: AppHandle, state: State<Shared>, path: String, revision: String, library: Option<String>) -> Res<bool> {
+    let gone = state.with_in(library.as_deref(), |l| l.discard_empty(&path, &revision))?;
+    if gone { note_gone(&app, &path); }
+    Ok(gone)
+}
+
+/// A note's file went away on purpose: its sticky note closes and every window hears about it.
+fn note_gone(app: &AppHandle, path: &str) {
+    if !crate::stacks::let_go(app, path) {
+        if let Some(w) = stickies::window_for(app, path) { let _ = w.close(); }
+    }
+    changed_notes(app, &[path.to_string()], false);
 }
 
 #[tauri::command]

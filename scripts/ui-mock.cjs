@@ -158,7 +158,14 @@ function installMock(sample) {
         case 'set_note_topics': setProp(a.path, 'topics', a.topics.length ? `[${a.topics.join(', ')}]` : null); return { path: a.path, modified: files[a.path].m };
         case 'set_color': setProp(a.path, 'color', a.color || null); return { path: a.path, modified: files[a.path].m };
         case 'set_starred': setProp(a.path, 'starred', a.starred ? 'true' : null); return { path: a.path, modified: files[a.path].m };
-        case 'trash_note': delete files[a.path]; return null;
+        case 'trash_note': (testState.trash = testState.trash || {})[a.path] = files[a.path]; delete files[a.path]; return a.path;
+        case 'untrash_note': files[a.path] = testState.trash[a.trashed]; delete testState.trash[a.trashed]; return a.path;
+        // Like library.rs `discard_empty`.
+        case 'discard_note': {
+          const f = files[a.path];
+          if (!f || rev(f.raw) !== a.revision || !/^Untitled( \d+)?$/.test(stem(a.path)) || split(f.raw).body.trim() || props(f.raw).some(([k]) => k !== 'topics')) return false;
+          delete files[a.path]; return true;
+        }
         case 'create_topic': saved.topics.push(a.name); return topicList();
         case 'rename_topic': case 'remove_topic': return topicList();
         case 'set_topic_icon': if (a.icon) saved.icons[a.name.toLowerCase()] = a.icon; else delete saved.icons[a.name.toLowerCase()]; return topicList();

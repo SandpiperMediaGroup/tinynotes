@@ -103,17 +103,26 @@ function topicIcon(topic) {
 
 // A small toast at the bottom of the window: it doesn't push anything down, fades after a few
 // seconds (longer for errors to read), stays while the pointer is on it, and closes on click.
-function notice(text, error = false) {
+// `action` ({ label, run }) adds a button to it, such as Undo, and gives time to reach it.
+function notice(text, error = false, action = null) {
   const n = $('notice');
   clearTimeout(notice.timer);
   if (!text) { n.classList.remove('show'); return; }
   n.textContent = text;
-  // Sticky notes only show problems, such as a save that failed.
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = action.label;
+    b.onclick = () => action.run();
+    n.append(b);
+  }
+  // Sticky notes only show problems, such as a save that failed, and things to choose.
   n.classList.toggle('error', !!error);
+  n.classList.toggle('has-action', !!action);
   n.hidden = false;
   requestAnimationFrame(() => n.classList.add('show'));
   const hide = () => { n.classList.remove('show'); };
-  const wait = Math.min(9000, 3000 + text.length * 40);
+  const wait = action ? 10000 : Math.min(9000, 3000 + text.length * 40);
   notice.timer = setTimeout(hide, wait);
   n.onmouseenter = () => clearTimeout(notice.timer);
   n.onmouseleave = () => { notice.timer = setTimeout(hide, 2000); };
@@ -151,6 +160,8 @@ function bucket(ms) {
 }
 
 const under = (topic, name) => { const t = topic.toLowerCase(), n = name.toLowerCase(); return t === n || t.startsWith(n + '/'); };
+/** As search compares text: lowercase and without accents. */
+const folded = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC');
 const topicLabel = name => name.split('/').pop();
 // Agent names and logos come from TinyTasks' agents.js, so both apps show the same marks.
 const agentName = a => a ? agentInfo(a).name : '';
@@ -407,8 +418,11 @@ function rowHtml(n, hit, group) {
   const P = state.properties;
   const shown = rowTopics(n.topics).filter(t => !group?.says?.some(said => under(said, t)));
   const pre = hit ? `${esc(hit.snippet.pre)}<mark>${esc(hit.snippet.hit)}</mark>${esc(hit.snippet.post)}` : esc(n.preview);
+  // More than three don't fit in a way that can be read: two, and how many more.
+  const more = shown.length > 3 ? shown.slice(2) : [];
   const where = P.topics && shown.length
-    ? shown.map(t => `<span class="row-topic" title="${esc(t.split('/').join(' › '))}">${topicIcon(topicByName(t))}<span>${esc(t.split('/').pop())}</span></span>`).join('') : '';
+    ? shown.slice(0, shown.length - more.length).map(t => `<span class="row-topic" title="${esc(t.split('/').join(' › '))}">${topicIcon(topicByName(t))}<span>${esc(t.split('/').pop())}</span></span>`).join('') +
+      (more.length ? `<span class="more-topics" title="${esc(more.map(t => t.split('/').join(' › ')).join('\n'))}">+${more.length}</span>` : '') : '';
   const agent = P.agent && n.agent && !(group && state.layout.group === 'agent') ? agentBadge(n.agent) : '';
   const time = P.updated ? esc(when(n.modified)) : '';
   const meta = (where ? `<span class="where">${where}</span>` : '') + agent + (time ? `<span class="time-sub">${time}</span>` : '');
@@ -422,6 +436,18 @@ function rowHtml(n, hit, group) {
 // Rows glide to their new places when notes arrive, leave or reorder, and new ones fade in. A newly
 // chosen view or topic fades in as a whole instead; search results just appear as you type.
 let listSwitching = false;
+const foldKey = g => JSON.stringify([state.view.kind === 'topic' ? 'topic:' + state.view.topic.toLowerCase() : state.view.kind, state.layout.group, g.key]);
+/** Opens the group a note sits in, if it's folded, and scrolls to its row. */
+function showInList(path) {
+  const groups = groupsFor(viewNotes()).filter(g => g.label && g.rows.some(n => n.path === path)).map(foldKey);
+  if (groups.length && groups.every(k => state.collapsedGroups.has(k))) {
+    state.collapsedGroups.delete(groups[0]);
+    store.set('collapsedGroups', [...state.collapsedGroups]);
+    renderList();
+  }
+  rowOf(path)?.scrollIntoView({ block: 'nearest' });
+}
+const rowOf = path => $('list').querySelector(`.row[data-path="${CSS.escape(path)}"]`);
 const listMotionKey = el => el.dataset.path != null ? `p${el.dataset.path}` : `g${el.dataset.fold}`;
 function renderList() {
   if (listSwitching || state.query || stickyPath) return renderListNow();
@@ -446,7 +472,7 @@ function renderListNow() {
     const notes = viewNotes();
     count = notes.length;
     for (const g of groupsFor(notes)) {
-      const fold = JSON.stringify([state.view.kind === 'topic' ? 'topic:' + state.view.topic.toLowerCase() : state.view.kind, state.layout.group, g.key]);
+      const fold = foldKey(g);
       const shut = !!g.label && state.collapsedGroups.has(fold);
       if (g.label) {
         const icon = g.topic ? topicIcon(g.topic)
@@ -478,7 +504,7 @@ function renderListNow() {
       if (more) { e.stopPropagation(); const r = more.getBoundingClientRect(); openRowMenu(row.dataset.path, r.right, r.bottom + 4, more); return; }
       selectNote(row.dataset.path);
     };
-    row.onkeydown = e => { if (e.key === 'Enter') selectNote(row.dataset.path); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moveSelection(e.key === 'ArrowDown' ? 1 : -1, true); } };
+    row.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); selectNote(row.dataset.path).then(ok => { if (ok) focusBody(); }); } if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moveSelection(e.key === 'ArrowDown' ? 1 : -1, true); } };
     row.oncontextmenu = e => { e.preventDefault(); openRowMenu(row.dataset.path, e.clientX, e.clientY); };
   }
   refocus();
@@ -615,8 +641,9 @@ async function selectNote(path, opts = {}) {
   // The previous editor was still live throughout the read.
   if ((editGen !== gen || composing.size) && !(await leaveNote())) return;
   if (!current() || previous !== state.note) return;
-  const switching = state.selected !== path;
+  const switching = state.selected !== path, left = emptyNote();
   showNote(data, opts);
+  if (left && !stickyPath) discard(left).then(gone => { if (gone) refresh(); });
   if (switching) replay($('note'), 'note-enter');
   return true;
 }
@@ -630,27 +657,68 @@ function replay(el, cls) {
   el.classList.add(cls);
 }
 
+// Where each note was left: its caret, undo history and scroll position, for coming back to it.
+const places = new Map();
+function keepPlace() {
+  const note = state.note, pane = $('note-pane');
+  if (!note || note.readOnly || note.gone) return;
+  const place = { mode: state.rawMode, scroll: pane.scrollTop };
+  if (state.rawMode) Object.assign(place, { text: $('raw').value, start: $('raw').selectionStart, end: $('raw').selectionEnd });
+  else {
+    Object.assign(place, editor.snapshot());
+    const y = pane.getBoundingClientRect().top - editor.view.documentTop;
+    if (y > 0) { const line = editor.view.lineBlockAtHeight(y); place.line = line.from; place.into = y - line.top; }
+  }
+  places.delete(note.path);
+  places.set(note.path, place);
+  if (places.size > 50) places.delete(places.keys().next().value);
+}
+function scrollToPlace(place) {
+  const pane = $('note-pane');
+  pane.scrollTop = place.scroll;
+  if (place.line == null) return;
+  // Lines out of sight only have a guessed height, so look again after each step.
+  const view = editor.view;
+  for (let i = 0; i < 5; i++) {
+    view.measure?.();
+    const top = view.documentTop + view.lineBlockAt(Math.min(place.line, view.state.doc.length)).top + place.into;
+    const off = top - pane.getBoundingClientRect().top;
+    if (Math.abs(off) < 1) break;
+    pane.scrollTop += off;
+  }
+}
+
 function showNote(data, opts = {}) {
   const { head, body, crlf } = splitRaw(data.raw);
   const another = state.note?.path !== data.path;
+  if (another) keepPlace();
+  if (opts.fresh) places.delete(data.path);
+  const place = another && !data.readOnly && places.get(data.path)?.mode === state.rawMode ? places.get(data.path) : null;
+  const fresh = !!opts.fresh || (!another && state.note.fresh);
   state.selected = data.path;
   state.compactList = false;
   for (const row of $('list').querySelectorAll('.row')) row.setAttribute('aria-selected', String(row.dataset.path === data.path));
   // `saved` is the text last known to be in the file; `raw` is the text last sent to be saved.
-  state.note = { ...data, head, crlf, saved: data.raw, failed: false };
+  state.note = { ...data, head, crlf, saved: data.raw, failed: false, fresh };
   $('note').hidden = false;
   $('no-note').hidden = true;
-  setTitleText(opts.fresh ? '' : data.title);
+  setTitleText(opts.fresh || (fresh && data.title === 'Untitled') ? '' : data.title);
   renderChips();
   renderProps();
-  if (state.rawMode) { $('raw').value = data.raw; $('raw').readOnly = !!data.readOnly; }
+  if (state.rawMode) {
+    $('raw').value = data.raw; $('raw').readOnly = !!data.readOnly;
+    const same = place && place.text === $('raw').value;
+    $('raw').setSelectionRange(same ? place.start : 0, same ? place.end : 0);
+    drawRaw(); refreshFind();
+  } else if (place) editor.restore(place, body, data.title);
   else editor.load(body, data.title, { readOnly: !!data.readOnly });
   if (data.readOnly) notice('This note isn’t saved as UTF-8 text, so it’s read-only here.');
   $('editor').hidden = state.rawMode;
-  $('raw').hidden = !state.rawMode;
+  $('raw').hidden = $('raw-box').hidden = !state.rawMode;
   renderBacklinks();
   renderHeader();
-  if (another) $('note-pane').scrollTop = 0; // every note opens at its top, not where the last one was
+  // A note opens where it was left, or at its top.
+  if (place) scrollToPlace(place); else if (another) $('note-pane').scrollTop = 0;
   if (opts.fresh) {
     // A new note opens blank, with the caret in the title, ready to type.
     $('title').focus();
@@ -666,6 +734,7 @@ function showNote(data, opts = {}) {
 
 function clearNote() {
   selectNote.seq++;
+  keepPlace();
   state.note = null;
   state.selected = null;
   $('note').hidden = true;
@@ -747,10 +816,9 @@ function showText(note, text) {
     if (mine === next) return;
     const d = diffOne(mine, next), at = i => i <= d.from ? i : i >= d.to ? i + d.insert.length - (d.to - d.from) : d.from + d.insert.length;
     const [a, b, dir] = [box.selectionStart, box.selectionEnd, box.selectionDirection];
-    const top = box.scrollTop;
     box.value = next;
     box.setSelectionRange(at(a), at(b), dir);
-    box.scrollTop = top;
+    drawRaw(); refreshFind();
   } else editor.replaceText(body, note.title);
 }
 
@@ -902,7 +970,8 @@ async function takeFromDisk(note, data) {
   Object.assign(note, { path: data.path, title: data.title, topics: data.topics, ownTopics: data.ownTopics, starred: data.starred,
     agent: data.agent, props: data.props, backlinks: data.backlinks, modified: data.modified });
   // The title box follows too unless something new is being typed in it.
-  if (!note.titleDirty && !($('title') === document.activeElement && !$('title').textContent)) {
+  const untitled = !$('title').textContent && ($('title') === document.activeElement || (note.fresh && data.title === 'Untitled'));
+  if (!note.titleDirty && !untitled) {
     setTitleText(data.title);
     if (stickyPath) { document.title = `${data.title} — TinyNotes`; $('handle-title').textContent = data.title; }
   }
@@ -938,7 +1007,7 @@ function renderChips() {
     items: q => {
       const have = new Set(note.topics.map(t => t.toLowerCase()));
       const ql = q.trim().toLowerCase();
-      const list = state.topics.filter(t => !have.has(t.name.toLowerCase()) && (!ql || t.name.toLowerCase().includes(ql)))
+      const list = state.topics.filter(t => !have.has(t.name.toLowerCase()) && (!ql || folded(t.name).includes(folded(ql))))
         .slice(0, 30).map(t => ({ title: t.name, label: t.name.split('/').join(' › ') }));
       if (ql && !state.topics.some(t => t.name.toLowerCase() === ql)) list.push({ title: q.trim(), label: `Create “${q.trim()}”`, create: true });
       return list;
@@ -983,9 +1052,20 @@ async function openLink(target, markdown = false) {
     if (stickyPath) { await call('open_sticky', { path }); return; }
     await selectNote(path);
   } catch (err) {
-    const title = target.split('#')[0].split('/').pop();
-    notice(`There’s no note called “${title}” yet.`);
+    const file = target.split('|')[0].split('#')[0];
+    const title = file.split('/').pop().replace(/\.md$/i, '').trim();
+    if (!title) return;
+    // A Markdown link with a path from this note's folder needs its file right there.
+    const fixed = markdown && /^\.{0,2}\//.test(file);
+    notice(`There’s no note called “${title}” yet.`, false, fixed ? null : { label: 'Create note', run: () => createLinked(title) });
   }
+}
+async function createLinked(title) {
+  if (!stickyPath) { await createNote(title, false); return; }
+  try {
+    const { path } = await call('create_note', { title, topics: state.note?.ownTopics || [] });
+    await call('open_sticky', { path });
+  } catch {}
 }
 
 // Title edits: debounce, then retitle (which may rename a fresh note's file).
@@ -1009,8 +1089,10 @@ function setTitleText(text) {
   }
 }
 let titleTimer = null, titleGen = 0;
-$('title').addEventListener('input', () => {
+$('title').addEventListener('input', e => {
   editGen++; titleGen++;
+  // Deleting everything can leave a line break behind, which would hide the faint "Untitled".
+  if (!e.isComposing && !$('title').textContent.trim() && $('title').childNodes.length && !/ $/.test($('title').textContent)) $('title').replaceChildren();
   if (state.note) state.note.titleDirty = true;
   clearTimeout(titleTimer); titleTimer = setTimeout(commitTitle, 700);
   // A stacked sticky note shows its title in its strip, so typing a new one changes it there too.
@@ -1047,7 +1129,7 @@ async function retitle() {
   const title = $('title').textContent.replace(/\s+/g, ' ').trim();
   if (!title || title === note.title) {
     note.titleDirty = false;
-    if (!title && document.activeElement !== $('title')) setTitleText(note.title);
+    if (!title && document.activeElement !== $('title') && !(note.fresh && note.title === 'Untitled')) setTitleText(note.title);
     return true;
   }
   if (state.rawMode) saveRaw(); else editor.flush();
@@ -1078,6 +1160,7 @@ async function retitle() {
 
 $('raw').addEventListener('input', () => {
   editGen++;
+  drawRaw(); refreshFind();
   clearTimeout(rawTimer);
   rawTimer = setTimeout(saveRaw, 700);
 });
@@ -1101,8 +1184,11 @@ async function setMode(mode) {
   editor.setReveal?.(mode === 'markdown');
   const wasRaw = state.rawMode;
   state.rawMode = mode === 'code';
-  if (state.rawMode) closeFind();
-  if (state.note && wasRaw !== state.rawMode) await rereadCurrent({ reload: true });
+  if (wasRaw !== state.rawMode) {
+    (wasRaw ? rawFind : editor).clearFind();
+    if (state.note) await rereadCurrent({ reload: true });
+    runFind(true);
+  }
   scheduleStatus();
   renderHeader();
   if (state.note) focusBody();
@@ -1150,16 +1236,48 @@ $('wide-toggle').onclick = () => { closeMenus(); setWide(!state.wide); };
 $('reveal-note').onclick = () => { closeMenus(); state.note && call('reveal_note', { path: state.note.path }).catch(() => {}); };
 $('trash-note').onclick = () => { closeMenus(); state.note && trash(state.note.path); };
 async function trash(path) {
-  if (state.note?.path === path) await flushAll();
+  const open = state.note?.path === path;
+  if (open) { await flushAll(); path = state.note.path; } // saving the title can rename it
+  const library = state.lib?.root, sticky = state.stickies.has(path), row = !!rowOf(path)?.contains(document.activeElement);
+  // The note after it in the list opens in its place (or the one before the last).
+  const paths = [...new Set([...$('list').querySelectorAll('.row')].map(r => r.dataset.path))], i = paths.indexOf(path);
+  const next = paths[i + 1] || paths[i - 1];
+  const data = open && next ? await invoke('read_note', { path: next }).catch(() => null) : null;
   try {
-    await call('trash_note', { path, library: state.lib?.root });
-    if (state.note?.path === path) clearNote();
-    notice('Moved to trash');
+    const trashed = await call('trash_note', { path, library });
+    if (state.note?.path === path) {
+      selectNote.seq++;
+      clearTimeout(rawTimer); clearTimeout(titleTimer);
+      if (data) showNote(data); else clearNote();
+    }
+    notice('Moved to trash', false, { label: 'Undo', run: async () => {
+      try {
+        const back = await call('untrash_note', { trashed, path, library });
+        notice('');
+        await refresh();
+        if (sticky) call('open_sticky', { path: back }).catch(() => {});
+        if (open) await selectNote(back);
+      } catch {}
+    } });
     await refresh();
+    if (row && next) rowOf(next)?.focus();
   } catch {}
 }
 
 // ---- new note ----
+
+/** The open note, if it's a new one still without a title or text. Leaving it removes it. */
+function emptyNote() {
+  const note = state.note;
+  if (!note?.fresh || note.readOnly || note.conflict || note.title !== 'Untitled' || $('title').textContent.trim()) return null;
+  if (!stickyPath && state.stickies.has(note.path)) return null; // its sticky note is still open
+  return splitRaw(currentRaw(note)).body.trim() ? null : note;
+}
+/** True when it's gone. The app keeps a note that has anything in it after all. */
+async function discard(note) {
+  note.gone = await invoke('discard_note', { path: note.path, revision: note.revision, library: note.library }).catch(() => false) === true;
+  return note.gone;
+}
 
 function newNote() { return createNote('Untitled', true); }
 async function createNote(title, fresh) {
@@ -1168,16 +1286,31 @@ async function createNote(title, fresh) {
   const seq = ++selectNote.seq;
   if (!(await leaveNote())) return;
   const gen = editGen;
+  // Starred and the other views only hold some notes, and a new one isn't among them yet.
+  if (!['recent', 'topic'].includes(state.view.kind)) { state.view = { kind: 'recent' }; store.set('view', state.view); }
   const topics = state.view.kind === 'topic' ? [state.view.topic] : [];
+  const left = emptyNote();
+  if (left && fresh && left.ownTopics.join('\n') === topics.join('\n')) {
+    // The open note is already a new, empty one.
+    if (!$('search-box').hidden) closeSearch();
+    renderSidebar(); renderList();
+    showInList(left.path);
+    state.compactList = false; applyPanes();
+    $('title').focus();
+    return;
+  }
+  if (left) await discard(left);
   try {
     const data = await call('create_note', { title, topics });
     if (!$('search-box').hidden) closeSearch();
     await refresh();
+    if (!state.notes.some(n => n.path === data.path)) await refresh(); // one already under way missed it
     if ((gen !== editGen || composing.size) && !(await leaveNote())) return;
     if (seq !== selectNote.seq) return;
     showNote(data, { fresh });
+    showInList(data.path);
     if (!fresh) focusBody(true);
-  } catch {}
+  } catch { if (state.note?.gone) clearNote(); }
 }
 $('new-note').onclick = newNote;
 $('create-new').onclick = newNote;
@@ -1278,14 +1411,18 @@ $('search-kbd').textContent = mac ? '⌘K' : 'Ctrl K';
 
 function closeMenus(except) {
   for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'stickies-menu', 'topic-icon-menu', 'row-menu', 'stack-menu', 'sticky-menu', 'layout-options', 'picker']) {
-    if (id !== except && !$(id).hidden) $(id).hidden = true;
+    if (id !== except && !$(id).hidden) { $(id).hidden = true; $(id).classList.remove('by-key'); }
   }
   for (const [button, menu] of [['group', 'group-menu'], ['display', 'display-menu'], ['note-actions', 'note-menu'], ['sticky-color', 'sticky-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));
   if ($('row-menu').hidden) for (const b of $('list').querySelectorAll('.row-more[aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false');
 }
+// What Escape goes back to: the button or row the open menu came from.
+let menuFrom = null;
+const backFromMenu = () => { const el = menuFrom?.(); menuFrom = null; el?.focus({ preventScroll: true }); };
 function toggleMenu(button, menu) {
   const open = $(menu).hidden;
   closeMenus();
+  menuFrom = () => $(button);
   $(menu).hidden = !open;
   $(button).setAttribute('aria-expanded', String(open));
   if (open) $(menu).querySelector('button')?.focus({ preventScroll: true });
@@ -1305,6 +1442,31 @@ $('display-menu').onclick = e => {
   renderProperties();
   renderList();
 };
+// Arrow keys move through a menu. Buttons side by side (styles, colors, text size) are one stop:
+// left and right move among them.
+document.addEventListener('keydown', e => {
+  const cur = document.activeElement, menu = cur?.closest?.('.menu');
+  if (!menu || ['picker', 'topic-icon-menu'].includes(menu.id) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  e.preventDefault();
+  const items = [...menu.querySelectorAll('button')].filter(b => !b.disabled && b.closest('.menu') === menu && b.getClientRects().length);
+  const line = b => b.closest('.menu-row, .swatches, .layout-setting, .property-options') || b;
+  const i = items.indexOf(cur), d = ['ArrowDown', 'ArrowRight'].includes(e.key) ? 1 : -1;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    const beside = items[i + d];
+    if (beside && line(beside) === line(cur)) beside.focus();
+    return;
+  }
+  const lines = [...new Set(items.map(line))], at = lines.indexOf(line(cur));
+  const to = lines[e.key === 'Home' ? 0 : e.key === 'End' ? lines.length - 1 : (at + d + lines.length) % lines.length];
+  const inside = items.filter(b => line(b) === to);
+  (inside.find(b => b.getAttribute('aria-checked') === 'true') || inside[0]).focus();
+});
+// WebKit doesn't count focus moved by a script as visible, so the menu says when keys are in use.
+for (const type of ['keydown', 'pointermove']) document.addEventListener(type, e => {
+  document.activeElement?.closest?.('.menu')?.classList.toggle('by-key', e.type === 'keydown');
+}, true);
+
 document.addEventListener('mousedown', e => {
   if (!e.target.closest('.menu, .icon[aria-haspopup], .view-btn, .more, .add-chip, .format-bar')) closeMenus();
 });
@@ -1342,13 +1504,16 @@ for (const field of ['group', 'order']) {
     e.stopPropagation();
     const menu = $('layout-options');
     menu.innerHTML = LAYOUT[field].map(([id, label]) => `<button role="menuitemradio" aria-checked="${state.layout[field] === id}" data-id="${id}">${label}</button>`).join('');
+    const button = e.currentTarget;
     for (const b of menu.children) b.onclick = () => {
       menu.hidden = true;
+      button.focus();
       const id = b.dataset.id;
       setLayout(field === 'order' ? { order: id, orderDesc: id === 'updated' } : { group: id, groupDesc: id === 'updated' });
     };
     const r = e.currentTarget.getBoundingClientRect();
     placeFloating(menu, r.left, r.bottom + 4);
+    menu.querySelector('[aria-checked="true"]')?.focus();
   };
 }
 
@@ -1363,6 +1528,7 @@ function openStickiesMenu(x, y) {
   const menu = $('stickies-menu');
   menu.querySelector('button').textContent = state.stickiesHidden ? 'Show sticky notes' : 'Hide sticky notes';
   placeFloating(menu, x, y);
+  menuFrom = () => $('primary-nav').querySelector('[data-view="stickies"]');
   menu.querySelector('button').focus();
 }
 $('stickies-menu').onclick = e => { if (e.target.closest('button')) setStickiesVisible(state.stickiesHidden); };
@@ -1376,6 +1542,7 @@ function openTopicMenu(name, anchor) {
   delete remove.dataset.confirm;
   const r = anchor.getBoundingClientRect();
   placeFloating(menu, r.left, r.bottom + 4);
+  menuFrom = () => $('topic-nav').querySelector(`[data-topic="${CSS.escape(name)}"]`);
   menu.querySelector('button').focus();
 }
 $('topic-menu').onclick = async e => {
@@ -1462,12 +1629,23 @@ function inlineTopicInput({ parent, rename }) {
     input.value = topicLabel(rename);
     row.replaceWith(input);
   } else {
-    if (parent) { state.openTopics.add(parent.toLowerCase()); store.set('openTopics', [...state.openTopics]); renderSidebar(); }
-    $('new-topic').hidden = false;
-    input = $('new-topic-name');
-    input.value = '';
+    if (parent) { state.openTopics.add(parent.toLowerCase()); store.set('openTopics', [...state.openTopics]); renderSidebarNow(); }
+    const row = parent && $('topic-nav').querySelector(`[data-topic="${CSS.escape(parent)}"]`);
+    if (row) {
+      // A subtopic is typed where it will be: under its parent, one step in.
+      input = document.createElement('input');
+      input.className = 'rename-input';
+      input.maxLength = 160;
+      input.setAttribute('aria-label', 'New subtopic name');
+      const step = parseFloat(row.style.paddingLeft) + 16;
+      input.style.cssText = `margin-left: ${step}px; width: calc(100% - ${step}px)`;
+      row.after(input);
+    } else {
+      $('new-topic').hidden = false;
+      input = $('new-topic-name');
+      input.value = '';
+    }
     input.placeholder = parent ? `Subtopic of ${topicLabel(parent)}` : 'Topic name';
-    input.dataset.parent = parent || '';
   }
   input.focus();
   input.select();
@@ -1520,6 +1698,7 @@ function openRowMenu(path, x, y, button) {
   menu.querySelector('[data-action="star"]').textContent = note?.starred ? 'Unstar' : 'Star';
   menu.hidden = false;
   placeFloating(menu, button ? x - menu.offsetWidth : x, y); // from the ⋯, the menu's right edge lines up with it
+  menuFrom = () => rowOf(path);
   menu.querySelector('button').focus({ preventScroll: true }); // or arrow keys would move the list behind it
 }
 $('row-menu').onclick = e => {
@@ -1528,6 +1707,7 @@ $('row-menu').onclick = e => {
   const path = $('row-menu').dataset.path;
   const note = state.notes.find(n => n.path === path);
   closeMenus();
+  if (!e.detail) backFromMenu(); // picked with the keyboard: stay on the row
   if (b.dataset.action === 'sticky') call('open_sticky', { path }).catch(() => {});
   if (b.dataset.action === 'star') toggleStar(path, !note?.starred);
   if (b.dataset.action === 'trash') trash(path);
@@ -1572,8 +1752,8 @@ function openPicker({ anchor, placeholder, items, onPick, value = '' }) {
 }
 
 function noteItems(q) {
-  const ql = q.trim().toLowerCase();
-  return state.notes.filter(n => n.path !== state.note?.path && (!ql || n.title.toLowerCase().includes(ql)))
+  const ql = folded(q.trim());
+  return state.notes.filter(n => n.path !== state.note?.path && (!ql || folded(n.title).includes(ql)))
     .slice(0, 30).map(n => ({ title: n.title, hint: n.topics[0]?.split('/').join(' › ') }));
 }
 
@@ -1591,6 +1771,7 @@ async function librarySwitched() {
   // The edits were saved (or the user chose to lose them) before the folder changed.
   editor.load('', '');
   clearNote();
+  places.clear();
   state.view = { kind: 'recent' };
   await refresh();
   const first = $('list').querySelector('.row');
@@ -1613,7 +1794,10 @@ function showOnboarding(force) {
   const lib = state.lib;
   if (stickyPath || !lib) { $('onboard').hidden = true; return; }
   const needFolder = showFolderState();
-  const needOrganize = !needFolder && (lib.organize == null && lib.noteCount > 0 && state.topics.length === 0);
+  // Asked once for a folder. Organize topics in the menu brings it back.
+  const asked = store.get('organizeAsked', []);
+  const needOrganize = !needFolder && lib.organize == null && lib.noteCount > 0 && state.topics.length === 0 && !asked.includes(lib.root);
+  if (needOrganize) store.set('organizeAsked', [...asked, lib.root].slice(-20));
   if (force || needFolder || needOrganize) call('open_welcome').catch(() => {});
 }
 $('open-welcome').onclick = () => call('open_welcome').catch(() => {});
@@ -1639,6 +1823,7 @@ function libraryChanged(payload) {
   const paths = payload?.paths;
   // The open note was retitled in another window and its file renamed: follow it.
   const [from, to] = payload?.renamed || [];
+  if (places.has(from)) { places.set(to, places.get(from)); places.delete(from); }
   if (from && to && from !== to && state.note?.path === from) {
     state.note.path = to;
     if (state.selected === from) state.selected = to;
@@ -1660,7 +1845,7 @@ function libraryChanged(payload) {
 async function onLibraryChanged(mine) {
   await refresh();
   const note = state.note;
-  if (!note) return;
+  if (!note || note.gone) return;
   const summary = state.notes.find(n => n.path === note.path);
   if (!summary) {
     if (!state.lib?.chosen) return;
@@ -1689,6 +1874,8 @@ listen('new-note', () => { if (!composing.size) newNote(); });
 listen('flush-request', async e => {
   let ok = false;
   try { ok = await flushAll(); } catch {}
+  const left = ok && !stickyPath && emptyNote();
+  if (left && await discard(left)) { clearNote(); refresh(); }
   invoke('flush_done', { id: e.payload, ok }).catch(() => {});
 });
 window.addEventListener('blur', () => editor.flush());
@@ -1706,10 +1893,11 @@ onShortcut(e => {
   if (mod && key === 'k' && !($('editor').contains(document.activeElement) && !getSelection().isCollapsed)) { e.preventDefault(); openSearch(); }
   else if (mod && key === 'n' && !e.shiftKey && stickyPath) { e.preventDefault(); newSticky(); }
   else if (mod && key === 'n' && !e.shiftKey && !stickyPath) { e.preventDefault(); runMenu('new-note'); }
+  else if (!e.shiftKey && !e.altKey && (mac ? e.metaKey : e.ctrlKey) && key === 'f') { e.preventDefault(); openFind(); }
   else if (mod && key === ',') { e.preventDefault(); runMenu('settings'); }
   else if (mod && key === 'w' && stickyPath) { e.preventDefault(); closeSticky(); }
   else if (mod && e.shiftKey && key === 'm' && state.note) { e.preventDefault(); setMode(MODES[(MODES.indexOf(state.mode) + 1) % MODES.length]); }
-  else if (e.key === 'Escape') closeMenus();
+  else if (e.key === 'Escape') { const open = document.activeElement?.closest?.('.menu'); closeMenus(); if (open) backFromMenu(); }
 });
 
 // ---- sticky note colors ----
@@ -1849,7 +2037,10 @@ function dragWindow(e) {
 
 /** X or Cmd+W on a sticky note: it closes once its text is saved. */
 async function closeSticky() {
-  if (await leaveNote()) invoke('close_note').catch(() => {});
+  if (!(await leaveNote())) return;
+  const left = emptyNote();
+  if (left) await discard(left);
+  invoke('close_note').catch(() => {});
 }
 
 // ---- stacks ----
@@ -2473,13 +2664,62 @@ function showFindCount(res) {
   $('find-count').textContent = !q ? '' : res.count ? `${res.index + 1} of ${res.count.toLocaleString()}` : 'No matches';
   $('find-bar').classList.toggle('none', !!q && !res.count);
 }
+/** Code style's text box, found in the same way as the editor: `drawRaw` marks the matches behind it. */
+const rawFind = {
+  q: '', matchCase: false, ranges: [], index: 0,
+  setFind(q, { matchCase = false, reveal, from } = {}) {
+    const same = q === this.q && matchCase === this.matchCase;
+    const at = from ?? (same ? this.ranges[this.index]?.[0] : null) ?? $('raw').selectionStart;
+    const ranges = Engine.matches($('raw').value, q, matchCase), index = Math.max(0, ranges.findIndex(r => r[0] >= at));
+    Object.assign(this, { q, matchCase, ranges, index });
+    drawRaw(reveal);
+    return { count: ranges.length, index };
+  },
+  stepFind(d) {
+    if (!this.ranges.length) return { count: 0, index: 0 };
+    this.index = (this.index + d + this.ranges.length) % this.ranges.length;
+    drawRaw(true);
+    return { count: this.ranges.length, index: this.index };
+  },
+  replaceFind(text, all) {
+    const raw = $('raw'), hit = this.ranges[this.index];
+    if (!hit || raw.readOnly || composing.size) return { count: this.ranges.length, index: this.index };
+    let [from, to] = hit, insert = text;
+    if (all) {
+      from = this.ranges[0][0]; to = this.ranges.at(-1)[1];
+      insert = this.ranges.map(([a], i) => (i ? raw.value.slice(this.ranges[i - 1][1], a) : '') + text).join('');
+    }
+    // As if typed, so Undo takes it back.
+    const back = document.activeElement;
+    raw.focus({ preventScroll: true });
+    raw.setSelectionRange(from, to);
+    document.execCommand(insert ? 'insertText' : 'delete', false, insert);
+    back?.focus({ preventScroll: true });
+    return this.setFind(this.q, { matchCase: this.matchCase, from: from + insert.length, reveal: true });
+  },
+  clearFind() { Object.assign(this, { q: '', ranges: [], index: 0 }); drawRaw(); },
+};
+function drawRaw(reveal) {
+  const text = $('raw').value, { ranges, index } = rawFind, box = $('raw-marks');
+  let html = '', at = 0;
+  // Every match counts; only those near the current one are marked.
+  const lo = Math.max(0, index - 1000);
+  for (const [i, [a, b]] of ranges.slice(lo, lo + 2000).entries()) {
+    if (a < at || b > text.length) continue;
+    html += `${esc(text.slice(at, a))}<mark class="cm-find${i + lo === index ? ' cm-find-current' : ''}">${esc(text.slice(a, b))}</mark>`;
+    at = b;
+  }
+  box.innerHTML = html + esc(text.slice(at)) + '\u200b'; // keeps a last empty line its height
+  if (reveal) box.querySelector('.cm-find-current')?.scrollIntoView({ block: 'center' });
+}
+const finder = () => state.rawMode ? rawFind : editor;
 function openFind() {
-  if (!state.note || state.rawMode) return;
+  if (!state.note || document.body.classList.contains('collapsed')) return;
   closeMenus();
   const bar = $('find-bar');
   bar.hidden = false;
-  const r = editor.view.state.selection.main;
-  const sel = r.empty ? '' : editor.view.state.doc.sliceString(r.from, r.to);
+  const r = editor.view.state.selection.main, raw = $('raw');
+  const sel = state.rawMode ? raw.value.slice(raw.selectionStart, raw.selectionEnd) : r.empty ? '' : editor.view.state.doc.sliceString(r.from, r.to);
   if (sel && !sel.includes('\n')) $('find-input').value = sel;
   $('find-input').focus();
   $('find-input').select();
@@ -2487,7 +2727,7 @@ function openFind() {
 }
 function runFind(reveal) {
   if ($('find-bar').hidden || composing.has($('find-input'))) return;
-  showFindCount(editor.setFind($('find-input').value, { ...findOpts, reveal }));
+  showFindCount(finder().setFind($('find-input').value, { ...findOpts, reveal }));
 }
 var findTimer = null;
 function refreshFind() {
@@ -2498,30 +2738,33 @@ function refreshFind() {
 function closeFind(refocus) {
   if ($('find-bar').hidden) return;
   $('find-bar').hidden = true;
-  editor.clearFind();
-  if (refocus) editor.focus();
+  const at = state.rawMode && rawFind.ranges[rawFind.index];
+  finder().clearFind();
+  if (refocus) focusBody();
+  if (refocus && at) $('raw').setSelectionRange(...at);
 }
 $('find-note').onclick = () => openFind();
+listen('find-note', e => { if (String(e.payload) === myLabel) openFind(); });
 $('find-bar').onsubmit = e => e.preventDefault();
 $('find-input').addEventListener('input', () => runFind(true));
 $('find-input').addEventListener('compositionend', () => runFind(true));
 $('find-input').addEventListener('keydown', e => {
-  if (e.key === 'Enter') { e.preventDefault(); showFindCount(editor.stepFind(e.shiftKey ? -1 : 1)); }
+  if (e.key === 'Enter') { e.preventDefault(); showFindCount(finder().stepFind(e.shiftKey ? -1 : 1)); }
   if (e.key === 'Escape') { e.preventDefault(); closeFind(true); }
 });
 $('replace-input').addEventListener('keydown', e => {
-  if (e.key === 'Enter') { e.preventDefault(); showFindCount(editor.replaceFind($('replace-input').value, false)); }
+  if (e.key === 'Enter') { e.preventDefault(); showFindCount(finder().replaceFind($('replace-input').value, false)); }
   if (e.key === 'Escape') { e.preventDefault(); closeFind(true); }
 });
-$('find-next').onclick = () => showFindCount(editor.stepFind(1));
-$('find-prev').onclick = () => showFindCount(editor.stepFind(-1));
+$('find-next').onclick = () => showFindCount(finder().stepFind(1));
+$('find-prev').onclick = () => showFindCount(finder().stepFind(-1));
 $('find-case').onclick = () => {
   findOpts.matchCase = !findOpts.matchCase;
   $('find-case').setAttribute('aria-pressed', String(findOpts.matchCase));
   runFind(true);
 };
-$('replace-one').onclick = () => showFindCount(editor.replaceFind($('replace-input').value, false));
-$('replace-all').onclick = () => showFindCount(editor.replaceFind($('replace-input').value, true));
+$('replace-one').onclick = () => showFindCount(finder().replaceFind($('replace-input').value, false));
+$('replace-all').onclick = () => showFindCount(finder().replaceFind($('replace-input').value, true));
 $('find-close').onclick = () => closeFind(true);
 
 // Every command in one searchable list, opened from the menu.
@@ -2532,7 +2775,7 @@ function commandList() {
     ['new-note', 'New note', ready],
     ['new-topic', 'New topic', ready],
     ['find', 'Search notes', ready],
-    ['find-note', 'Find in note', note && !state.rawMode],
+    ['find-note', 'Find in note', note],
     ['sticky', 'Open as sticky note', note],
     ['toggle-props', state.showProps ? 'Hide properties' : 'Show properties', note],
     ['mode:rich', 'Editing style: Rich text', note],

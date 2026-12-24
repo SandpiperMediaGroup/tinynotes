@@ -83,7 +83,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         &item(app, "copy-note", "Copy Note", Some("CmdOrCtrl+Shift+C"))?, &sep()?,
         &item(app, "insert-table", "Insert Table", None)?, &sep()?,
         &item(app, "find", "Search Notes…", None)?,
-        &item(app, "find-note", "Find in Note…", None)?,
+        &item(app, "find-note", "Find in Note…", Some("CmdOrCtrl+F"))?,
         &item(app, "commands", "All Commands…", None)?,
     ])?)?;
 
@@ -172,11 +172,11 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         // Sticky note items (from the menu or the tray, whose items also come here) work without
         // bringing the main window forward.
         if id.starts_with("stickies-") { stickies_menu(app, &id); return; }
-        if id == "copy-note" {
-            // Copies the note in the window in front: a sticky note, or the main window.
+        if id == "copy-note" || id == "find-note" {
+            // For the note in the window in front: a sticky note, or the main window.
             let front = app.webview_windows().into_values().find(|w| w.is_focused().unwrap_or(false))
                 .map(|w| w.label().to_string()).unwrap_or_else(|| "main".into());
-            let _ = app.emit("copy-note", front);
+            let _ = app.emit(&id, front);
             return;
         }
         if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.set_focus(); }

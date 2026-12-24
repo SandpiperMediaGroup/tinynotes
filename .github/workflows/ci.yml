@@ -47,6 +47,8 @@ jobs:
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/cm-smoke.cjs
       - name: Main window smoke test
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/window-smoke.cjs
+      - name: Going from note to note smoke test
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/flow-smoke.cjs
       - name: Rich text typing smoke test
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/rich-smoke.cjs
       - name: Images smoke test

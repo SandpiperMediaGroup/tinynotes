@@ -1673,6 +1673,13 @@
         },
       });
       this.view.dom.addEventListener('mousedown', e => this.onMouseDown(e), true);
+      // A link opens when the button comes up where it went down; a drag from it selects text.
+      document.addEventListener('mouseup', e => {
+        const press = this.linkPress;
+        this.linkPress = null;
+        if (!press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4) return;
+        setTimeout(() => { if (this.view.state.selection.main.empty) press.open(); });
+      }, true);
       // Hold reveals while the mouse is down; draw them once the click or drag is done.
       this.view.dom.addEventListener('mousedown', e => {
         if (e.button !== 0 || !this.view.contentDOM.contains(e.target) || e.target.closest?.('.cm-table')) return;
@@ -1865,6 +1872,26 @@
       this.opts.onText?.();
     }
 
+    /** What `restore` needs to bring this note back as it was left: caret and undo history. */
+    snapshot() { return { state: this.view.state, prefix: this.prefix }; }
+
+    /** Like `load`, but with the caret and undo history from `kept`. Anything changed in the file
+     * since then is taken in as small edits. */
+    restore(kept, body, title, opts = {}) {
+      this.load('', title, opts);
+      this.loading = true;
+      try {
+        this.prefix = kept.prefix;
+        this.view.setState(kept.state);
+        this.view.dispatch({
+          selection: { anchor: kept.state.selection.main.head },
+          effects: [setFocus.of(this.view.hasFocus), setHeld.of(null), setReveal.of(this.revealSyntax), setFind.of(Decoration.none)],
+        });
+      } finally { this.loading = false; }
+      this.replaceText(body, title);
+      this.opts.onText?.();
+    }
+
     /** A leading `# Title` heading that repeats the note's title is kept out of view (the title
      * field shows it). */
     prefixFor(body, title) {
@@ -1971,15 +1998,12 @@
       }
       const wiki = e.target.closest('.cm-wikilink');
       const link = e.target.closest('.cm-link');
-      const onActiveLine = el => {
-        const pos = this.view.posAtDOM(el);
-        const ln = this.view.state.doc.lineAt(pos).number;
-        return this.view.state.selection.ranges.some(r => this.view.state.doc.lineAt(r.head).number === ln);
-      };
-      if ((wiki || link) && !(onActiveLine(wiki || link) && !(e.metaKey || e.ctrlKey))) {
-        e.preventDefault(); e.stopPropagation();
-        if (wiki) this.opts.onWikilink?.(wiki.dataset.target || wiki.textContent);
-        else this.opts.onLink?.(link.dataset.href);
+      this.linkPress = null;
+      if ((wiki || link) && e.button === 0 && !e.shiftKey) {
+        const target = wiki ? wiki.dataset.target || wiki.textContent : link.dataset.href;
+        const open = () => wiki ? this.opts.onWikilink?.(target) : this.opts.onLink?.(target);
+        if (e.metaKey || e.ctrlKey || (wiki || link).closest('.cm-opaque')) { e.preventDefault(); e.stopPropagation(); open(); return; }
+        this.linkPress = { x: e.clientX, y: e.clientY, open };
         return;
       }
       const block = e.target.closest('.cm-opaque');
@@ -2270,21 +2294,25 @@
 
     // ---- find and replace in this note ----
 
+    /** Where q is in `text`, as [from, to] pairs. */
+    static matches(text, q, matchCase) {
+      const needle = matchCase ? q : q.toLowerCase();
+      const ranges = [];
+      if (!needle) return ranges;
+      if (matchCase) {
+        for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + needle.length)) ranges.push([i, i + needle.length]);
+      } else {
+        // Lowercasing can change a character's length ("İ" becomes two), so matches in the
+        // lowercased text are mapped back to the characters they came from in the note.
+        const { hay, from, to } = lowerWithMap(text);
+        for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length)) ranges.push([from[i], to[i + needle.length - 1]]);
+      }
+      return ranges;
+    }
+
     /** Marks every match of q and selects the current one. Returns { count, index }. */
     setFind(q, opts = {}) {
-      const doc = this.view.state.doc.toString();
-      const needle = opts.matchCase ? q : q.toLowerCase();
-      const ranges = [];
-      if (needle) {
-        if (opts.matchCase) {
-          for (let i = doc.indexOf(needle); i >= 0; i = doc.indexOf(needle, i + needle.length)) ranges.push([i, i + needle.length]);
-        } else {
-          // Lowercasing can change a character's length ("İ" becomes two), so matches in the
-          // lowercased text are mapped back to the characters they came from in the note.
-          const { hay, from, to } = lowerWithMap(doc);
-          for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length)) ranges.push([from[i], to[i + needle.length - 1]]);
-        }
-      }
+      const ranges = CMEditor.matches(this.view.state.doc.toString(), q, opts.matchCase);
       const same = this.find && this.find.q === q && this.find.matchCase === !!opts.matchCase;
       const head = opts.from ?? (same ? this.find.dirtyFrom : null) ?? this.view.state.selection.main.from;
       let index = same && this.find.dirtyFrom == null && opts.from == null ? this.find.index : ranges.findIndex(r => r[0] >= head);

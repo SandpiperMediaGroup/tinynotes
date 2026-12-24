@@ -54,7 +54,7 @@ body:not(.has-note) .head-right > :not(.spacer) { visibility: hidden; }
 .menu-label, .layout-setting label { font-size: 11px; color: var(--muted); }
 .menu-label { padding: 4px 8px 2px; }
 .menu button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 8px; border-radius: 6px; text-align: left; white-space: nowrap; }
-.menu button:hover, .menu button:focus-visible { background: var(--bg-hover); outline: none; }
+.menu button:hover, .menu button:focus-visible, .menu.by-key button:focus { background: var(--bg-hover); outline: none; }
 .menu button svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
 .menu button::after { content: ""; margin-left: auto; }
 .menu button[aria-checked="true"]::after { content: "✓"; color: var(--accent); font-weight: 700; }
@@ -82,6 +82,8 @@ body:not(.has-note) .head-right > :not(.spacer) { visibility: hidden; }
   border: 1px solid var(--line); border-radius: 9px; box-shadow: var(--shadow); cursor: default;
   opacity: 0; transform: translate(-50%, 6px); pointer-events: none; transition: opacity .18s ease, transform .18s ease;
 }
+#notice button { margin: -3px -7px -3px 10px; padding: 3px 7px; border-radius: 6px; font-weight: 600; color: var(--accent); }
+#notice button:hover, #notice button:focus-visible { background: var(--bg-hover); outline: none; }
 #notice.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 
 /* ---- Three columns ---- */
@@ -223,7 +225,8 @@ body:not(.no-sidebar) .head-side {
 /* Wide width (View > Wide Width) lets every note use the whole pane. */
 body.wide-notes #note { max-width: none; }
 #title { margin: 0 0 8px; font-size: calc(22px * var(--ts, 1)); font-weight: 650; letter-spacing: -.015em; outline: 0; user-select: text; -webkit-user-select: text; }
-#title:empty:not(:focus)::before { content: "Untitled"; color: var(--muted); }
+/* A new note's title: faint until there's one. It takes no room of its own, so the caret sits before it. */
+#title:empty::before { content: "Untitled"; float: left; height: 0; color: var(--muted); opacity: .7; pointer-events: none; }
 #chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* Chips are even on both sides; the remove button grows in on hover instead of reserving space. */
 .chip { position: relative; display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; line-height: 1; background: var(--bg-hover); color: var(--soft); }
@@ -246,7 +249,14 @@ body.wide-notes #note { max-width: none; }
 #props dt { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 #props dd { margin: 0; color: var(--soft); overflow-wrap: anywhere; }
 #no-note { height: 100%; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
-#raw { width: 100%; min-height: 60vh; resize: none; border: 0; outline: 0; background: none; color: var(--soft); font: 13px/1.65 ui-monospace, Menlo, monospace; user-select: text; -webkit-user-select: text; }
+/* The text box is as tall as its text, so only the note scrolls: the same text behind it gives the
+   height, and shows what Find found. */
+#raw-box { display: grid; min-height: 60vh; }
+#raw-box[hidden] { display: none; }
+#raw, #raw-marks { grid-area: 1 / 1; box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; font: 13px/1.65 ui-monospace, Menlo, monospace; letter-spacing: normal; tab-size: 8; white-space: pre-wrap; overflow-wrap: break-word; overflow: hidden; }
+#raw { height: 100%; resize: none; outline: 0; background: none; color: var(--soft); user-select: text; -webkit-user-select: text; }
+#raw-marks { color: transparent; pointer-events: none; }
+#raw-marks mark { color: transparent; }
 
 /* ---- Editor ---- */
 .editor { outline: 0; font-size: calc(14.5px * var(--ts, 1)); line-height: 1.6; min-height: 120px; user-select: text; -webkit-user-select: text; caret-color: var(--accent); overflow-wrap: anywhere; }
@@ -307,6 +317,11 @@ body.wide-notes #note { max-width: none; }
 .callout { padding: 10px 14px; border-radius: 8px; background: var(--bg-hover); font-size: 13.5px; line-height: 1.55; }
 .callout-title { font-weight: 600; color: var(--soft); margin-bottom: 2px; }
 .format-bar { position: fixed; z-index: 30; display: flex; align-items: center; gap: 1px; padding: 4px; border-radius: 9px; background: var(--ink); color: var(--bg); box-shadow: var(--shadow); font-size: 13.5px; line-height: 1; }
+/* In a sticky note it's as narrow as the window: a tighter row, then two rows. */
+.sticky-note .format-bar { max-width: calc(100vw - 16px); flex-wrap: wrap; gap: 0; }
+.sticky-note .format-bar button { width: 26px; }
+.sticky-note .format-bar button.wide { width: auto; padding: 0 6px; }
+.sticky-note .format-bar .sep { margin: 0 2px; }
 .format-bar button { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; text-align: center; }
 .format-bar button.wide { width: auto; padding: 0 8px; font-size: 12px; }
 .format-bar button:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
@@ -363,7 +378,7 @@ body.wide-notes #note { max-width: none; }
 .sticky-note { --bg: var(--note-bg); --bg-hover: var(--note-hover); }
 /* A sticky note is one color; its strip is the same color a small step darker (or lighter in dark). */
 body.sticky-note { background: var(--note-surface); }
-.sticky-note header, .sticky-note #sidebar, .sticky-note #list-pane, .sticky-note #notice:not(.error), .sticky-note #backlinks, .sticky-note #props, .sticky-note #no-note { display: none !important; }
+.sticky-note header, .sticky-note #sidebar, .sticky-note #list-pane, .sticky-note #notice:not(.error, .has-action), .sticky-note #backlinks, .sticky-note #props, .sticky-note #no-note { display: none !important; }
 #note-handle { position: relative; height: 24px; flex: none; cursor: grab; background: var(--note-strip); }
 #note-handle:active { cursor: grabbing; }
 #new-sticky { position: absolute; top: 2px; left: 4px; width: 20px; height: 20px; border-radius: 0; opacity: .4; }
@@ -762,6 +777,7 @@ body.own-titlebar.compact-list #win-controls { margin-left: auto; }
 .row-meta .where { display: flex; align-items: center; gap: 10px; }
 .row-topic { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .row-topic > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more-topics { flex: none; }
 .row-topic .topic-symbol, .row-topic .topic-symbol svg { width: 13px; height: 13px; }
 /* Same as group headers: the first symbol's ink lines up with the title above it. */
 .row-meta > .where:first-child > .row-topic:first-child .topic-symbol { margin-left: -2px; }
@@ -866,6 +882,7 @@ html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidde
 /* ---- Find in note ---- */
 #find-bar { position: fixed; z-index: 12; top: calc(var(--header-h) + 8px); right: 16px; width: 380px; max-width: calc(100vw - 32px); display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--bg-menu); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); font-size: 13px; }
 #find-bar[hidden] { display: none; }
+.sticky-note #find-bar { top: calc(var(--stack-h, 0px) + 34px); right: 8px; max-width: calc(100vw - 16px); }
 .find-row { display: flex; align-items: center; gap: 2px; }
 .find-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; margin-right: 4px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); }
 .find-field:focus-within { border-color: var(--accent); }
@@ -876,8 +893,9 @@ html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidde
 #find-bar .case { font-size: 12px; font-weight: 600; }
 #find-bar .text-btn { height: 28px; padding: 0 9px; border-radius: 6px; background: var(--bg-hover); font-size: 12px; color: var(--ink); }
 #find-bar .text-btn:hover { background: var(--line); }
-.editor .cm-find { background: color-mix(in srgb, var(--accent) 28%, transparent); border-radius: 2px; }
+:is(.editor, #raw-marks) .cm-find { background: color-mix(in srgb, var(--accent) 28%, transparent); border-radius: 2px; }
 .editor .cm-find-current { background: var(--accent); color: var(--bg); }
+#raw-marks .cm-find-current { background: color-mix(in srgb, var(--accent) 60%, transparent); }
 
 /* ---- Backlinks, words and characters ---- */
 #note-status { position: fixed; z-index: 5; right: 12px; bottom: 6px; display: flex; gap: 12px; padding: 2px 6px; border-radius: 6px; background: var(--bg); font-size: 11px; color: var(--muted); pointer-events: none; font-variant-numeric: tabular-nums; }
@@ -916,7 +934,13 @@ html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidde
 @media (prefers-reduced-motion: reduce) { [data-scene="snowfall"] #sidebar { animation: none; } }
 
 /* First start: step count, and AI apps (also in Settings > Agents). */
-.welcome-icon { display: block; width: 56px; height: 56px; margin: 4px 0 18px; }
+.welcome-icon { display: block; width: 48px; height: 48px; margin: 0 0 12px; }
+/* The whole welcome shows at the window's own size; in a smaller one its button stays in sight. */
+.welcome-body:has(#step-hello:not([hidden])) { padding: 24px 44px 0; }
+.welcome-body #step-hello .onboard-sub { margin-bottom: 18px; }
+.welcome-body #step-hello .maker-note { margin-bottom: 0; padding: 14px 18px; line-height: 1.5; }
+.welcome-body #step-hello .maker-sign { margin: 8px 0; }
+.welcome-body #step-hello .onboard-actions { position: sticky; bottom: 0; margin: 0; padding: 14px 0 18px; background: var(--bg); }
 .maker-note { margin: 0 0 22px; padding: 18px 20px; border-radius: 10px; background: var(--bg-hover); color: var(--ink); font-size: 13.5px; line-height: 1.6; }
 .maker-note figcaption { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .maker-note p { margin: 0 0 10px; }
@@ -997,7 +1021,7 @@ body.sticky-note[data-color="gray"] { --color-bg: var(--sticky-gray); }
 .menu .swatch:hover { box-shadow: inset 0 0 0 40px color-mix(in srgb, var(--ink) 7%, transparent); border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
 .menu .swatch::after { content: none; }
 .menu .swatch[aria-checked="true"]::after { content: ""; width: 10px; height: 5px; margin: 0 0 3px; border: solid var(--ink); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
-.menu .swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.menu .swatch:focus-visible, .menu.by-key .swatch:focus { background: var(--sw); outline: 2px solid var(--accent); outline-offset: 1px; }
 .menu .color-row { padding: 3px 4px; }
 #sticky-menu { min-width: 0; max-width: calc(100vw - 8px); }
 #sticky-menu .swatches { flex-wrap: wrap; }

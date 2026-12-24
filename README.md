@@ -129,7 +129,8 @@ sticky notes moves into a OneNote page in one paste.
   Obsidian finds them. Paste or drop an image into a note to save it in an `attachments/` folder next to
   the note. An image from the web shows as a button until you click it, so opening a note never
   contacts another site.
-- **New note** at the top of the sidebar starts a note, in the open topic when you're in one.
+- **New note** at the top of the sidebar starts a note, in the open topic when you're in one. A new note
+  you leave without a title or text goes away on its own.
 - **Double-click** empty space in the note list to start a note, or in the sidebar to add a topic.
 - **Topics** live in the sidebar. A topic shows its own notes plus its subtopics' notes. Clicking a topic
   opens it and shows its subtopics; click it again to fold them. Hover a topic to swap its icon for a
@@ -155,20 +156,22 @@ sticky notes moves into a OneNote page in one paste.
   or moves it to the trash. Wide width is one switch for the whole app: when it's on, every note fills
   the pane; when it's off, every note keeps the regular reading width.
 - **⌘K** (Ctrl+K on Windows) searches every note as you type: all words must match, titles rank first,
-  and arrow keys plus Enter open a result. If no note has that exact title, a **Create** row at the end
+  accents don't matter, and arrow keys plus Enter open a result. If no note has that exact title, a **Create** row at the end
   of the results makes one.
 - **Write** with Markdown shortcuts: type `#`, `-`, `1.`, `[]` or `>` and a space at the start of a
   line. ⌘B, ⌘I, ⌘E and ⌘K format the selection. Link notes with `[[double brackets]]`: typing `[[`
-  opens a list of matching notes. **Linked mentions** at the bottom of a note shows every note that
+  opens a list of matching notes. Click a link to open its note; when there isn't one yet, TinyNotes
+  offers to create it. **Linked mentions** at the bottom of a note shows every note that
   links to it, and the bottom corner shows its backlinks, words and characters.
-- **Find in note** in the ⋯ menu (or Edit › Find in Note…) marks every match in the open note and can
+- **Find in note** (⌘F, or Ctrl+F on Windows) marks every match in the open note and can
   replace one or all of them.
 - **All commands** (Edit › All Commands…, or the menu button on Windows and Linux) lists every action
   in one searchable list.
 - **The title** is the file name. Renaming a note renames the file, unless other notes link to it or
   the file already sets a `title:` property; then TinyNotes writes the property instead.
 - **⋯** shows the note's properties (hidden by default), reveals it in its folder, or moves it to
-  `.trash/` in your notes folder.
+  `.trash/` in your notes folder. **Undo** brings it back.
+- **Going back to a note** returns to where you were in it, with its undo history.
 - **The editor** is CodeMirror, drawn to look like rich text. It edits the Markdown text itself, so
   anything you don't touch is saved byte-for-byte.
 - **Settings** opens in its own window (⌘, on Mac; Ctrl+, elsewhere). Pick a section in its sidebar;
@@ -264,7 +267,8 @@ folder for isolated checks, and `TINYNOTES_NO_LAUNCH=1` stops MCP from starting 
 `node scripts/cm-smoke.cjs` checks the editor and its editing styles, and `node scripts/rich-smoke.cjs`
 checks typing, deleting and formatting in Rich text. `node scripts/touches-smoke.cjs`
 checks the `[[` list, find and replace in a note, the word count, all commands, and creating a note
-from search. CodeMirror is
+from search, and `node scripts/flow-smoke.cjs` checks links, new notes, trash and going back to a
+note. CodeMirror is
 bundled into `ui/vendor/codemirror.js`, committed so the app needs no build step; after changing
 `ui-src/codemirror-entry.js` or the versions in `package.json`, run `npm install` and
 `npm run build:codemirror`.

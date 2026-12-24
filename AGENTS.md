@@ -46,6 +46,7 @@ cargo build && python3 scripts/mcp-smoke.py target/debug/tinynotes   # the MCP p
 node scripts/ui-smoke.cjs                    # main UI with a mocked backend
 node scripts/cm-smoke.cjs                    # the editor and editing styles
 node scripts/window-smoke.cjs                # clicks right after typing, keyboard focus, menus, scrolling and times in the main window
+node scripts/flow-smoke.cjs                  # links, new notes, trash and undo, going back to a note, menus by keyboard, renamed files
 node scripts/rich-smoke.cjs                  # typing, deleting and formatting as rich text: a table of cases, then random typing
 node scripts/panes-smoke.cjs                 # sidebar/list toggling, resizing, narrow windows
 node scripts/images-smoke.cjs                # image embeds, pasting images
