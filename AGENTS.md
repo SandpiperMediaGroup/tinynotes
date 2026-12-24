@@ -15,7 +15,7 @@ look and behave like it: same themes, header menu, sizes, sticky notes and agent
   `otherapps.rs` ("Our other apps" in About). `selfupdate.rs`, `otherapps.rs`, `ui/about.js` and
   `scripts/updater-manifest.py` are shared word for word with TinyTasks: change both copies.
 - **Vanilla JavaScript UI** in `ui/` with no build step. `app.js` runs the main window, `cm-editor.js` is
-  the editor (CodeMirror drawn as rich text), `markdown.js` renders Markdown, and `clipboard.js` turns it into HTML for copying.
+  the editor (CodeMirror drawn as rich text), `cm-rich.js` keeps hidden Markdown symbols whole while typing, deleting and formatting, `markdown.js` renders Markdown, and `clipboard.js` turns it into HTML for copying.
   `settings.html`, `basics.html` and `welcome.html` (the first-start guide) are their own windows.
   `ui/vendor/codemirror.js` is a committed bundle; rebuild it with `npm run build:codemirror` only
   when changing `ui-src/`.
@@ -45,6 +45,7 @@ cargo test                                   # storage, front matter, links, sea
 cargo build && python3 scripts/mcp-smoke.py target/debug/tinynotes   # the MCP protocol
 node scripts/ui-smoke.cjs                    # main UI with a mocked backend
 node scripts/cm-smoke.cjs                    # the editor and editing styles
+node scripts/rich-smoke.cjs                  # typing, deleting and formatting as rich text: a table of cases, then random typing
 node scripts/panes-smoke.cjs                 # sidebar/list toggling, resizing, narrow windows
 node scripts/images-smoke.cjs                # image embeds, pasting images
 node scripts/titlebar-smoke.cjs              # Windows/Linux title bar: menu button, window buttons

@@ -45,6 +45,8 @@ jobs:
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/ui-smoke.cjs
       - name: CodeMirror engine smoke test
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/cm-smoke.cjs
+      - name: Rich text typing smoke test
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/rich-smoke.cjs
       - name: Images smoke test
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/images-smoke.cjs
       - name: Panes and narrow layout smoke test
