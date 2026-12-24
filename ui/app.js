@@ -232,11 +232,12 @@ function viewTitle() {
 // that waits until the click has been handled.
 let pressed = null, releasePress = () => {};
 document.addEventListener('pointerdown', e => {
-  if (stickyPath || !e.target.closest('#sidebar, #list-pane')) return;
+  if (stickyPath || e.button !== 0 || !e.target.closest('#sidebar, #list-pane')) return;
   releasePress();
   pressed = new Promise(resolve => { releasePress = () => { pressed = null; releasePress = () => {}; resolve(); }; });
 }, true);
-for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => setTimeout(releasePress), true);
+// Opening a right-click menu (Control-click on a Mac) can keep the button's release from the page.
+for (const type of ['pointerup', 'pointercancel', 'contextmenu']) document.addEventListener(type, () => setTimeout(releasePress), true);
 window.addEventListener('blur', () => releasePress());
 
 /** Drawing a list again replaces its rows: call the result afterwards to put the keyboard focus
