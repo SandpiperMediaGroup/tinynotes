@@ -98,6 +98,11 @@ const topics = Array.from({ length: 28 }, (_, i) => `Topic ${String(i).padStart(
     assert.equal(await title(), before);
     await page.keyboard.press('Escape');
 
+    // A right-click whose release never reaches the page (WebKit) doesn't hold the lists still.
+    await page.evaluate(() => { const r = document.querySelector('.row'); for (const [t, b] of [['pointerdown', 2], ['pointerdown', 0], ['contextmenu', 0]]) r.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, button: b })); });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => pressed === null);
+
     // The picked topic stays in view.
     await page.click('#add-chip');
     for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowDown');
