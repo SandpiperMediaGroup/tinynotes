@@ -280,12 +280,12 @@ pub fn parse(rel: &str, text: &str, modified: i64) -> Note {
     let agent = fm::get(&props, "agent").map(|p| p.text.clone()).unwrap_or_default();
     let color = fm::get(&props, "color").map(|p| p.text.trim().to_lowercase()).filter(|c| STICKY_COLORS.contains(&c.as_str())).unwrap_or_default();
     let mut haystack = String::with_capacity(text.len() + 64);
-    haystack.push_str(&title.to_lowercase());
+    haystack.push_str(&crate::search::fold(&title));
     haystack.push('\n');
-    for a in &aliases { haystack.push_str(&a.to_lowercase()); haystack.push('\n'); }
-    for t in &tags { haystack.push('#'); haystack.push_str(t); haystack.push(' '); }
+    for a in &aliases { haystack.push_str(&crate::search::fold(a)); haystack.push('\n'); }
+    for t in &tags { haystack.push('#'); haystack.push_str(&crate::search::fold(t)); haystack.push(' '); }
     haystack.push('\n');
-    haystack.push_str(&sp.body.to_lowercase());
+    haystack.push_str(&crate::search::fold(sp.body));
     Note {
         path: rel.to_string(),
         preview: preview(sp.body, &title),
@@ -450,6 +450,9 @@ pub struct Library {
 pub struct Changes {
     pub paths: Vec<String>,
     pub settings: bool,
+    /// Notes whose files were renamed or moved outside TinyNotes, old path then new path. Both
+    /// are in `paths` too.
+    pub renamed: Vec<(String, String)>,
 }
 
 impl Changes {
@@ -529,6 +532,7 @@ impl Library {
             stamps.insert(rel, (m, len));
             notes.push(note);
         }
+        changes.renamed = self.moved(&by_path, &notes, &stamps);
         changes.paths.extend(by_path.into_keys());
         notes.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.path.cmp(&b.path)));
         self.notes = notes;
@@ -542,6 +546,22 @@ impl Library {
         self.organize = organize;
         self.saved_topics = saved;
         changes
+    }
+
+    /// Pairs each note that went away with the new file that has its text, size and modified time:
+    /// that's the same note under another name. Two files that fit equally well are left alone.
+    /// Call before `self.stamps` moves on.
+    fn moved(&self, gone: &HashMap<String, Note>, notes: &[Note], stamps: &HashMap<String, (i64, u64)>) -> Vec<(String, String)> {
+        if gone.is_empty() { return Vec::new(); }
+        let new: Vec<&Note> = notes.iter().filter(|n| !self.stamps.contains_key(&n.path)).collect();
+        let fits = |old: &Note, n: &Note| self.stamps.get(&old.path) == stamps.get(&n.path) && old.body == n.body;
+        gone.values().filter_map(|old| {
+            let mut found = new.iter().filter(|n| fits(old, n));
+            let (Some(n), None) = (found.next(), found.next()) else { return None };
+            if gone.values().filter(|o| fits(o, n)).count() > 1 { return None; }
+            // The scan can be older than a rename TinyNotes made itself, so check the folder now.
+            (!self.root.join(&old.path).exists() && self.root.join(&n.path).exists()).then(|| (old.path.clone(), n.path.clone()))
+        }).collect()
     }
 
     pub fn get(&self, rel: &str) -> Option<&Note> {
@@ -651,6 +671,7 @@ impl Library {
         let c = self.refresh_changes();
         for p in c.paths { if p != rel && !self.unreported.paths.contains(&p) { self.unreported.paths.push(p); } }
         self.unreported.settings |= c.settings;
+        self.unreported.renamed.extend(c.renamed);
     }
 
     /// What writes took in without announcing (see `note_written`).
@@ -795,11 +816,15 @@ impl Library {
         let text = retitle_heading(&text, &note.title, new_title);
         let props = fm::split(&text).block.map(fm::props).unwrap_or_default();
         let has_title_prop = fm::get(&props, "title").is_some();
-        let renamable = !linked && !has_title_prop && stem(rel) == note.title;
+        // A second new note is "Untitled 2.md" with `title: Untitled`: that property is ours, there
+        // only because the plain name was taken, so its first real title still names the file.
+        let numbered = note.title == "Untitled" && stem(rel).strip_prefix("Untitled ").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        let renamable = !linked && (numbered || (!has_title_prop && stem(rel) == note.title));
         if renamable {
             let new_rel = self.path_for(folder(rel), new_title);
             if stem(&new_rel) == new_title {
                 let to = abs(&self.root, &new_rel)?;
+                let text = if numbered { fm::set(&text, "title", None) } else { text };
                 atomic_write(&to, &text)?;
                 fs::remove_file(abs(&self.root, rel)?).map_err(|e| e.to_string())?;
                 self.refresh();
@@ -839,8 +864,9 @@ impl Library {
         self.edit_props(rel, &[("color", color)])
     }
 
-    /// Moves a note to `<library>/.trash/`, the way Obsidian does.
-    pub fn trash(&mut self, rel: &str) -> Res<()> {
+    /// Moves a note to `<library>/.trash/`, the way Obsidian does. Returns where it went in there,
+    /// for `untrash`.
+    pub fn trash(&mut self, rel: &str) -> Res<String> {
         let _l = lock()?;
         let from = abs(&self.root, rel)?;
         if !from.exists() { return Err("That note is gone.".into()); }
@@ -853,7 +879,41 @@ impl Library {
         if let Some(d) = to.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
         fs::rename(&from, &to).map_err(|e| e.to_string())?;
         self.refresh();
-        Ok(())
+        Ok(rel_of(&self.root.join(".trash"), &to).unwrap_or_else(|| rel.to_string()))
+    }
+
+    /// Puts a note `trash` moved back at `rel`, or beside it when that path has been taken since.
+    /// Returns the note's path.
+    pub fn untrash(&mut self, trashed: &str, rel: &str) -> Res<String> {
+        let _l = lock()?;
+        let from = abs(&self.root.join(".trash"), trashed)?;
+        if !from.exists() { return Err("That note isn't in the trash any more.".into()); }
+        let mut to = abs(&self.root, rel)?;
+        let mut back = rel.to_string();
+        if to.exists() {
+            back = self.path_for(folder(rel), stem(rel));
+            to = abs(&self.root, &back)?;
+        }
+        if let Some(d) = to.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+        fs::rename(&from, &to).map_err(|e| e.to_string())?;
+        self.refresh();
+        Ok(back)
+    }
+
+    /// Removes a new note that was left without a title or text. Only a note that is still as
+    /// `create` made it, and still at `expected`, goes; anything else stays. True when it's gone.
+    pub fn discard_empty(&mut self, rel: &str, expected: &str) -> Res<bool> {
+        let _l = lock()?;
+        let bytes = self.read_bytes(rel)?;
+        let Ok(text) = std::str::from_utf8(&bytes) else { return Ok(false) };
+        let sp = fm::split(text);
+        let ours = sp.block.map(fm::props).unwrap_or_default().iter()
+            .all(|p| p.key == "topics" || (p.key == "title" && p.text == "Untitled"));
+        let untitled = stem(rel).strip_prefix("Untitled").is_some_and(|n| n.trim().bytes().all(|b| b.is_ascii_digit()));
+        if revision(&bytes) != expected || !sp.body.trim().is_empty() || !ours || !untitled { return Ok(false); }
+        fs::remove_file(abs(&self.root, rel)?).map_err(|e| e.to_string())?;
+        self.refresh();
+        Ok(true)
     }
 
     /// `topics.json` as it is now. Call with the write lock held, then change and save it.
@@ -1152,6 +1212,12 @@ pub mod tests {
         let rel3 = lib.set_title(&rel2, "Groceries").unwrap();
         assert_eq!(rel3, "Groceries.md");
         assert!(!root.join("Untitled.md").exists());
+        // The same for a new note made while another is still untitled.
+        lib.create("Untitled", "", &[], None).unwrap();
+        let second = lib.create("Untitled", "Hi\n", &["Ideas".into()], None).unwrap();
+        assert_eq!(second, "Untitled 2.md");
+        assert_eq!(lib.set_title(&second, "Packing").unwrap(), "Packing.md");
+        assert_eq!(fs::read_to_string(root.join("Packing.md")).unwrap(), "---\ntopics: [Ideas]\n---\nHi\n");
         // Linked notes keep their file name and get a title property instead.
         let linked = "Projects/Website refresh/Launch day notes.md";
         assert_eq!(lib.set_title(linked, "Launch day").unwrap(), linked);
@@ -1174,6 +1240,68 @@ pub mod tests {
         lib.trash(&rel3).unwrap();
         assert!(root.join(".trash/Groceries.md").exists());
         assert!(lib.get(&rel3).is_none());
+    }
+
+    #[test]
+    fn trash_can_be_undone() {
+        let root = temp_library(&[("Work/Plan.md", "One\n"), ("B.md", "Two\n")]);
+        let mut lib = Library::load(&root);
+        let trashed = lib.trash("Work/Plan.md").unwrap();
+        assert_eq!(trashed, "Work/Plan.md");
+        assert_eq!(lib.untrash(&trashed, "Work/Plan.md").unwrap(), "Work/Plan.md");
+        assert_eq!(lib.get("Work/Plan.md").unwrap().body, "One\n");
+        // Something else took its place meanwhile: both are kept.
+        let trashed = lib.trash("B.md").unwrap();
+        fs::write(root.join("B.md"), "New\n").unwrap();
+        assert_eq!(lib.untrash(&trashed, "B.md").unwrap(), "B 2.md");
+        assert_eq!(fs::read_to_string(root.join("B.md")).unwrap(), "New\n");
+        assert_eq!(fs::read_to_string(root.join("B 2.md")).unwrap(), "Two\n");
+        assert!(lib.untrash(&trashed, "B.md").is_err());
+        assert!(lib.untrash("../B.md", "C.md").is_err());
+    }
+
+    #[test]
+    fn only_untouched_new_notes_are_discarded() {
+        let root = temp_library(&[("Mine.md", "")]);
+        let mut lib = Library::load(&root);
+        let mut try_it = |rel: &str, text: Option<&str>| {
+            if let Some(t) = text { fs::write(root.join(rel), t).unwrap(); }
+            let rev = revision(&fs::read(root.join(rel)).unwrap());
+            lib.refresh();
+            lib.discard_empty(rel, &rev).unwrap()
+        };
+        assert!(!try_it("Mine.md", None), "a note with a name stays");
+        assert!(!try_it("Untitled.md", Some("Hello\n")));
+        assert!(!try_it("Untitled.md", Some("---\nstarred: true\n---\n")));
+        assert!(try_it("Untitled.md", Some("---\ntopics: [Work]\n---\n\n")));
+        assert!(!root.join("Untitled.md").exists());
+        assert!(try_it("Untitled 2.md", Some("---\ntitle: Untitled\n---\n")));
+        // Changed since the window read it.
+        let rel = lib.create("Untitled", "", &[], None).unwrap();
+        assert!(!lib.discard_empty(&rel, "other").unwrap());
+        assert!(root.join(&rel).exists());
+    }
+
+    #[test]
+    fn a_file_renamed_outside_is_the_same_note() {
+        let root = temp_library(&[("A.md", "Alpha\n"), ("Same 1.md", "x\n"), ("Same 2.md", "x\n")]);
+        let mut lib = Library::load(&root);
+        fs::create_dir_all(root.join("Work")).unwrap();
+        fs::rename(root.join("A.md"), root.join("Work/Better name.md")).unwrap();
+        let c = lib.refresh_changes();
+        assert_eq!(c.renamed, vec![("A.md".to_string(), "Work/Better name.md".to_string())]);
+        assert_eq!(c.paths.len(), 2);
+        // Deleted, and an unrelated note added: not a rename.
+        fs::remove_file(root.join("Work/Better name.md")).unwrap();
+        fs::write(root.join("Other.md"), "Beta\n").unwrap();
+        assert!(lib.refresh_changes().renamed.is_empty());
+        // A rename taken in by one of TinyNotes' own writes is still announced.
+        fs::rename(root.join("Other.md"), root.join("Third.md")).unwrap();
+        lib.create("New", "", &[], None).unwrap();
+        assert_eq!(lib.take_unreported().renamed, vec![("Other.md".to_string(), "Third.md".to_string())]);
+        // A new title is TinyNotes' own rename.
+        lib.set_title("Third.md", "Fourth").unwrap();
+        assert!(lib.refresh_changes().renamed.is_empty());
     }
 
     #[test]

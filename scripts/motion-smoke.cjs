@@ -109,7 +109,7 @@ const ui = name => pathToFileURL(path.join(__dirname, '..', 'ui', name)).href;
       await page.locator('#note-pane').evaluate(el => { el.scrollTop = 600; });
       await page.waitForFunction(() => document.body.classList.contains('note-title-up'));
       const head = page.locator('#scroll-title');
-      assert.equal(await head.textContent(), (await page.locator('#title').textContent()).trim(), 'the header shows the note title');
+      assert.equal(await head.textContent(), (await page.locator('#title').textContent()).trim() || 'Untitled', 'the header shows the note title');
       assert.equal(await head.evaluate(el => getComputedStyle(el).whiteSpace + ' ' + getComputedStyle(el).textOverflow), 'nowrap ellipsis', 'on one line, cut short with an ellipsis');
       await page.waitForFunction(() => getComputedStyle(document.querySelector('#scroll-title')).opacity === '1');
       await page.locator('#note-pane').evaluate(el => { el.scrollTop = 0; });

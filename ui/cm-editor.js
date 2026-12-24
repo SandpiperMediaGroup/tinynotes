@@ -3,6 +3,7 @@
 // Obsidian and SilverBullet), so untouched text is saved byte-for-byte by construction.
 (() => {
   if (!window.CM) return;
+  const { prefixOf, inCodeAt, contentStart, spansIn, marksOf, skipMarks, toggleFormat, activeIn, wholeSlice, fenceAt, noText, isRule: isDivider, pending, wholeEdits } = window.TinyRich;
   const {
     EditorState, StateField, StateEffect, EditorView, Decoration, WidgetType, keymap, history, historyKeymap, defaultKeymap,
     indentWithTab, syntaxTree, markdown, markdownLanguage, markdownKeymap, Strikethrough, Table,
@@ -628,24 +629,9 @@
     focusTable(view, start, rows?.length ? 0 : 0, 0);
     return true;
   }
-  /** Enter at the end of a line like "| Name | Role |" adds the delimiter row and a first row. */
   // ---- list, quote and heading keys that act like a rich text editor ----
-  // A line's block prefix: indent, then a list marker (with a task box) or a quote mark, then one space.
-  const LIST_RE = /^(\s*)((?:[-*+]|\d+[.)])(?: \[[ xX]\])?)( |$)/;
-  function prefixOf(text) {
-    let m = LIST_RE.exec(text);
-    if (m) return { kind: 'list', indent: m[1].length, marker: m[2], end: m[0].length };
-    m = /^(\s*)(>)( |$)/.exec(text);
-    if (m) return { kind: 'quote', indent: m[1].length, end: m[0].length };
-    m = /^(#{1,6})( |$)/.exec(text);
-    if (m) return { kind: 'heading', indent: 0, end: m[0].length };
-    return null;
-  }
-  const inCodeAt = (state, pos) => {
-    for (let n = syntaxTree(state).resolveInner(pos, -1); n; n = n.parent) if (/^(FencedCode|CodeBlock|HTMLBlock)$/.test(n.name)) return true;
-    return false;
-  };
-  /** The list line above that this one would nest under (same or less indent), and its parent (less indent). */
+  const leadOf = text => /^\s*/.exec(text)[0];
+  /** The list line above that this one would nest under (same indent), and its parent (less indent). */
   function listNeighbors(doc, ln, indent) {
     let sibling = null, parent = null;
     for (let n = ln.number - 1; n >= 1; n--) {
@@ -653,37 +639,108 @@
       if (!t.trim()) continue;
       const p = prefixOf(t);
       if (!p || p.kind !== 'list') { if (/^\s/.test(t)) continue; break; } // a wrapped paragraph inside an item
-      if (!sibling && p.indent <= indent) sibling = p;
-      if (p.indent < indent) { parent = p; break; }
+      const item = { ...p, lead: leadOf(t) };
+      if (!sibling && p.indent <= indent) sibling = item;
+      if (p.indent < indent) { parent = item; break; }
     }
     return { sibling: sibling && sibling.indent === indent ? sibling : null, parent };
   }
-  /** Moves a list item to a new indent. A numbered item takes the number that fits where it lands. */
-  function setIndent(view, ln, p, to) {
-    const doc = view.state.doc, head = view.state.selection.main.head;
-    const changes = [{ from: ln.from, to: ln.from + p.indent, insert: ' '.repeat(to) }];
-    let shift = to - p.indent;
-    const num = /^(\d+)([.)])/.exec(p.marker);
-    if (num) {
-      const { sibling } = listNeighbors(doc, ln, to);
-      const prev = sibling && /^(\d+)[.)]/.exec(sibling.marker);
-      const n = String(prev ? +prev[1] + 1 : 1);
-      changes.push({ from: ln.from + p.indent, to: ln.from + p.indent + num[1].length, insert: n });
-      shift += n.length - num[1].length;
+  /** The last line that belongs to the list item on line n: what's nested in it moves with it. */
+  function itemEnd(doc, n) {
+    const depth = leadOf(doc.line(n).text).length;
+    let last = n;
+    for (let i = n + 1; i <= doc.lines; i++) {
+      const t = doc.line(i).text;
+      if (!t.trim()) continue;
+      if (leadOf(t).length <= depth) break;
+      last = i;
     }
-    view.dispatch({ changes, selection: { anchor: Math.max(ln.from, head + shift) }, userEvent: 'input.indent' });
+    return last;
+  }
+  /** Changes that put a list's numbers back in order after items around lines a..b moved. `fresh` lines
+   * start at 1 where they begin a list of their own. Lists numbered 1. 1. 1. stay that way. */
+  function renumber(state, a, b, fresh = false, low = false) {
+    const doc = state.doc, inList = n => { const t = doc.line(n).text; return !t.trim() || prefixOf(t)?.kind === 'list' || /^\s/.test(t); };
+    b = Math.min(b, doc.lines);
+    let first = a, last = b;
+    while (first > 1 && inList(first - 1)) first--;
+    while (last < doc.lines && inList(last + 1)) last++;
+    const levels = [], groups = [];
+    for (let n = first; n <= last; n++) {
+      const ln = doc.line(n), p = prefixOf(ln.text);
+      if (!p || p.kind !== 'list') continue;
+      while (levels.length && levels[levels.length - 1].indent > p.indent) levels.pop();
+      const m = /^(\d+)([.)])/.exec(p.marker), kind = m ? m[2] : 'bullet';
+      let top = levels[levels.length - 1];
+      if (!top || top.indent < p.indent || top.kind !== kind) {
+        if (top?.indent === p.indent) levels.pop();
+        levels.push(top = { indent: p.indent, kind, items: [] });
+        groups.push(top);
+      }
+      if (m) top.items.push({ n, at: ln.from + p.indent, num: +m[1], len: m[1].length });
+    }
+    const changes = [];
+    for (const { items } of groups) {
+      if (!items.some(it => it.n >= a) || !items.length) continue;
+      if (items.length > 2 && items[1].num === items[0].num && items[2].num === items[0].num) continue;
+      let want = fresh && items[0].n >= a && items[0].n <= b ? 1 : low ? Math.min(...items.map(it => it.num)) : items[0].num;
+      for (const it of items) {
+        if (it.num !== want && it.n >= Math.min(a, items[0].n)) changes.push({ from: it.at, to: it.at + it.len, insert: String(want) });
+        want++;
+      }
+    }
+    return changes;
+  }
+  /** One edit made of a change and the renumbering that follows from it. */
+  function dispatchList(view, spec, a, b, fresh, low) {
+    const mid = view.state.update({ ...spec, filter: false });
+    const more = renumber(mid.state, a, b, fresh, low);
+    if (!more.length) { view.dispatch({ ...spec, scrollIntoView: true }); return true; }
+    const set = mid.state.changes(more);
+    view.dispatch({ changes: mid.changes.compose(set), selection: mid.newSelection.map(set, 1), userEvent: spec.userEvent, scrollIntoView: true });
     return true;
   }
-  /** Tab nests a list item under the one above; Shift-Tab moves it back out. Other lines indent as before. */
+  /** Moving lines up or down keeps a numbered list in order. */
+  function moveLines(view, dir) {
+    const { state } = view, { doc } = state, r = state.selection.main;
+    if (prefixOf(doc.lineAt(r.from).text)?.kind !== 'list' || inCodeAt(state, r.from)) return false;
+    let made = null;
+    stock(dir < 0 ? 'Alt-ArrowUp' : 'Alt-ArrowDown').run({ state, dispatch: tr => { made = tr; } });
+    if (!made) return true;
+    const a = Math.max(1, doc.lineAt(r.from).number - 1), b = Math.min(doc.lines, doc.lineAt(r.to).number + 1);
+    return dispatchList(view, { changes: made.changes, selection: made.newSelection, userEvent: 'move.line' }, a, b, false, true);
+  }
+  /** Tab nests the selected list items under the one above; Shift-Tab moves them back out. What's
+   * nested in them comes along. Other lines indent as before. */
   function indentItem(view, dir) {
-    const { state } = view, r = state.selection.main;
-    const ln = state.doc.lineAt(r.head);
-    if (state.doc.lineAt(r.anchor).number !== ln.number || inCodeAt(state, ln.from)) return false;
-    const p = prefixOf(ln.text);
-    if (!p || p.kind !== 'list') return false;
-    const { sibling, parent } = listNeighbors(state.doc, ln, p.indent);
-    if (dir > 0) return sibling ? setIndent(view, ln, p, sibling.indent + sibling.marker.replace(/ \[.\]$/, '').length + 1) : true;
-    return p.indent > 0 ? setIndent(view, ln, p, parent ? parent.indent : 0) : true;
+    const { state } = view, { doc } = state, r = state.selection.main;
+    const a = doc.lineAt(r.from), p = prefixOf(a.text);
+    if (!p || p.kind !== 'list' || inCodeAt(state, a.from)) return false;
+    let end = doc.lineAt(r.to).number;
+    if (!r.empty && end > a.number && doc.line(end).from === r.to) end--;
+    const { sibling, parent } = listNeighbors(doc, a, p.indent);
+    if (dir > 0 && !sibling) return true;
+    if (dir < 0 && !p.indent) return true;
+    const lead = leadOf(a.text);
+    // Lists indented with tabs (Obsidian's default) stay that way.
+    const next = dir < 0 ? (parent ? parent.lead : '') : sibling.lead + (tabbed(doc, a.number) ? '\t' : ' '.repeat(sibling.marker.replace(/ \[.\]$/, '').length + 1));
+    let last = end;
+    for (let n = a.number; n <= end; n++) if (prefixOf(doc.line(n).text)?.kind === 'list') last = Math.max(last, itemEnd(doc, n));
+    const changes = [];
+    for (let n = a.number; n <= last; n++) {
+      const ln = doc.line(n);
+      if (!ln.text.trim()) continue;
+      const own = leadOf(ln.text), keep = own.startsWith(lead) ? own.slice(lead.length) : '';
+      changes.push({ from: ln.from, to: ln.from + own.length, insert: next + keep });
+    }
+    const set = state.changes(changes);
+    // The caret stays at the same letter.
+    const move = pos => { const ln = doc.lineAt(pos), own = leadOf(ln.text).length; return pos < ln.from + own ? set.mapPos(ln.from + own, 1) : set.mapPos(pos, 1); };
+    return dispatchList(view, { changes: set, selection: { anchor: move(r.anchor), head: move(r.head) }, userEvent: 'input.indent' }, a.number, last, dir > 0);
+  }
+  function tabbed(doc, n) {
+    for (let i = Math.max(1, n - 200); i <= Math.min(doc.lines, n + 200); i++) if (/^\t+(?:[-*+]|\d+[.)])\s/.test(doc.line(i).text)) return true;
+    return false;
   }
   /** Enter on an empty list item or quote line ends the list (or steps out one level), instead of adding blank lines. */
   function exitEmptyItem(view) {
@@ -708,6 +765,14 @@
     // In rich text the marker is hidden, so the caret before it (Home) counts as after it too.
     const before = r.head === ln.from && p && p.kind !== 'heading' && !state.field(reveal, false);
     if (!p || (r.head !== ln.from + p.end && !before) || inCodeAt(state, ln.from)) return false;
+    if (p.kind === 'list' && !ln.text.slice(p.end).trim() && ln.number > 1 && ln.number < state.doc.lines) {
+      // An empty item between two others: one Backspace closes the gap.
+      const near = [ln.number - 1, ln.number + 1].map(n => prefixOf(state.doc.line(n).text));
+      if (!p.indent && near.every(q => q?.kind === 'list')) {
+        const prev = state.doc.line(ln.number - 1);
+        return dispatchList(view, { changes: { from: prev.to, to: ln.to }, selection: { anchor: prev.to }, userEvent: 'delete.line' }, ln.number - 1, ln.number - 1);
+      }
+    }
     if (p.kind === 'list' && p.indent > 0) return indentItem(view, -1);
     // Text right under a list item or quote would join it, so a blank line separates them.
     const prev = p.kind !== 'heading' && ln.number > 1 ? prefixOf(state.doc.line(ln.number - 1).text) : null;
@@ -716,6 +781,252 @@
     return true;
   }
 
+
+  // ---- Enter, Backspace, Delete and the arrow keys around blocks ----
+
+  /** The drawn block (a table, callout, math, HTML or embed) covering a line, or null. */
+  function blockAt(state, ln) {
+    let hit = null;
+    state.field(preview).all.between(ln.from, ln.to, (from, to, d) => {
+      if (!d.spec.block || !d.spec.widget) return undefined;
+      hit = { from, to, kind: d.spec.widget instanceof TableWidget ? 'table' : d.spec.widget.block.kind };
+      return false;
+    });
+    return hit;
+  }
+  /** Moves the caret into a drawn block, from above (dir 1) or below. */
+  function enterBlock(view, block, dir) {
+    if (block.kind !== 'table') { view.dispatch({ selection: { anchor: dir > 0 ? contentStart(view.state, view.state.doc.lineAt(block.from)) : block.to }, scrollIntoView: true }); return true; }
+    const d = [...view.contentDOM.querySelectorAll('.cm-table')].find(x => view.posAtDOM(x) === block.from);
+    if (!d) return false;
+    const rows = T.rowsIn(d);
+    placeCaret(T.cellAt(d, dir > 0 ? rows[0] : rows[rows.length - 1], dir > 0 ? 0 : T.width(d) - 1), dir > 0 ? 'start' : 'end');
+    return true;
+  }
+  const onlyImage = text => /^\s*(?:!\[\[[^\]\n]+\]\]|!\[[^\]\n]*\]\([^)\n]+\))\s*$/.test(text) && !!M.imageOf(text.trim());
+  const rich = state => !state.field(reveal, false);
+
+  /** A "---" divider, which would turn text right above it into a heading: the blank line stays. */
+  const underlines = (state, n) => n <= state.doc.lines && /^ {0,3}-+\s*$/.test(state.doc.line(n).text) && isDivider(state, state.doc.line(n));
+
+  /** Backspace at the start of a line whose line above isn't plain text. */
+  function joinBack(view) {
+    const { state } = view, { doc } = state, ln = doc.lineAt(state.selection.main.head);
+    if (ln.number === 1) return false;
+    const prev = doc.line(ln.number - 1), blank = !ln.text.trim();
+    const block = blockAt(state, prev);
+    const f = fenceAt(state, ln.from);
+    if (f?.closed && ln.number > f.first && ln.number < f.last) {
+      // The first line of code: an empty block goes, any other stays whole.
+      if (ln.number !== f.first + 1) return false;
+      const code = doc.sliceString(ln.from, doc.line(f.last - 1).to);
+      if (!code.trim()) view.dispatch({ changes: { from: f.from, to: f.to }, selection: { anchor: f.from }, userEvent: 'delete.block' });
+      return true;
+    }
+    const drop = blank ? { changes: { from: prev.to, to: ln.to }, userEvent: 'delete.line' } : null;
+    if (block && block.kind !== 'embed') { if (drop) view.dispatch(drop); return enterBlock(view, block, -1); }
+    if (block || onlyImage(prev.text)) { view.dispatch({ ...drop, selection: { anchor: prev.to } }); return true; }
+    if (rich(state) && blank && prev.text.trim() && underlines(state, ln.number + 1)) { view.dispatch({ selection: { anchor: prev.to } }); return true; }
+    if (!rich(state) || !noText(state, prev)) return false;
+    if (isDivider(state, prev)) view.dispatch({ changes: { from: prev.from, to: ln.from }, userEvent: 'delete.block' });
+    else view.dispatch({ ...drop, selection: { anchor: doc.line(prev.number - 1).to }, scrollIntoView: true });
+    return true;
+  }
+  /** Delete at the end of a line: the next line's text comes up without its bullet or #s. */
+  function joinForward(view) {
+    const { state } = view, { doc } = state, ln = doc.lineAt(state.selection.main.head);
+    if (ln.number === doc.lines) return false;
+    const next = doc.line(ln.number + 1), blank = !ln.text.trim();
+    const f = fenceAt(state, ln.from);
+    if (f?.closed && ln.number > f.first && ln.number < f.last) return ln.number === f.last - 1;
+    const block = blockAt(state, next), drop = blank ? { changes: { from: ln.from, to: next.from }, userEvent: 'delete.line' } : null;
+    if (block && block.kind !== 'embed') {
+      if (drop) view.dispatch(drop);
+      return enterBlock(view, blank ? { ...block, from: ln.from, to: block.to - (next.from - ln.from) } : block, 1);
+    }
+    if (rich(state) && noText(state, next)) {
+      if (isDivider(state, next)) view.dispatch({ changes: { from: ln.to, to: next.to }, userEvent: 'delete.block' });
+      else if (drop) view.dispatch(drop);
+      else view.dispatch({ selection: { anchor: doc.line(next.number + 1).from } });
+      return true;
+    }
+    if (rich(state) && !blank && !next.text.trim() && underlines(state, next.number + 1)) {
+      view.dispatch({ changes: { from: ln.to, to: doc.line(next.number + 1).to }, userEvent: 'delete.block' });
+      return true;
+    }
+    const start = contentStart(state, next);
+    if (blank || start === next.from) return false;
+    return dispatchList(view, { changes: { from: ln.to, to: start }, selection: { anchor: ln.to }, userEvent: 'delete.forward' }, ln.number, ln.number);
+  }
+
+  const stock = key => defaultKeymap.find(b => (b.key || b.mac) === key);
+  /** Deletes a letter or word of what's shown: hidden symbols beside the caret don't count as text. */
+  function deleteShown(view, key, dir) {
+    const { state } = view, r = state.selection.main, base = stock(key).run;
+    if (!r.empty) return false;
+    const ln = state.doc.lineAt(r.head);
+    const marks = rich(state) ? marksOf(spansIn(state, r.head, r.head)) : [];
+    const at = skipMarks(marks, r.head, dir);
+    // A link to a note goes as a whole: losing one letter would point it at another note.
+    const note = rich(state) && spansIn(state, r.head, r.head).find(s => s.kind === 'wikilink' && (dir < 0 ? s.to : s.from) === r.head && s.openTo === s.from + 2);
+    if (note) { view.dispatch({ changes: { from: note.from, to: note.to }, scrollIntoView: true, userEvent: dir < 0 ? 'delete.backward' : 'delete.forward' }); return true; }
+    if (at === (dir < 0 ? ln.from : ln.to) && (dir < 0 ? joinBack(view) : joinForward(view))) return true;
+    if (at === r.head) return false;
+    let made = null;
+    const from = state.update({ selection: { anchor: at }, filter: false }).state;
+    base({ state: from, dispatch: tr => { made = tr; } });
+    // wholeEdits has been over it already.
+    if (made) view.dispatch({ changes: made.changes, selection: made.newSelection, effects: made.effects, filter: false, scrollIntoView: true, userEvent: dir < 0 ? 'delete.backward' : 'delete.forward' });
+    return true;
+  }
+
+  /** The arrow keys by letter or word, in one step past hidden symbols. */
+  function moveShown(view, dir, group, extend) {
+    const { state } = view, r = state.selection.main;
+    if (!r.empty && !extend) return false;
+    const { doc } = state, ln = doc.lineAt(r.head);
+    if (view.textDirectionAt(r.head) !== 0) return false; // right-to-left text keeps the usual keys
+    const spans = rich(state) ? spansIn(state, r.head, r.head) : [];
+    const start = rich(state) ? contentStart(state, ln) : ln.from;
+    const put = head => { view.dispatch({ selection: extend ? { anchor: r.anchor, head } : { anchor: head }, scrollIntoView: true, userEvent: 'select' }); return true; };
+    let at = skipMarks(marksOf(spans), r.head, dir);
+    if (dir < 0 ? at <= start : at === ln.to) {
+      const next = ln.number + dir;
+      if (next < 1 || next > doc.lines) return dir < 0 && at < r.head ? put(at) : dir < 0 && r.head > ln.from;
+      const line = doc.line(next), block = !extend && blockAt(state, line);
+      if (block && block.kind !== 'embed') return enterBlock(view, block, dir);
+      return dir < 0 ? put(line.to) : at !== r.head || line.from !== contentStart(state, line) ? put(rich(state) ? Math.max(line.from, noText(state, line) ? line.from : contentStart(state, line)) : line.from) : false;
+    }
+    if (!spans.length) return false;
+    // Inline code has a visible edge, so the caret stops on both sides of it.
+    if (!group && spans.some(s => s.kind === 'code' && (dir < 0 ? s.to === r.head : s.closeFrom === r.head))) return false;
+    if (!group && at === r.head) return false;
+    const to = (group ? view.moveByGroup(EditorSelection.cursor(at), dir > 0) : view.moveByChar(EditorSelection.cursor(at), dir > 0)).head;
+    return put(dir < 0 ? Math.max(start, to) : to);
+  }
+
+  /** Up and down go into tables and callouts, and past the hidden lines around code. */
+  function moveLine(view, dir, leave) {
+    const { state } = view, { doc } = state, r = state.selection.main;
+    if (!r.empty) return false;
+    const ln = doc.lineAt(r.head), to = view.moveVertically(r, dir > 0).head;
+    if (doc.lineAt(to).number === ln.number) {
+      const a = view.coordsAtPos(r.head), b = view.coordsAtPos(to);
+      if (a && b && Math.abs(a.top - b.top) > 4) return false; // another row of the same wrapped line
+    }
+    const n = ln.number + dir;
+    if (n < 1) return !!leave?.();
+    if (n > doc.lines) return false;
+    const next = doc.line(n), block = blockAt(state, next);
+    if (block && block.kind !== 'embed') return enterBlock(view, block, dir);
+    if (dir > 0 && rich(state) && noText(state, next)) {
+      let k = n;
+      while (k <= doc.lines && noText(state, doc.line(k))) k++;
+      if (k > doc.lines) { view.dispatch({ changes: { from: doc.length, insert: '\n' }, selection: { anchor: doc.length + 1 }, scrollIntoView: true, userEvent: 'input' }); return true; }
+    }
+    return false;
+  }
+
+  /** The line after a code block, made if there isn't an empty one. */
+  function leaveCode(view, f, cut) {
+    const { doc } = view.state, last = doc.line(f.last);
+    const next = f.last < doc.lines ? doc.line(f.last + 1) : null;
+    const make = !next || next.text.trim();
+    const changes = view.state.changes([...(cut ? [cut] : []), ...(make ? [{ from: last.to, insert: '\n' }] : [])]);
+    view.dispatch({ changes, selection: { anchor: changes.mapPos(last.to, -1) + 1 }, scrollIntoView: true, userEvent: 'input.block' });
+    return true;
+  }
+  /** Enter where it does something other than add a line: after ```, out of code, on a divider,
+   * and before the text of a heading or list item. */
+  function enterBlocks(view) {
+    const { state } = view, { doc } = state, r = state.selection.main;
+    if (!r.empty) return false;
+    const ln = doc.lineAt(r.head), f = fenceAt(state, ln.from);
+    const fence = /^(\s*)(```+|~~~+)[^`]*$/.exec(ln.text);
+    if (fence && f && f.first === ln.number && r.head === ln.to && (!f.closed || rich(state))) {
+      const pair = f.closed && f.last === f.first + 1; // closed as it was typed
+      view.dispatch({ changes: { from: ln.to, insert: '\n' + fence[1] + (pair ? '' : '\n' + fence[1] + fence[2]) }, selection: { anchor: ln.to + 1 + fence[1].length }, scrollIntoView: true, userEvent: 'input.block' });
+      return true;
+    }
+    if (f?.closed && ln.number === f.last - 1 && ln.number > f.first + 2 && !ln.text.trim() && !doc.line(ln.number - 1).text.trim())
+      return leaveCode(view, f, { from: doc.line(ln.number - 2).to, to: ln.to }); // two empty lines in a row end the code
+    if (f) return false;
+    if (/^-{3,}\s*$/.test(ln.text) && r.head === ln.to && ln.number > 1 && doc.line(ln.number - 1).text.trim() && !isDivider(state, ln)) {
+      // Under a line of text "---" would make it a heading, so a blank line goes between.
+      view.dispatch({ changes: [{ from: ln.from, insert: '\n' }, { from: ln.to, insert: '\n' }], selection: { anchor: ln.to + 2 }, scrollIntoView: true, userEvent: 'input.block' });
+      return true;
+    }
+    const p = prefixOf(ln.text);
+    if (!p && ln.text.trim() && contentStart(state, ln) > ln.from) {
+      // On a list item's second line, Enter starts the next item, as it does on the first.
+      let n = ln.number - 1;
+      while (n > 1 && prefixOf(doc.line(n).text)?.kind !== 'list') n--;
+      const item = prefixOf(doc.line(n).text);
+      if (item?.kind !== 'list' || item.indent >= leadOf(ln.text).length) return false;
+      const insert = '\n' + leadOf(doc.line(n).text) + item.marker.replace(/\[[xX]\]/, '[ ]') + ' ';
+      return dispatchList(view, { changes: { from: r.head, insert }, selection: { anchor: r.head + insert.length }, userEvent: 'input' }, n, ln.number + 1);
+    }
+    if (!p || p.kind === 'quote' || r.head !== ln.from + p.end || !ln.text.slice(p.end).trim()) return false;
+    if (p.kind === 'heading') { view.dispatch({ changes: { from: ln.from, insert: '\n' }, scrollIntoView: true, userEvent: 'input.block' }); return true; }
+    const insert = ln.text.slice(0, p.end).replace(/\[[xX]\]/, '[ ]') + '\n';
+    return dispatchList(view, { changes: { from: ln.from, insert }, selection: { anchor: r.head + insert.length }, userEvent: 'input.block' }, ln.number, ln.number + 1);
+  }
+  /** Enter over a selection: it's deleted first, which keeps the formats around it whole. */
+  function clearFirst(view) {
+    const r = view.state.selection.main;
+    if (!r.empty && rich(view.state)) view.dispatch({ changes: { from: r.from, to: r.to }, userEvent: 'delete.selection' });
+    return false;
+  }
+  /** Shift-Enter in a list item or quote starts a new line that's still part of it. */
+  function softBreak(view) {
+    const { state } = view, r = state.selection.main, ln = state.doc.lineAt(r.from), p = prefixOf(ln.text);
+    if (inCodeAt(state, r.from)) return false;
+    let lead = '';
+    if (p?.kind === 'list') lead = leadOf(ln.text) + ' '.repeat(p.marker.replace(/ \[.\]$/, '').length + 1);
+    else if (p?.kind === 'quote') lead = leadOf(ln.text) + '> ';
+    else if (contentStart(state, ln) > ln.from) lead = leadOf(ln.text);
+    if (!lead) return false;
+    view.dispatch(state.update({ changes: { from: r.from, to: r.to, insert: '\n' + lead }, selection: { anchor: r.from + 1 + lead.length }, scrollIntoView: true, userEvent: 'input' }));
+    return true;
+  }
+
+  /** Pastes lines into a list or quote as more of the same: list items join the list at its level,
+   * and plain lines become items (or quoted lines). False when an ordinary paste will do. */
+  function pasteLines(view, text) {
+    const { state } = view, { doc } = state, r = state.selection.main, ln = doc.lineAt(r.from), p = prefixOf(ln.text);
+    if (!p || p.kind === 'heading' || r.from < ln.from + p.end || r.to > ln.to || inCodeAt(state, ln.from)) return false;
+    const lines = text.replace(/\n+$/, '').split('\n');
+    const items = prefixOf(lines[0])?.kind === 'list';
+    if (lines.length < 2 && !items) return false;
+    if (p.kind === 'quote') {
+      const insert = lines.map((l, i) => (i ? leadOf(ln.text) + '> ' : '') + l).join('\n');
+      view.dispatch({ changes: { from: r.from, to: r.to, insert }, selection: { anchor: r.from + insert.length }, scrollIntoView: true, userEvent: 'input.block' });
+      return true;
+    }
+    const full = lines.filter(l => l.trim());
+    if (items ? !full.every(l => /^\s/.test(l) || prefixOf(l)?.kind === 'list') : full.some(l => /^\s*(#{1,6} |```|~~~|>|\||\$\$)/.test(l) || prefixOf(l))) return false;
+    const lead = leadOf(ln.text), cut = leadOf(lines[0]).length;
+    let at = r.from, insert;
+    if (items) {
+      const empty = !(doc.sliceString(ln.from + p.end, r.from) + doc.sliceString(r.to, ln.to)).trim();
+      insert = (empty ? '' : '\n') + full.map(l => lead + l.slice(Math.min(cut, leadOf(l).length))).join('\n');
+      if (empty) at = ln.from;
+    } else insert = full.map((l, i) => (i ? lead + p.marker.replace(/\[[xX]\]/, '[ ]') + ' ' : '') + l.trim()).join('\n');
+    return dispatchList(view, { changes: { from: at, to: at === ln.from ? ln.to : r.to, insert }, selection: { anchor: at + insert.length }, userEvent: 'input.block' }, ln.number, ln.number + full.length);
+  }
+
+  /** A triple click selects a line's text, not its bullet or the start of the next line. */
+  function lineClick(view, e) {
+    if (e.button !== 0 || e.detail !== 3) return null;
+    const lineOf = ev => { const { doc } = view.state, ln = doc.lineAt(Math.min(doc.length, view.posAtCoords({ x: ev.clientX, y: ev.clientY }, false))); return [contentStart(view.state, ln), ln.to]; };
+    let first = lineOf(e);
+    return {
+      update(u) { if (u.docChanged) first = first.map(x => u.changes.mapPos(x)); },
+      get(ev) { const [a, b] = lineOf(ev); return EditorSelection.single(a < first[0] ? first[1] : first[0], a < first[0] ? a : Math.max(first[1], b)); },
+    };
+  }
+
+  /** Enter at the end of a line like "| Name | Role |" adds the delimiter row and a first row. */
   function startTable(view) {
     const sel = view.state.selection.main;
     if (!sel.empty) return false;
@@ -925,12 +1236,15 @@
             const first = doc.lineAt(from).number, last = doc.lineAt(to).number;
             for (let l = first; l <= last; l++) {
               const fence = name === 'FencedCode' && (l === first || l === last) && /^\s*(```|~~~)/.test(doc.line(l).text);
+              // Rich text shows a ``` line only while you're typing it, so clicking into code moves nothing.
+              const shown = showSyntax ? caretIn(from, to) : caretIn(doc.line(l).from, doc.line(l).to);
               const cls = 'cm-codeblock' + (l === first ? ' cm-code-first' : '') + (l === last ? ' cm-code-last' : '') +
-                (fence ? (caretIn(from, to) ? ' cm-fence' : ' cm-fence cm-fence-quiet') : '');
+                (fence ? (shown ? ' cm-fence' : ' cm-fence cm-fence-quiet') : '');
               add(doc.line(l).from, doc.line(l).from, line(cls));
             }
             return false;
           }
+          case 'Escape': if (!on) add(from, from + 1, hide); break; // "\*" is a plain *
           case 'InlineCode': codeRanges.push([from, to]); add(from, to, mark('cm-icode')); break;
           case 'CodeMark': if (!on) add(from, to, hide); else add(from, to, mark('cm-syntax')); break;
           case 'Emphasis': add(from, to, mark('cm-em')); break;
@@ -945,7 +1259,7 @@
             add(marks[0].to, marks[1].from, mark('cm-link', { 'data-href': href }));
             if (!on) { add(marks[0].from, marks[0].to, hide); add(marks[1].from, to, hide); }
             else { add(marks[0].from, marks[0].to, mark('cm-syntax')); add(marks[1].from, to, mark('cm-syntax')); }
-            return false;
+            break;
           }
           case 'URL': if (node.node.parent?.name === 'Autolink' || node.node.parent?.name === 'Document' || node.node.parent?.name === 'Paragraph') add(from, to, mark('cm-link', { 'data-href': doc.sliceString(from, to) })); break;
           case 'HorizontalRule': if (!on) add(from, to, Decoration.replace({ widget: new RuleWidget() })); break;
@@ -958,7 +1272,24 @@
             const task = node.node.getChild('Task');
             const taskMarker = task?.getChild('TaskMarker');
             const ln = doc.lineAt(from);
-            add(ln.from, ln.from, line('cm-li'));
+            // Nesting is drawn as real indents, so wrapped lines line up with the item's text; the
+            // spaces in front of the bullet (and of an item's further lines) aren't shown.
+            let depth = 0;
+            for (let n = node.node.parent; n; n = n.parent) if (n.name === 'ListItem') depth++;
+            const indented = cls => Decoration.line({ class: cls, attributes: { style: `--depth: ${depth}` } });
+            const lead = /^((?:\s*>)*)(\s*)$/.exec(doc.sliceString(ln.from, listMark.from));
+            const ws = lead ? listMark.from - lead[2].length + (lead[1] && lead[2] ? 1 : 0) : listMark.from;
+            add(ln.from, ln.from, indented('cm-li'));
+            if (ws < listMark.from) add(ws, listMark.from, hide);
+            for (let kid = node.node.firstChild; kid; kid = kid.nextSibling) {
+              if (kid.name !== 'Paragraph' && kid.name !== 'Task') continue;
+              for (let l = doc.lineAt(kid.from).number; l <= doc.lineAt(kid.to).number; l++) {
+                const more = doc.line(l), sp = /^\s*/.exec(more.text)[0].length;
+                if (more.from <= from || /^\s*>/.test(more.text)) continue;
+                add(more.from, more.from, indented('cm-li cm-li-more'));
+                if (sp) add(more.from, more.from + sp, hide);
+              }
+            }
             if (taskMarker) {
               const checked = /x/i.test(doc.sliceString(taskMarker.from, taskMarker.to));
               if (checked) add(taskMarker.to, doc.lineAt(taskMarker.to).to, mark('cm-task-done'));
@@ -1136,23 +1467,14 @@
 
   // ---- commands ----
 
-  function toggleWrap(view, open, close = open) {
-    const changes = view.state.changeByRange(r => {
-      const doc = view.state.doc;
-      const before = doc.sliceString(r.from - open.length, r.from), after = doc.sliceString(r.to, r.to + close.length);
-      if (before === open && after === close) {
-        return { changes: [{ from: r.from - open.length, to: r.from }, { from: r.to, to: r.to + close.length }],
-          range: EditorSelection.range(r.from - open.length, r.to - open.length) };
-      }
-      const inner = doc.sliceString(r.from, r.to);
-      if (inner.startsWith(open) && inner.endsWith(close) && inner.length >= open.length + close.length) {
-        return { changes: { from: r.from, to: r.to, insert: inner.slice(open.length, inner.length - close.length) },
-          range: EditorSelection.range(r.from, r.to - open.length - close.length) };
-      }
-      return { changes: [{ from: r.from, insert: open }, { from: r.to, insert: close }],
-        range: EditorSelection.range(r.from + open.length, r.to + open.length) };
-    });
-    view.dispatch(view.state.update(changes, { scrollIntoView: true, userEvent: 'input.format' }));
+  /** Bold and the like. In the Markdown style, with nothing selected, the symbols go in to type between. */
+  function toggleWrap(view, kind) {
+    const mark = { strong: '**', em: '*', strike: '~~', code: '`' }[kind], r = view.state.selection.main;
+    if (rich(view.state) || !r.empty) return toggleFormat(view, kind);
+    const { doc } = view.state, n = mark.length;
+    if (doc.sliceString(r.from - n, r.from) === mark && doc.sliceString(r.from, r.from + n) === mark)
+      view.dispatch({ changes: { from: r.from - n, to: r.from + n }, userEvent: 'input.format' });
+    else view.dispatch({ changes: { from: r.from, insert: mark + mark }, selection: { anchor: r.from + n }, userEvent: 'input.format' });
     return true;
   }
 
@@ -1161,12 +1483,14 @@
     const { state } = view;
     const lines = new Set();
     for (const r of state.selection.ranges) for (let l = state.doc.lineAt(r.from).number; l <= state.doc.lineAt(r.to).number; l++) lines.add(l);
-    const all = [...lines].map(n => state.doc.line(n));
+    let all = [...lines].map(n => state.doc.line(n));
+    if (all.some(l => l.text.trim())) all = all.filter(l => l.text.trim()); // blank lines between stay blank
+    let count = 1;
     const on = all.every(l => re.test(l.text));
     const changes = all.map(l => {
       const m = l.text.match(/^(\s*)((?:[-*+]\s+\[[ xX]\]\s+)|(?:[-*+]\s+)|(?:\d+[.)]\s+)|(?:#{1,6}\s+)|(?:>\s?))?/);
       const indent = m[1].length, existing = (m[2] || '').length;
-      return { from: l.from + indent, to: l.from + indent + existing, insert: on ? '' : prefix };
+      return { from: l.from + indent, to: l.from + indent + existing, insert: on ? '' : prefix === '1. ' ? `${count++}. ` : prefix };
     });
     // The caret moves past a marker inserted where it stands, so typing goes after "- [ ] ", not before it.
     const set = state.changes(changes);
@@ -1178,7 +1502,7 @@
     const C = window.TinyClipboard;
     const ranges = view.state.selection.ranges.filter(r => !r.empty);
     if (!C || !e.clipboardData || !ranges.length) return false;
-    const md = ranges.map(r => view.state.sliceDoc(r.from, r.to)).join(view.state.lineBreak);
+    const md = ranges.map(r => rich(view.state) ? wholeSlice(view.state, r.from, r.to) : view.state.sliceDoc(r.from, r.to)).join(view.state.lineBreak);
     let html = '';
     try { html = C.htmlNow(md); } catch { return false; }
     e.preventDefault();
@@ -1297,19 +1621,29 @@
       root.removeAttribute('contenteditable');
       const self = this;
       this.keys = [
-        { key: 'Mod-b', run: v => toggleWrap(v, '**') },
-        { key: 'Mod-i', run: v => toggleWrap(v, '*') },
-        { key: 'Mod-e', run: v => toggleWrap(v, '`') },
-        { key: 'Mod-Shift-x', run: v => toggleWrap(v, '~~') },
+        { key: 'Mod-b', run: v => toggleWrap(v, 'strong') },
+        { key: 'Mod-i', run: v => toggleWrap(v, 'em') },
+        { key: 'Mod-e', run: v => toggleWrap(v, 'code') },
+        { key: 'Mod-Shift-x', run: v => toggleWrap(v, 'strike') },
         { key: 'Mod-u', run: () => true }, // Markdown has no underline
         { key: 'Mod-k', run: v => { if (v.state.selection.main.empty) return false; self.cmd('link'); return true; } },
-        { key: 'ArrowDown', run: () => self.slashMove(1) },
-        { key: 'ArrowUp', run: () => self.slashMove(-1) },
+        { key: 'ArrowDown', run: v => self.slashMove(1) || moveLine(v, 1) },
+        { key: 'ArrowUp', run: v => self.slashMove(-1) || moveLine(v, -1, () => self.opts.onLeaveTop?.()) },
         { key: 'Tab', run: v => self.slashPick() || indentItem(v, 1) },
         { key: 'Shift-Tab', run: v => indentItem(v, -1) },
-        { key: 'Backspace', run: v => removeMarker(v) },
+        { key: 'Backspace', run: v => removeMarker(v) || deleteShown(v, 'Backspace', -1), shift: v => removeMarker(v) || deleteShown(v, 'Backspace', -1) },
+        { key: 'Delete', run: v => deleteShown(v, 'Delete', 1) },
+        { key: 'Mod-Backspace', mac: 'Alt-Backspace', run: v => removeMarker(v) || deleteShown(v, 'Mod-Backspace', -1) },
+        { key: 'Mod-Delete', mac: 'Alt-Delete', run: v => deleteShown(v, 'Mod-Delete', 1) },
+        { key: 'ArrowLeft', run: v => moveShown(v, -1), shift: v => moveShown(v, -1, false, true) },
+        { key: 'ArrowRight', run: v => moveShown(v, 1), shift: v => moveShown(v, 1, false, true) },
+        { key: 'Mod-ArrowLeft', mac: 'Alt-ArrowLeft', run: v => moveShown(v, -1, true), shift: v => moveShown(v, -1, true, true) },
+        { key: 'Mod-ArrowRight', mac: 'Alt-ArrowRight', run: v => moveShown(v, 1, true), shift: v => moveShown(v, 1, true, true) },
+        { key: 'Alt-ArrowUp', run: v => moveLines(v, -1) },
+        { key: 'Alt-ArrowDown', run: v => moveLines(v, 1) },
+        { key: 'Shift-Enter', run: v => softBreak(v) },
         { key: 'Escape', run: () => { if (!self.slash) return false; self.closeSlash(); return true; } },
-        { key: 'Enter', run: v => self.slashPick() || startTable(v) || exitEmptyItem(v) || tightEnter(v) },
+        { key: 'Enter', run: v => self.slashPick() || clearFirst(v) || startTable(v) || enterBlocks(v) || exitEmptyItem(v) || tightEnter(v) },
       ];
       // While the [[ list is open, arrows move in it and Enter or Tab picks.
       const open = () => this.suggest && !this.suggest.hidden;
@@ -1339,6 +1673,13 @@
         },
       });
       this.view.dom.addEventListener('mousedown', e => this.onMouseDown(e), true);
+      // A link opens when the button comes up where it went down; a drag from it selects text.
+      document.addEventListener('mouseup', e => {
+        const press = this.linkPress;
+        this.linkPress = null;
+        if (!press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4) return;
+        setTimeout(() => { if (this.view.state.selection.main.empty) press.open(); });
+      }, true);
       // Hold reveals while the mouse is down; draw them once the click or drag is done.
       this.view.dom.addEventListener('mousedown', e => {
         if (e.button !== 0 || !this.view.contentDOM.contains(e.target) || e.target.closest?.('.cm-table')) return;
@@ -1349,6 +1690,7 @@
         if (!start) return;
         const spans = [...start.ranges, ...this.view.state.selection.ranges].map(r => [r.from, r.to]);
         this.view.dispatch({ effects: [setHeld.of(null), redraw.of(spans)] });
+        this.onSelection();
       };
       document.addEventListener('mouseup', () => requestAnimationFrame(release));
       document.addEventListener('dragend', release);
@@ -1411,9 +1753,23 @@
             if (text !== ' ' || from !== to || this.opts.composing?.()) return false;
             const ln = view.state.doc.lineAt(from);
             const before = view.state.doc.sliceString(ln.from, from);
-            const m = /^(\s*)\[ ?\]$/.exec(before);
-            if (!m) return false;
-            view.dispatch({ changes: { from: ln.from, to: from, insert: m[1] + '- [ ] ' }, selection: { anchor: ln.from + m[1].length + 6 }, userEvent: 'input' });
+            const m = /^(\s*)((?:[-*+]|\d+[.)]) )?\[ ?\]$/.exec(before);
+            if (!m || inCodeAt(view.state, ln.from + m[1].length)) return false;
+            const insert = m[1] + (m[2] || '- ') + '[ ] ';
+            if (view.state.sliceDoc(ln.from, from) + ' ' === insert) return false;
+            view.dispatch({ changes: { from: ln.from, to: from, insert }, selection: { anchor: ln.from + insert.length }, userEvent: 'input' });
+            return true;
+          }),
+          // The third ` of a code block closes it right away, so the text below never turns into
+          // code; typing ``` inside a block steps out of it, as closing it by hand would.
+          EditorView.inputHandler.of((view, from, to, text) => {
+            if (text !== '`' || from !== to || this.opts.composing?.()) return false;
+            const { state } = view, ln = state.doc.lineAt(from), m = /^(\s*)``$/.exec(ln.text);
+            if (!m || from !== ln.to) return false;
+            const f = fenceAt(state, ln.from);
+            if (f?.closed && ln.number === f.last - 1 && ln.number > f.first) return leaveCode(view, f, { from: ln.from - 1, to: ln.to });
+            if (f || inCodeAt(state, ln.from + m[1].length + 1)) return false;
+            view.dispatch({ changes: { from, insert: '`\n' + m[1] + '```' }, selection: { anchor: from + 1 }, userEvent: 'input.block' });
             return true;
           }),
           // "/" opens the insert menu once it's typed.
@@ -1428,7 +1784,15 @@
               if (this.revealSyntax || this.readOnly || this.opts.composing?.()) return false;
               // A copied link or address bar URL arrives as HTML too. Leave a lone URL to the
               // plain paste, which links selected text and keeps a bare URL bare.
-              const plain = (e.clipboardData?.getData('text/plain') || '').trim();
+              const raw = (e.clipboardData?.getData('text/plain') || '').replace(/\r\n?/g, '\n'), plain = raw.trim();
+              const at = view.state.selection.main;
+              // Code takes the text as it is.
+              const span = spansIn(view.state, at.from, at.to).find(s => s.kind === 'code' && s.openTo <= at.from && s.closeFrom >= at.to);
+              if (raw && (span || (inCodeAt(view.state, at.from) && inCodeAt(view.state, at.to)))) {
+                e.preventDefault();
+                view.dispatch(view.state.replaceSelection(span ? raw.replace(/\s*\n\s*/g, ' ') : raw), { scrollIntoView: true, userEvent: 'input.paste' });
+                return true;
+              }
               if (/^[a-z][\w+.-]*:\/\/\S+$/i.test(plain)) {
                 const { state } = view;
                 if (state.selection.ranges.every(r => r.empty || /\n/.test(state.sliceDoc(r.from, r.to)))) return false;
@@ -1443,6 +1807,8 @@
                 return true;
               }
               const md = window.TinyClipboard?.fromHtml(e.clipboardData?.getData('text/html'));
+              if (!md && /\t/.test(plain)) return false; // maybe cells, below
+              if (pasteLines(view, md || raw)) { e.preventDefault(); return true; }
               if (!md) return false;
               e.preventDefault();
               const { state } = view;
@@ -1479,6 +1845,9 @@
           EditorView.contentAttributes.of({ spellcheck: 'true', 'aria-label': 'Note text', 'aria-multiline': 'true' }),
           focused,
           reveal.init(() => this.revealSyntax),
+          pending,
+          wholeEdits(reveal),
+          EditorView.mouseSelectionStyle.of(lineClick),
           EditorView.focusChangeEffect.of((_, on) => setFocus.of(on)),
           preview,
         ],
@@ -1500,6 +1869,26 @@
       this.dirty = false;
       this.closeSuggest();
       this.find = null;
+      this.opts.onText?.();
+    }
+
+    /** What `restore` needs to bring this note back as it was left: caret and undo history. */
+    snapshot() { return { state: this.view.state, prefix: this.prefix }; }
+
+    /** Like `load`, but with the caret and undo history from `kept`. Anything changed in the file
+     * since then is taken in as small edits. */
+    restore(kept, body, title, opts = {}) {
+      this.load('', title, opts);
+      this.loading = true;
+      try {
+        this.prefix = kept.prefix;
+        this.view.setState(kept.state);
+        this.view.dispatch({
+          selection: { anchor: kept.state.selection.main.head },
+          effects: [setFocus.of(this.view.hasFocus), setHeld.of(null), setReveal.of(this.revealSyntax), setFind.of(Decoration.none)],
+        });
+      } finally { this.loading = false; }
+      this.replaceText(body, title);
       this.opts.onText?.();
     }
 
@@ -1573,7 +1962,21 @@
 
     focus(atEnd) {
       this.view.focus();
-      if (atEnd) this.view.dispatch({ selection: { anchor: this.view.state.doc.length } });
+      const { doc } = this.view.state, last = doc.line(doc.lines);
+      if (atEnd && !this.readOnly && last.text && (blockAt(this.view.state, last) || (rich(this.view.state) && noText(this.view.state, last))))
+        this.view.dispatch({ changes: { from: doc.length, insert: '\n' }, selection: { anchor: doc.length + 1 }, userEvent: 'input' }); // nowhere to type after it otherwise
+      else if (atEnd) this.view.dispatch({ selection: { anchor: doc.length }, userEvent: 'select.pointer' });
+    }
+
+    /** Puts the caret at the start of the text. With `write`, a note that opens with a table or
+     * other block gets an empty line above it to write on. */
+    focusStart(write) {
+      const v = this.view, first = v.state.doc.line(1), block = blockAt(v.state, first);
+      v.focus();
+      if (write && !this.readOnly && (block || onlyImage(first.text) || (rich(v.state) && noText(v.state, first))))
+        v.dispatch({ changes: { from: 0, insert: '\n' }, selection: { anchor: 0 }, scrollIntoView: true, userEvent: 'input' });
+      else if (block?.kind === 'table') enterBlock(v, block, 1);
+      else v.dispatch({ selection: { anchor: 0 }, scrollIntoView: true, userEvent: 'select.pointer' });
     }
 
     setEditable(on) {
@@ -1595,15 +1998,12 @@
       }
       const wiki = e.target.closest('.cm-wikilink');
       const link = e.target.closest('.cm-link');
-      const onActiveLine = el => {
-        const pos = this.view.posAtDOM(el);
-        const ln = this.view.state.doc.lineAt(pos).number;
-        return this.view.state.selection.ranges.some(r => this.view.state.doc.lineAt(r.head).number === ln);
-      };
-      if ((wiki || link) && !(onActiveLine(wiki || link) && !(e.metaKey || e.ctrlKey))) {
-        e.preventDefault(); e.stopPropagation();
-        if (wiki) this.opts.onWikilink?.(wiki.dataset.target || wiki.textContent);
-        else this.opts.onLink?.(link.dataset.href);
+      this.linkPress = null;
+      if ((wiki || link) && e.button === 0 && !e.shiftKey) {
+        const target = wiki ? wiki.dataset.target || wiki.textContent : link.dataset.href;
+        const open = () => wiki ? this.opts.onWikilink?.(target) : this.opts.onLink?.(target);
+        if (e.metaKey || e.ctrlKey || (wiki || link).closest('.cm-opaque')) { e.preventDefault(); e.stopPropagation(); open(); return; }
+        this.linkPress = { x: e.clientX, y: e.clientY, open };
         return;
       }
       const block = e.target.closest('.cm-opaque');
@@ -1720,15 +2120,21 @@
       }
       v.focus();
       switch (name) {
-        case 'bold': toggleWrap(v, '**'); break;
-        case 'italic': toggleWrap(v, '*'); break;
-        case 'strike': toggleWrap(v, '~~'); break;
-        case 'code': toggleWrap(v, '`'); break;
+        case 'bold': toggleWrap(v, 'strong'); break;
+        case 'italic': toggleWrap(v, 'em'); break;
+        case 'strike': toggleWrap(v, 'strike'); break;
+        case 'code': toggleWrap(v, 'code'); break;
         case 'link': {
-          const url = arg ?? this.opts.askLink?.();
-          if (!url) break;
           const r = v.state.selection.main;
-          const text = v.state.doc.sliceString(r.from, r.to) || url;
+          // Inside a link already: change its address, or take the link off.
+          const now = spansIn(v.state, r.from, r.to).find(s => s.kind === 'link' && s.from <= r.from && s.to >= r.to);
+          const url = arg ?? this.opts.askLink?.(now && v.state.sliceDoc(...now.url));
+          if (url == null || (!url && !now)) break;
+          if (now) {
+            v.dispatch({ changes: url ? { from: now.url[0], to: now.url[1], insert: url } : [{ from: now.from, to: now.openTo }, { from: now.closeFrom, to: now.to }], userEvent: 'input.format' });
+            break;
+          }
+          const text = wholeSlice(v.state, r.from, r.to).replace(/\s*\n\s*/g, ' ') || url;
           v.dispatch({ changes: { from: r.from, to: r.to, insert: `[${text}](${url})` }, selection: { anchor: r.from + text.length + url.length + 4 }, userEvent: 'input.format' });
           break;
         }
@@ -1888,21 +2294,25 @@
 
     // ---- find and replace in this note ----
 
+    /** Where q is in `text`, as [from, to] pairs. */
+    static matches(text, q, matchCase) {
+      const needle = matchCase ? q : q.toLowerCase();
+      const ranges = [];
+      if (!needle) return ranges;
+      if (matchCase) {
+        for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + needle.length)) ranges.push([i, i + needle.length]);
+      } else {
+        // Lowercasing can change a character's length ("İ" becomes two), so matches in the
+        // lowercased text are mapped back to the characters they came from in the note.
+        const { hay, from, to } = lowerWithMap(text);
+        for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length)) ranges.push([from[i], to[i + needle.length - 1]]);
+      }
+      return ranges;
+    }
+
     /** Marks every match of q and selects the current one. Returns { count, index }. */
     setFind(q, opts = {}) {
-      const doc = this.view.state.doc.toString();
-      const needle = opts.matchCase ? q : q.toLowerCase();
-      const ranges = [];
-      if (needle) {
-        if (opts.matchCase) {
-          for (let i = doc.indexOf(needle); i >= 0; i = doc.indexOf(needle, i + needle.length)) ranges.push([i, i + needle.length]);
-        } else {
-          // Lowercasing can change a character's length ("İ" becomes two), so matches in the
-          // lowercased text are mapped back to the characters they came from in the note.
-          const { hay, from, to } = lowerWithMap(doc);
-          for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length)) ranges.push([from[i], to[i + needle.length - 1]]);
-        }
-      }
+      const ranges = CMEditor.matches(this.view.state.doc.toString(), q, opts.matchCase);
       const same = this.find && this.find.q === q && this.find.matchCase === !!opts.matchCase;
       const head = opts.from ?? (same ? this.find.dirtyFrom : null) ?? this.view.state.selection.main.from;
       let index = same && this.find.dirtyFrom == null && opts.from == null ? this.find.index : ranges.findIndex(r => r[0] >= head);
@@ -1989,21 +2399,28 @@
         return;
       }
       const r = this.view.state.selection.main;
-      if (r.empty || !this.view.hasFocus) {
+      // It waits for the mouse to come up, so it isn't in the way of the text being selected.
+      if (r.empty || !this.view.hasFocus || this.view.state.field(held, false)) {
         if (!bar.contains(document.activeElement)) bar.hidden = true;
         return;
       }
       requestAnimationFrame(() => {
         // Read the selection again: the text may have changed since (a quick delete).
         const r = this.view.state.selection.main;
-        if (r.empty) { if (!bar.contains(document.activeElement)) bar.hidden = true; return; }
+        if (r.empty || this.view.state.field(held, false)) { if (!bar.contains(document.activeElement)) bar.hidden = true; return; }
         const a = this.view.coordsAtPos(r.from), b = this.view.coordsAtPos(r.to);
         if (!a || !b) return;
         bar.hidden = false;
+        const on = activeIn(this.view.state, r.from, r.to);
+        for (const [cmd, kind] of [['bold', 'strong'], ['italic', 'em'], ['strike', 'strike'], ['code', 'code'], ['link', 'link']])
+          bar.querySelector(`[data-cmd="${cmd}"]`).setAttribute('aria-pressed', String(on.has(kind)));
         const w = bar.offsetWidth, h = bar.offsetHeight;
         const top0 = Math.min(a.top, b.top), bottom = Math.max(a.bottom, b.bottom);
         const mid = a.top === b.top ? (a.left + b.right) / 2 : this.view.contentDOM.getBoundingClientRect().left + 120;
-        bar.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, mid - w / 2))}px`;
+        // It stays over the note, not the list beside it, when it fits there.
+        const pane = this.view.dom.getBoundingClientRect();
+        const left = innerWidth - pane.left > w + 8 ? Math.max(8, pane.left - 8) : 8;
+        bar.style.left = `${Math.max(left, Math.min(innerWidth - w - 8, mid - w / 2))}px`;
         bar.style.top = `${top0 - h - 8 < 8 ? bottom + 8 : top0 - h - 8}px`;
       });
     }

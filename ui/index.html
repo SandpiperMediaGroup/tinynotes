@@ -141,7 +141,7 @@
           <div id="compare" hidden><p class="compare-label">The other version. Highlighted lines aren’t in yours.</p><pre id="compare-text"></pre></div>
         </div>
         <div id="editor" class="editor"></div>
-        <textarea id="raw" hidden spellcheck="false" aria-label="Markdown"></textarea>
+        <div id="raw-box" hidden><pre id="raw-marks" aria-hidden="true"></pre><textarea id="raw" hidden spellcheck="false" aria-label="Markdown"></textarea></div>
         <section id="backlinks" aria-label="Linked mentions"></section>
       </article>
       <div id="no-note" hidden><p>Select a note, or press <kbd>⌘N</kbd> to write one.</p></div>
@@ -211,6 +211,7 @@
 <script src="markdown.js"></script>
 <script src="clipboard.js"></script>
 <script src="vendor/codemirror.js"></script>
+<script src="cm-rich.js"></script>
 <script src="cm-editor.js"></script>
 <script src="app.js"></script>
 </body>
