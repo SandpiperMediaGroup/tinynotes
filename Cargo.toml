@@ -31,6 +31,10 @@ diffy = "0.4"
 cpal = "0.18"
 hound = "3.5"
 mp3lame-encoder = "0.3"
+# Screenshots are PNG files.
+png = "0.18"
+# A hotkey for recording that works in other apps.
+tauri-plugin-global-shortcut = "2"
 # Checks the speech model's download.
 sha2 = "0.11"
 # Search that ignores accents.
@@ -40,7 +44,7 @@ unicode-normalization = "0.1"
 tauri-winrt-notification = "0.8"
 winreg = "0.56"
 windows = { version = "0.62", features = [
-  "Win32_Foundation", "Win32_Storage_EnhancedStorage", "Win32_System_Com",
+  "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_EnhancedStorage", "Win32_System_Com",
   "Win32_System_Com_StructuredStorage", "Win32_System_Variant",
   "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse",
 ] }
@@ -48,6 +52,9 @@ windows = { version = "0.62", features = [
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
 
 [target.'cfg(not(windows))'.dependencies]
 tauri-plugin-notification = "2"

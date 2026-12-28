@@ -40,6 +40,34 @@ for (const [id, get, set] of [["show-tray", "get_show_tray", "set_show_tray"], [
   locate.onclick = () => { failed(""); invoke("locate_model").catch(failed); };
   invoke("speech_state").then(showSpeech).catch(() => {});
   window.__TAURI__.event.listen("speech", e => showSpeech(e.payload));
+
+  // The hotkey: press "Choose keys", then the keys.
+  const keys = $("hotkey"), set = $("hotkey-set"), off = $("hotkey-off");
+  const NAMES = mac ? { Control: "⌃", Alt: "⌥", Shift: "⇧", Super: "⌘" } : { Control: "Ctrl", Super: "Win" };
+  const readable = k => k.split("+").map(p => NAMES[p] || p.replace(/^(Key|Digit)(?=.$)/, "").replace(/^Arrow/, "")).join(mac ? " " : " + ");
+  let current = null, listening = false;
+  const showKeys = held => {
+    keys.textContent = listening ? held || "Press the keys" : current ? readable(current) : "Off";
+    set.textContent = listening ? "Cancel" : current ? "Change" : "Choose keys";
+    off.hidden = listening || !current;
+  };
+  const listenForKeys = on => { listening = on; showKeys(); };
+  const save = k => invoke("set_record_hotkey", { keys: k }).then(() => { current = k; failed(""); }, failed).then(() => listenForKeys(false));
+  invoke("record_hotkey").then(k => { current = k; showKeys(); }).catch(() => {});
+  showKeys();
+  set.onclick = () => { failed(""); listenForKeys(!listening); };
+  set.onblur = () => { if (listening) listenForKeys(false); };
+  off.onclick = () => save(null);
+  document.addEventListener("keydown", e => {
+    if (!listening) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const held = [e.ctrlKey && "Control", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean);
+    if (e.key === "Escape" && !held.length) return listenForKeys(false);
+    if (/^(Control|Alt|Shift|Meta|OS)/.test(e.code) || !e.code) return showKeys(held.length ? readable(held.join("+")) : "");
+    // One plain letter would stop working everywhere else.
+    if (!held.some(k => k !== "Shift") && !/^F\d+$/.test(e.code)) return showKeys(`Add ${mac ? "⌘, ⌥ or ⌃" : "Ctrl or Alt"}`);
+    save([...held, e.code].join("+"));
+  }, true);
 }
 for (const link of settings.querySelectorAll("[data-about-link]")) {
   link.onclick = async e => {

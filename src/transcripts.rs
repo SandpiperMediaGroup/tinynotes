@@ -5,6 +5,7 @@
 //! Works on `speech::Piece`s and knows nothing about the model that heard them.
 use crate::frontmatter as fm;
 use crate::library::{self, Library, Res};
+use crate::recorder::Shot;
 use crate::speech::{self, Piece};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -103,8 +104,8 @@ pub fn init(app: &AppHandle) {
 fn work(app: &AppHandle, job: &Job) -> Res<()> {
     tell(app, job, "working", 0.0, "");
     let pieces = speech::transcribe(&job.library.join(&job.file), |p| { tell(app, job, "working", p, ""); true })?;
-    let paragraphs = paragraphs(&pieces);
-    if paragraphs.is_empty() { return Err("No words were heard in this recording.".into()); }
+    let paragraphs = paragraphs(&pieces, &crate::recorder::shots_of(&job.library, &job.file));
+    if !paragraphs.iter().any(|p| matches!(p, Part::Words(_))) { return Err("No words were heard in this recording.".into()); }
     // It may have been renamed while the words were being written.
     let note = waiting().into_iter().find(|j| j.file == job.file && j.library == job.library).map_or(job.note.clone(), |j| j.note);
     let changed = crate::app::in_library(app, &job.library, |l| write(l, &note, &job.file, &paragraphs))?;
@@ -136,18 +137,28 @@ fn sentences(pieces: &[Piece]) -> Vec<Sentence> {
     out
 }
 
+/// What a transcript is made of, in order.
+#[derive(Clone, Debug, PartialEq)]
+enum Part { Words(Vec<Sentence>), Shot(Shot) }
+
 /// A paragraph ends after a sentence that's followed by a longer pause; the longer it is already,
-/// the shorter the pause it takes.
-fn paragraphs(pieces: &[Piece]) -> Vec<Vec<Sentence>> {
-    let mut out: Vec<Vec<Sentence>> = Vec::new();
+/// the shorter the pause it takes. A screenshot stands between two sentences, at the end of the one
+/// being said that's nearer, and ends a paragraph too.
+fn paragraphs(pieces: &[Piece], shots: &[Shot]) -> Vec<Part> {
+    let mut out: Vec<Part> = Vec::new();
+    let mut shots = shots.to_vec();
+    shots.sort_by(|a, b| a.t.total_cmp(&b.t));
+    let mut shots = shots.into_iter().peekable();
     for s in sentences(pieces) {
-        let fits = out.last().is_some_and(|p| {
+        while let Some(shot) = shots.next_if(|x| x.t < (s.start + s.end) / 2.0) { out.push(Part::Shot(shot)); }
+        if let Some(Part::Words(p)) = out.last_mut() {
             let length: usize = p.iter().map(|s| s.text.len()).sum();
             let pause = s.start - p.last().map_or(0.0, |l| l.end);
-            pause < match length { 0..=400 => 2.0, 401..=800 => 1.0, 801..=1400 => 0.4, _ => 0.0 }
-        });
-        if fits { out.last_mut().unwrap().push(s); } else { out.push(vec![s]); }
+            if pause < match length { 0..=400 => 2.0, 401..=800 => 1.0, 801..=1400 => 0.4, _ => 0.0 } { p.push(s); continue; }
+        }
+        out.push(Part::Words(vec![s]));
     }
+    out.extend(shots.map(Part::Shot));
     out
 }
 
@@ -190,38 +201,94 @@ fn embed_line(text: &str, file: &str) -> Option<(usize, usize)> {
     None
 }
 
-/// The note's text with the link and the paragraphs under the recording. None if the recording's
-/// line is gone, or the transcript is there already.
-fn insert(text: &str, file: &str, transcript: &str, paragraphs: &[Vec<Sentence>]) -> Option<String> {
+/// The screenshots standing right under the recording since they were taken: where they end, and
+/// each one's file and line.
+fn waiting_shots<'a>(text: &'a str, end: usize, shots: &[Shot]) -> (usize, Vec<(String, &'a str)>) {
+    let (mut last, mut found, mut at) = (end, Vec::new(), end);
+    for line in text[end..].split_inclusive('\n') {
+        let t = line.trim_end_matches(['\n', '\r']);
+        if !t.trim().is_empty() {
+            let shot = shots.iter().find(|s| t.starts_with("![") && t.matches("![").count() == 1 && t.ends_with([')', ']']) && embed_line(t, &s.file).is_some());
+            let Some(shot) = shot else { break };
+            found.push((shot.file.clone(), t));
+            last = at + t.len();
+        }
+        at += line.len();
+    }
+    (last, found)
+}
+
+fn newline(text: &str) -> &'static str { if text.contains("\r\n") { "\r\n" } else { "\n" } }
+
+/// `text` with `add` in place of what's between `from` and `to`, and a blank line after it.
+fn put(text: &str, from: usize, to: usize, mut add: String) -> String {
+    let rest = &text[to..];
+    if !rest.split_inclusive('\n').nth(1).unwrap_or("").trim().is_empty() { add.push_str(newline(text)); }
+    format!("{}{add}{rest}", &text[..from])
+}
+
+/// The note's text with the link and the paragraphs under the recording, and the screenshots moved
+/// from there to where they were taken. One that was moved or deleted since stays that way. None if
+/// the recording's line is gone, or the transcript is there already.
+fn insert(text: &str, file: &str, transcript: &str, parts: &[Part]) -> Option<String> {
     if text.contains(&format!("[[{transcript}")) { return None; }
     let (_, end) = embed_line(text, file)?;
-    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let nl = newline(text);
+    let shots: Vec<Shot> = parts.iter().filter_map(|p| if let Part::Shot(s) = p { Some(s.clone()) } else { None }).collect();
+    let (to, lines) = waiting_shots(text, end, &shots);
     let mut add = format!("{nl}{nl}[[{transcript}|Transcript with timecodes]]");
-    for p in paragraphs {
-        let words = p.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ");
-        add.push_str(&format!("{nl}{nl}{}", plain(&words)));
+    for p in parts {
+        let text = match p {
+            Part::Words(p) => plain(&p.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ")),
+            Part::Shot(s) => match lines.iter().find(|l| l.0 == s.file) { Some(l) => l.1.to_string(), None => continue },
+        };
+        add.push_str(&format!("{nl}{nl}{text}"));
     }
-    let rest = &text[end..];
-    let next = rest.split_inclusive('\n').nth(1).unwrap_or("");
-    if !next.trim().is_empty() { add.push_str(nl); }
-    Some(format!("{}{add}{rest}", &text[..end]))
+    Some(put(text, end, to, add))
+}
+
+/// The note's text with a new screenshot under the recording, after the ones there already. At the
+/// end if the recording's line is gone.
+fn with_shot(text: &str, file: &str, before: &[Shot], link: &str) -> String {
+    let nl = newline(text);
+    match embed_line(text, file) {
+        Some((_, end)) => { let at = waiting_shots(text, end, before).0; put(text, at, at, format!("{nl}{nl}![]({link})")) }
+        None => format!("{}{nl}{nl}![]({link}){nl}", text.trim_end_matches(['\n', '\r'])),
+    }
+}
+
+/// Puts a screenshot in the note while the recording goes on. `before` are the earlier ones.
+pub fn add_shot(l: &mut Library, note: &str, file: &str, before: &[Shot], link: &str) -> Res<Vec<String>> {
+    l.refresh();
+    for _ in 0..5 {
+        let (raw, revision, editable) = l.read_for_display(note)?;
+        if !editable { break; }
+        if l.save(note, &with_shot(&raw, file, before, link), Some(&revision), Some(&raw), None)?.conflict.is_none() { return Ok(vec![note.to_string()]); }
+    }
+    Err("The screenshot is in the attachments folder, but it couldn’t be put in the note.".into())
+}
+
+fn from_transcripts(file: &str) -> String {
+    format!("../{}", file.replace('%', "%25").replace(' ', "%20").replace('(', "%28").replace(')', "%29"))
 }
 
 /// The transcript's own note. Two spaces end each line, which every Markdown app shows as a break.
-fn timecoded(note: &str, transcript: &str, file: &str, paragraphs: &[Vec<Sentence>]) -> String {
-    let link = format!("../{}", file.replace('%', "%25").replace(' ', "%20").replace('(', "%28").replace(')', "%29"));
+fn timecoded(note: &str, transcript: &str, file: &str, parts: &[Part]) -> String {
     let name = transcript.strip_suffix(" transcript").unwrap_or(transcript);
-    let mut s = format!("---\ntranscript: true\n---\nFrom [[{}]]\n\n![{name}]({link})\n", library::strip_md(note));
-    for p in paragraphs {
+    let mut s = format!("---\ntranscript: true\n---\nFrom [[{}]]\n\n![{name}]({})\n", library::strip_md(note), from_transcripts(file));
+    for p in parts {
         s.push('\n');
-        s.push_str(&p.iter().map(|l| format!("**{}** {}", clock(l.start), l.text)).collect::<Vec<_>>().join("  \n"));
+        match p {
+            Part::Words(p) => s.push_str(&p.iter().map(|l| format!("**{}** {}", clock(l.start), l.text)).collect::<Vec<_>>().join("  \n")),
+            Part::Shot(shot) => s.push_str(&format!("**{}** ![]({})", clock(shot.t), from_transcripts(&shot.file))),
+        }
         s.push('\n');
     }
     s
 }
 
 /// Writes both. Returns the notes that changed.
-fn write(l: &mut Library, note: &str, file: &str, paragraphs: &[Vec<Sentence>]) -> Res<Vec<String>> {
+fn write(l: &mut Library, note: &str, file: &str, paragraphs: &[Part]) -> Res<Vec<String>> {
     l.refresh();
     // Moved in another app, or its line was moved to another note: find the recording.
     let holds = |n: &library::Note| !n.transcript && embed_line(&n.body, file).is_some();
@@ -254,24 +321,49 @@ mod tests {
     use crate::library::tests::temp_library;
 
     fn p(start: f64, end: f64, text: &str) -> Piece { Piece { start, end, text: text.into(), last: true } }
+    fn words(pieces: &[Piece]) -> Vec<Part> { paragraphs(pieces, &[]) }
+    fn shot(t: f64, name: &str) -> Shot { Shot { t, file: format!("Work/attachments/{name}.png") } }
+    /// The sentences of each paragraph, and the file of each screenshot.
+    fn texts(all: &[Part]) -> Vec<Vec<&str>> {
+        all.iter().map(|p| match p { Part::Words(p) => p.iter().map(|s| s.text.as_str()).collect(), Part::Shot(s) => vec![base(&s.file)] }).collect()
+    }
 
     #[test]
     fn paragraphs_break_only_after_sentences_and_at_pauses() {
-        let all = paragraphs(&[
+        let all = words(&[
             p(0.0, 2.0, "Okay, the lens is 3.5"), p(2.1, 4.0, "millimeters wide."), p(4.3, 6.0, "It works."),
             p(9.0, 11.0, "And then"), p(15.0, 17.0, "nothing."), p(17.5, 18.0, "Really?"),
         ]);
-        let text: Vec<Vec<&str>> = all.iter().map(|p| p.iter().map(|s| s.text.as_str()).collect()).collect();
-        assert_eq!(text, [vec!["Okay, the lens is 3.5 millimeters wide.", "It works."], vec!["And then nothing.", "Really?"]]);
+        assert_eq!(texts(&all), [vec!["Okay, the lens is 3.5 millimeters wide.", "It works."], vec!["And then nothing.", "Really?"]]);
         // Someone who never pauses still gets paragraphs.
         let long: Vec<Piece> = (0..60).map(|i| p(i as f64 * 5.0, i as f64 * 5.0 + 4.5, "This is a sentence of about sixty letters, give or take some.")).collect();
-        assert!((3..=8).contains(&paragraphs(&long).len()), "{}", paragraphs(&long).len());
-        assert!(paragraphs(&[]).is_empty());
+        assert!((3..=8).contains(&words(&long).len()), "{}", words(&long).len());
+        assert!(words(&[]).is_empty());
+    }
+
+    #[test]
+    fn screenshots_stand_between_the_sentences_they_were_taken_in() {
+        let said = [p(0.0, 2.0, "One."), p(2.2, 6.0, "Two."), p(6.2, 8.0, "Three.")];
+        let all = paragraphs(&said, &[shot(9.0, "end"), shot(5.0, "late in two"), shot(2.5, "early in two"), shot(5.5, "again")]);
+        assert_eq!(texts(&all), [vec!["One."], vec!["early in two.png"], vec!["Two."], vec!["late in two.png"], vec!["again.png"], vec!["Three."], vec!["end.png"]]);
+
+        // While recording they're under it, in order, whatever else is typed there.
+        let shots = [shot(2.5, "S 1"), shot(5.0, "S 2"), shot(9.0, "S 3"), shot(9.5, "S 4")];
+        let mut note = "Before.\n\n![R](attachments/R.mp3)\nTyped.\n".to_string();
+        for i in 0..4 { note = with_shot(&note, "Work/attachments/R.mp3", &shots[..i], &format!("attachments/S%20{}.png", i + 1)); }
+        assert_eq!(note, "Before.\n\n![R](attachments/R.mp3)\n\n![](attachments/S%201.png)\n\n![](attachments/S%202.png)\n\n![](attachments/S%203.png)\n\n![](attachments/S%204.png)\n\nTyped.\n");
+        // One was deleted and one moved by the time the words are there.
+        let note = note.replace("![](attachments/S%202.png)\n\n", "").replace("![](attachments/S%204.png)\n\nTyped.", "Typed ![](attachments/S%204.png).");
+        let new = insert(&note, "Work/attachments/R.mp3", "R transcript", &paragraphs(&said, &shots)).unwrap();
+        assert_eq!(new, "Before.\n\n![R](attachments/R.mp3)\n\n[[R transcript|Transcript with timecodes]]\n\nOne.\n\n![](attachments/S%201.png)\n\nTwo.\n\nThree.\n\n![](attachments/S%203.png)\n\nTyped ![](attachments/S%204.png).\n");
+        let own = timecoded("Work/A.md", "R transcript", "Work/attachments/R.mp3", &paragraphs(&said, &shots[..1]));
+        assert!(own.ends_with("**0:00** One.\n\n**0:02** ![](../Work/attachments/S%201.png)\n\n**0:02** Two.  \n**0:06** Three.\n"), "{own}");
+        assert_eq!(with_shot("Gone.\n", "R.mp3", &[], "attachments/S.png"), "Gone.\n\n![](attachments/S.png)\n");
     }
 
     #[test]
     fn the_transcript_goes_under_its_recording_and_nothing_else_changes() {
-        let words = paragraphs(&[p(0.0, 1.0, "One."), p(5.0, 6.0, "2. Two.")]);
+        let words = words(&[p(0.0, 1.0, "One."), p(5.0, 6.0, "2. Two.")]);
         let raw = "---\ntopics: [A]\n---\nBefore.\n\n![R 1](attachments/R%201.mp3)\n\nTyped *meanwhile*\n![R 2](attachments/R%202.mp3)\nEnd";
         let link = "[[R 1 transcript|Transcript with timecodes]]";
         let new = insert(raw, "attachments/R 1.mp3", "R 1 transcript", &words).unwrap();
@@ -288,7 +380,7 @@ mod tests {
     fn writing_makes_a_linked_note_that_is_marked_as_a_transcript() {
         let root = temp_library(&[("Work/Plan.md", "![R 1](attachments/R%201.mp3)\n"), ("Other.md", "x\n")]);
         let mut l = Library::load(&root);
-        let words = paragraphs(&[p(0.0, 1.0, "One."), p(1.2, 3.0, "Two."), p(3725.0, 3726.0, "Three.")]);
+        let words = words(&[p(0.0, 1.0, "One."), p(1.2, 3.0, "Two."), p(3725.0, 3726.0, "Three.")]);
         // The note was renamed by another app since.
         let changed = write(&mut l, "Gone.md", "Work/attachments/R 1.mp3", &words).unwrap();
         assert_eq!(changed, ["Transcripts/R 1 transcript.md", "Work/Plan.md"]);

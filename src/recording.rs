@@ -33,6 +33,12 @@ fn with<R>(f: impl FnOnce(&mut Option<Active>) -> R) -> R {
 
 pub fn active() -> bool { with(|a| a.is_some()) }
 
+/// The recording under way, and the time in it. None while it's being saved.
+pub fn current() -> Option<(PathBuf, Plan, f64)> {
+    with(|a| a.as_ref().filter(|a| a.last["state"] == "recording" || a.last["state"] == "paused")
+        .map(|a| (a.dir.clone(), a.plan.clone(), a.last["t"].as_f64().unwrap_or(0.0))))
+}
+
 /// The last status, with the note and file it belongs to.
 fn described(plan: &Plan, status: &Value) -> Value {
     let mut v = if status.is_null() { json!({}) } else { status.clone() };
@@ -96,6 +102,7 @@ fn begin(app: &AppHandle, dir: &Path, plan: Plan) -> Res<Value> {
     std::thread::spawn(move || child.wait()); // no zombie when it ends
     let told = described(&plan, &first);
     with(|a| *a = Some(Active { dir: dir.to_path_buf(), plan, out: Some(stream), last: first }));
+    crate::capture::refresh(app);
     let app = app.clone();
     std::thread::spawn(move || follow(&app, lines));
     Ok(told)
@@ -160,7 +167,7 @@ fn follow(app: &AppHandle, mut lines: impl Iterator<Item = std::io::Result<Strin
             });
             if s.state == Stage::Done { if let Some(t) = &told { transcribe(app, t); } }
             if let Some(t) = told { let _ = app.emit("recording", t); }
-            if ended { return; }
+            if ended { crate::capture::refresh(app); return; }
         }
         // The connection broke without an ending. The recorder may still be there.
         let Some((dir, plan)) = with(|a| a.as_mut().map(|a| { a.out = None; (a.dir.clone(), a.plan.clone()) })) else { return };
@@ -179,6 +186,7 @@ fn follow(app: &AppHandle, mut lines: impl Iterator<Item = std::io::Result<Strin
         let _ = app.emit("recording", described(&plan, &json!({ "state": Stage::Saving, "t": 0, "level": 0, "silent": false, "error": "" })));
         rescue(app, &dir, &plan);
         with(|a| *a = None);
+        crate::capture::refresh(app);
         return;
     }
 }

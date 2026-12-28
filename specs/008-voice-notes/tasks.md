@@ -24,11 +24,12 @@
 
 ## Step 3: Floating bar and screenshots (US3)
 
-- [ ] T016 Floating bar that takes no focus and stays out of captures
-- [ ] T017 Area picker on every screen and display scale
-- [ ] T018 Screenshots into the transcript
-- [ ] T019 Hotkey
-- [ ] T020 Manual pass, then release
+- [x] T016 Floating bar that takes no focus and stays out of captures
+- [x] T017 Area picker on every screen and display scale
+- [x] T018 Screenshots into the transcript
+- [x] T019 Hotkey
+- [ ] T020 Manual pass on macOS and Windows (focus, full-screen apps, two screens at different scales, the
+  permission prompt), then release
 
 ## Step 4: Clips (US4)
 

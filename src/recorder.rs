@@ -423,7 +423,44 @@ pub fn finish(dir: &Path, out: &Path) -> Res<Finished> {
     Ok(Finished { secs, peaks: peaks.iter().map(|v| ((v / max * 100.0) as f64).round() / 100.0).collect() })
 }
 
-/// Where the shape of a recording is kept, for its playbar. Only a picture: it can be deleted.
+/// A screenshot taken while recording: when, and the image's path in the library.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Shot { pub t: f64, pub file: String }
+
+/// The screenshots of a recording, from its session or, once it's finished, from beside its shape.
+pub fn shots(dir: &Path, plan: &Plan) -> Vec<Shot> {
+    match fs::read_to_string(dir.join("events.jsonl")) {
+        Ok(lines) => lines.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|e| e["type"] == "screenshot")
+            .filter_map(|e| serde_json::from_value(e).ok()).collect(),
+        Err(_) => shots_of(&plan.library, &plan.file),
+    }
+}
+pub fn shots_of(library: &Path, file: &str) -> Vec<Shot> {
+    let kept = fs::read(waveform_file(library, file)).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    kept.and_then(|v| serde_json::from_value(v["screenshots"].clone()).ok()).unwrap_or_default()
+}
+
+/// Called by TinyNotes, not the recorder. The recording may have ended while an area was marked.
+pub fn add_shot(dir: &Path, plan: &Plan, shot: &Shot) -> Res<()> {
+    let mut line = json!(shot);
+    line["type"] = json!("screenshot");
+    line["at"] = json!(crate::library::now_ms());
+    if dir.join("session.json").exists() {
+        let mut f = OpenOptions::new().create(true).append(true).open(dir.join("events.jsonl")).map_err(|e| e.to_string())?;
+        f.write_all(format!("{line}\n").as_bytes()).map_err(|e| e.to_string())?;
+    }
+    let shape = waveform_file(&plan.library, &plan.file);
+    if let Some(mut v) = fs::read(&shape).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
+        let mut all = shots_of(&plan.library, &plan.file);
+        if !all.contains(shot) { all.push(shot.clone()); }
+        v["screenshots"] = json!(all);
+        crate::library::atomic_write(&shape, &v.to_string())?;
+    }
+    Ok(())
+}
+
+/// Where the shape of a recording is kept for its playbar, with the times of its screenshots for a
+/// transcript made later. It can be deleted: nothing in the note needs it.
 pub fn waveform_file(library: &Path, file: &str) -> PathBuf {
     let name = file.rsplit('/').next().unwrap_or(file);
     library.join(".tinynotes").join("waveforms").join(format!("{name}.json"))
@@ -435,7 +472,7 @@ fn save(dir: &Path, plan: &Plan) -> Res<f64> {
     let made = finish(dir, &plan.library.join(&plan.file))?;
     let wave = waveform_file(&plan.library, &plan.file);
     let _ = wave.parent().map(fs::create_dir_all);
-    let _ = fs::write(wave, json!({ "secs": made.secs, "peaks": made.peaks }).to_string());
+    let _ = fs::write(wave, json!({ "secs": made.secs, "peaks": made.peaks, "screenshots": shots(dir, plan) }).to_string());
     Ok(made.secs)
 }
 

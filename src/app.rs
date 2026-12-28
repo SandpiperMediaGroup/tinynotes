@@ -141,6 +141,13 @@ pub fn run(background: bool) {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        // What's on the screen, for the window that marks an area of it. From memory: it's never a file.
+        .register_uri_scheme_protocol("screen", |ctx, _| {
+            let found = crate::capture::picture(ctx.webview_label());
+            let status = if found.is_some() { 200 } else { 404 };
+            tauri::http::Response::builder().status(status).header("Content-Type", "image/bmp").body(found.unwrap_or_default()).unwrap()
+        })
         // Hovering the header's maximize button opens Windows 11's snap layouts, as with a system title bar.
         .plugin(tauri_plugin_snap_layout::init().button_id("win-max").build());
     #[cfg(not(windows))]
@@ -153,6 +160,8 @@ pub fn run(background: bool) {
             resolve_link, create_note, save_note, merge_text, set_title, set_note_topics, set_starred, set_color, trash_note, untrash_note, discard_note,
             create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image, resolve_audio,
             crate::recording::start_recording, crate::recording::control_recording, crate::recording::recording_state, crate::recording::microphones, crate::recording::set_microphone,
+            crate::capture::take_screenshot, crate::capture::pick_ready, crate::capture::cancel_screenshot, crate::capture::finish_screenshot,
+            crate::hotkey::record_hotkey, crate::hotkey::set_record_hotkey, show_main,
             transcribe, crate::speech::speech_state, crate::speech::download_model, crate::speech::cancel_download, crate::speech::locate_model, crate::speech::remove_model,
             open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::selfupdate::install_update, crate::otherapps::other_apps, crate::otherapps::open_other_app, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
             crate::clipboard::copy_rich, crate::clipboard::image_data, crate::assistants::ai_access, crate::assistants::set_ai_access, crate::assistants::set_assistant,
@@ -222,10 +231,12 @@ pub fn run(background: bool) {
             crate::agent_stickies::serve(app.handle().clone());
             crate::transcripts::init(app.handle());
             crate::recording::init(app.handle());
+            crate::hotkey::init(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
             let quitting = QUIT_FLUSHED.load(std::sync::atomic::Ordering::SeqCst);
+            if window.label() == "main" && matches!(event, WindowEvent::Focused(_)) { crate::capture::refresh(window.app_handle()); }
             match event {
                 // Closing the main window tucks it away: the Dock (macOS) or the tray brings it back.
                 WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
@@ -319,6 +330,9 @@ fn set_show_tray(app: AppHandle, on: bool) -> Res<()> {
     if let Some(tray) = app.tray_by_id("main") { let _ = tray.set_visible(on); }
     Ok(())
 }
+
+#[tauri::command]
+fn show_main(app: AppHandle) { show(&app); }
 
 pub fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
