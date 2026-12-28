@@ -6,7 +6,8 @@
 //! Prints a line of JSON for each piece of text (`Piece`), `{"progress": 0.4}` as it goes, and at the
 //! end `{"done": true}` or `{"error": "…"}`. TinyNotes knows nothing else about engines.
 //!
-//! `tinynotes-speech --check` only exits: it tells whether this computer can start it at all.
+//! `tinynotes-speech --check` only exits: it tells whether this computer can start it at all. With an
+//! engine and a model folder, it also tells whether that model opens (exit code 0) or not.
 //!
 //! To add an engine: write an `Engine`, add it to `engine`, and add its files to `models.json`. A
 //! realtime engine returns pieces from `accept` as they come, with `last: false` while they may change.
@@ -63,7 +64,10 @@ fn run(file: &Path, engine: &mut dyn Engine, mut say: impl FnMut(serde_json::Val
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.get(1).is_some_and(|a| a == "--check") { return; }
+    if args.get(1).is_some_and(|a| a == "--check") {
+        let bad = args.get(2).zip(args.get(3)).is_some_and(|(name, model)| engine(name, Path::new(model)).is_err());
+        std::process::exit(bad as i32);
+    }
     let mut out = std::io::stdout();
     let mut say = |v: serde_json::Value| {
         // TinyNotes is gone or has cancelled: nobody wants the rest.

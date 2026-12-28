@@ -22,10 +22,29 @@ impl Model {
     fn dir(&self) -> PathBuf { library::data_dir().join("models").join(&self.id) }
     fn size(&self) -> u64 { self.files.iter().map(|f| f.size).sum() }
     /// Files get their final name only once their checksum matched, so the size is enough here.
-    fn installed(&self) -> bool {
+    fn downloaded(&self) -> bool {
         self.files.iter().all(|f| fs::metadata(self.dir().join(&f.name)).is_ok_and(|m| m.len() == f.size))
     }
+    /// The user's own copy, used where it is and never changed.
+    fn located(&self) -> Option<PathBuf> {
+        let dir = PathBuf::from(fs::read_to_string(located_file()).ok()?.trim_end_matches(['\r', '\n']));
+        self.is_in(&dir).then_some(dir)
+    }
+    /// Where the files are, if they're all there.
+    fn place(&self) -> Option<PathBuf> { self.located().or_else(|| self.downloaded().then(|| self.dir())) }
+    /// Whether `dir` has a version of this model. Versions differ by a few percent in size; other
+    /// models with the same file names (Parakeet v2) have a much shorter list of words.
+    fn is_in(&self, dir: &Path) -> bool {
+        self.files.iter().all(|f| fs::metadata(dir.join(&f.name)).is_ok_and(|m| m.is_file() && m.len() > f.size / 2))
+    }
+    /// `dir`, or a folder right inside it, that has the model.
+    fn find(&self, dir: &Path) -> Option<PathBuf> {
+        let inside = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+        std::iter::once(dir.to_path_buf()).chain(inside).find(|d| self.is_in(d))
+    }
 }
+
+fn located_file() -> PathBuf { library::data_dir().join("speech-model") }
 
 /// The model in use: the first in the table, until there's a choice to make.
 fn model() -> Model {
@@ -56,13 +75,14 @@ fn command(helper: &Path) -> Command {
     c
 }
 
-pub fn ready() -> bool { helper().is_some() && model().installed() }
+pub fn ready() -> bool { helper().is_some() && model().place().is_some() }
 
 /// Transcribes a recording. `progress` hears a number from 0 to 1, and stops the work with false.
 pub fn transcribe(file: &Path, mut progress: impl FnMut(f64) -> bool) -> Res<Vec<Piece>> {
     let model = model();
+    let place = model.place().ok_or("The speech model can’t be found.")?;
     let mut child = command(&helper().ok_or("This computer can’t make transcripts.")?)
-        .arg(file).arg(&model.engine).arg(model.dir()).stdout(Stdio::piped()).spawn().map_err(|e| format!("The transcript couldn’t be started: {e}"))?;
+        .arg(file).arg(&model.engine).arg(place).stdout(Stdio::piped()).spawn().map_err(|e| format!("The transcript couldn’t be started: {e}"))?;
     let mut pieces = Vec::new();
     let mut end = Err("The transcript stopped before it was done.".to_string());
     for line in BufReader::new(child.stdout.take().unwrap()).lines().map_while(Result::ok) {
@@ -89,7 +109,8 @@ fn with<R>(f: impl FnOnce(&mut Download) -> R) -> R { f(&mut DOWNLOAD.lock().unw
 pub fn speech_state() -> Value {
     let m = model();
     let (running, have, error) = with(|d| (d.running, d.have, d.error.clone()));
-    json!({ "available": helper().is_some(), "installed": m.installed(), "name": m.name, "size": m.size(),
+    let located = m.located().map(|d| d.file_name().map_or_else(|| d.display().to_string(), |n| n.to_string_lossy().into_owned()));
+    json!({ "available": helper().is_some(), "installed": located.is_some() || m.downloaded(), "located": located, "name": m.name, "size": m.size(),
         "downloading": running, "progress": have as f64 / m.size() as f64, "error": error })
 }
 
@@ -121,8 +142,37 @@ pub fn cancel_download(app: AppHandle) {
     crate::transcripts::forget_waiting(&app);
 }
 
+/// Asks for a folder that has the model already, and uses it from there. False if none was chosen.
+#[tauri::command]
+pub async fn locate_model(app: AppHandle, window: tauri::WebviewWindow) -> Res<bool> {
+    use tauri_plugin_dialog::DialogExt;
+    let m = model();
+    let mut dialog = app.dialog().file().set_title(format!("Choose the folder with {}", m.name)).set_parent(&window);
+    // Handy is an app many people have this model from.
+    if let Some(d) = dirs::data_dir().map(|d| d.join("com.pais.handy").join("models")).filter(|d| d.is_dir()) { dialog = dialog.set_directory(d); }
+    let Some(dir) = dialog.blocking_pick_folder().and_then(|p| p.into_path().ok()) else { return Ok(false) };
+    let found = m.find(&dir).ok_or_else(|| {
+        let names: Vec<&str> = m.files.iter().map(|f| f.name.as_str()).collect();
+        format!("That folder doesn’t have {}. It needs these files: {}.", m.name, names.join(", "))
+    })?;
+    let helper = helper().ok_or("This computer can’t make transcripts.")?;
+    let opens = command(&helper).arg("--check").arg(&m.engine).arg(&found).status().is_ok_and(|s| s.success());
+    if !opens { return Err(format!("The {} files in that folder can’t be opened. They may be damaged.", m.name)); }
+    library::atomic_write(&located_file(), &found.to_string_lossy())?;
+    with(|d| d.error.clear());
+    tell(&app);
+    crate::transcripts::wake();
+    Ok(true)
+}
+
+/// Deletes the downloaded model, or stops using the user's own copy, which stays.
 #[tauri::command]
 pub fn remove_model(app: AppHandle) -> Res<()> {
+    if model().located().is_some() {
+        fs::remove_file(located_file()).map_err(|e| e.to_string())?;
+        tell(&app);
+        return Ok(());
+    }
     let dir = model().dir();
     if dir.exists() { fs::remove_dir_all(dir).map_err(|e| format!("The speech model couldn’t be removed: {e}"))?; }
     tell(&app);
@@ -238,6 +288,23 @@ mod tests {
         assert!(asked.recv().unwrap() >= 300_000, "went on from there");
         assert_eq!(fs::read(dir.join("a.onnx")).unwrap(), data);
         fetch("http://127.0.0.1:1/", &file(&sha256), &dir, &mut |_| true).unwrap(); // already here: no network
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_with_the_model_is_found() {
+        let file = |name: &str, size| ModelFile { name: name.into(), size, sha256: String::new() };
+        let m = Model { id: "m".into(), name: "M".into(), engine: "e".into(), base: String::new(), files: vec![file("vocab.txt", 100), file("a.onnx", 1000)] };
+        let dir = std::env::temp_dir().join(format!("tn-locate-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("older")).unwrap();
+        fs::write(dir.join("older/a.onnx"), [0; 1100]).unwrap();
+        assert_eq!(m.find(&dir), None, "a file is missing");
+        fs::write(dir.join("older/vocab.txt"), [0; 9]).unwrap();
+        assert_eq!(m.find(&dir), None, "another model's words");
+        fs::write(dir.join("older/vocab.txt"), [0; 98]).unwrap();
+        assert_eq!(m.find(&dir), Some(dir.join("older")));
+        assert_eq!(m.find(&dir.join("older")), Some(dir.join("older")));
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -111,7 +111,7 @@ const TinyRecorder = (() => {
   let speech = null; // whether this computer can make them, and the speech model's download
   const percent = n => `${Math.floor((n || 0) * 100)}%`;
   const megabytes = n => `${Math.round(n / 1e7) * 10} MB`;
-  /** What to say under a playbar: { text, bar, act: [label, run], no }, or null for nothing. */
+  /** What to say under a playbar: { text, bar, act: [label, run], other: [label, run], no }, or null for nothing. */
   function transcriptRow(rec, note) {
     if (!speech?.available || state.note?.readOnly) return null;
     const job = rec.transcript?.state, target = rec.target;
@@ -121,27 +121,31 @@ const TinyRecorder = (() => {
         if (!speech.installed) await invoke('download_model');
       } catch (err) { notice(String(err), true); }
     };
+    const locate = ['Locate…', async () => {
+      try { if (await invoke('locate_model')) await invoke('transcribe', { note, target }); }
+      catch (err) { notice(String(err), true); }
+    }];
     if (job === 'working') return { text: `Transcribing, ${percent(rec.transcript.progress)}`, bar: rec.transcript.progress };
     if (job === 'waiting' && speech.installed) return { text: live ? 'Transcribing after this recording' : 'Transcribing…', bar: 0 };
     if (rec.hasTranscript) return null;
     if (job === 'failed') return { text: rec.transcript.error, act: ['Try again', ask] };
     if (speech.downloading) return job !== 'waiting' ? null
       : { text: `Downloading speech model, ${percent(speech.progress)}`, bar: speech.progress, act: ['Cancel', () => invoke('cancel_download')] };
-    if (job === 'waiting' && speech.error) return { text: speech.error, act: ['Try again', ask], no: () => invoke('cancel_download') };
+    if (job === 'waiting' && speech.error) return { text: speech.error, act: ['Try again', ask], other: locate, no: () => invoke('cancel_download') };
     if (!rec.recorded || stickyPath) return null;
     if (speech.installed) return { text: 'No transcript yet.', act: ['Transcribe', ask] };
     if (store.get('noTranscripts', false)) return null;
-    return { text: 'Get a transcript, written on this computer.', act: [`Download speech model, ${megabytes(speech.size)}`, ask],
+    return { text: 'Get a transcript.', act: [`Download speech model, ${megabytes(speech.size)}`, ask], other: locate,
       no: () => { store.set('noTranscripts', true); updateAll(); } };
   }
   /** Draws that row after `el`, and keeps it up to date. */
   function transcriptUnder(el, rec, note) {
-    let row = null, shown = '', act = null, no = null;
+    let row = null, shown = '', act = null, other = null, no = null;
     return () => {
       const want = transcriptRow(rec, note);
       if (!want) { row?.remove(); row = null; shown = ''; return; }
-      act = want.act?.[1]; no = want.no;
-      const kind = JSON.stringify([want.act?.[0], want.bar != null, !!no]);
+      act = want.act?.[1]; other = want.other?.[1]; no = want.no;
+      const kind = JSON.stringify([want.act?.[0], want.other?.[0], want.bar != null, !!no]);
       if (!row || shown !== kind) {
         shown = kind;
         const fresh = make('rec-more');
@@ -152,6 +156,7 @@ const TinyRecorder = (() => {
         fresh.append(text);
         if (want.bar != null) { const track = make('rec-track'); track.append(document.createElement('i')); fresh.append(track); }
         if (want.act) fresh.append(button('rec-button', '', M.esc(want.act[0]), () => act()));
+        if (want.other) fresh.append(button('rec-button', '', M.esc(want.other[0]), () => other()));
         if (no) fresh.append(button('rec-icon', 'Not now', icon('M7 7l10 10M17 7L7 17'), () => no()));
         if (row) row.replaceWith(fresh); else el.after(fresh);
         row = fresh;

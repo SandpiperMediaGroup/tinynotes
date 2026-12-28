@@ -178,7 +178,7 @@ const files = {
     assert.equal(await page.locator('.row', { hasText: 'transcript' }).count(), 0, 'transcripts stay out of All Notes');
     assert.equal(await page.locator('.nav-row[data-view="recent"] .n').textContent(), '2');
     await row(page, 'Home').click();
-    await more.getByText('Get a transcript, written on this computer.').waitFor();
+    await more.getByText('Get a transcript.').waitFor();
     await page.waitForTimeout(300); // faded in
     await page.screenshot({ path: path.join(out, 'transcript-offer.png') });
     await more.getByRole('button', { name: 'Download speech model, 660 MB' }).click();
@@ -211,6 +211,16 @@ const files = {
     await page.keyboard.press('End');
     await page.keyboard.type(' Yes');
     await until(page, () => testState.files['Home.md'].raw.includes('After it. Yes\n'));
+    // A copy of the model that's already on the computer.
+    await speech({ installed: false });
+    await page.evaluate(() => { testState.locateError = 'That folder doesn’t have Parakeet v3.'; });
+    const asked = await calls('transcribe');
+    await more.getByRole('button', { name: 'Locate…' }).click();
+    await page.locator('#notice').getByText('That folder doesn’t have').waitFor();
+    assert.equal(await calls('transcribe'), asked);
+    await page.evaluate(() => { testState.locateError = null; });
+    await more.getByRole('button', { name: 'Locate…' }).click();
+    await until(page, n => testState.calls.filter(c => c.cmd === 'transcribe').length === n + 1, asked);
     // "Not now" is for good; Settings still has the download.
     await speech({ installed: false });
     await more.getByRole('button', { name: 'Not now' }).click();

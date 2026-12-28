@@ -56,6 +56,11 @@ const sample = { topics: [], icons: {}, files: { 'A.md': { ago: 1000, raw: 'Hell
     await page.selectOption('#microphone', { label: 'Studio microphone' });
     assert.deepEqual(await page.evaluate(() => testState.calls.find(c => c.cmd === 'set_microphone').a), { id: 'a' });
     assert.equal(await page.textContent('#speech-status'), 'Parakeet v3, 660 MB');
+    await page.click('#speech-locate');
+    await page.getByText('Parakeet v3, from “parakeet-v3-int8”').waitFor();
+    assert.equal(await page.textContent('#speech-action'), 'Stop using');
+    assert.equal(await page.isVisible('#speech-locate'), false);
+    await page.evaluate(() => testState.fire('speech', Object.assign(testState.speech, { installed: false, located: null })));
     await page.click('#speech-action');
     const speech = s => page.evaluate(s => testState.fire('speech', Object.assign(testState.speech, s)), s);
     await speech({ downloading: true, progress: .5 });

@@ -15,7 +15,7 @@ This is a separate test copy of TinyNotes. Its notes are in the "TinyNotes Test 
 
 - [ ] Click the microphone at the top of a note and allow the microphone if asked
 - [ ] Talk, pause, go on, stop, then play it back
-- [ ] Accept the transcript offer (it downloads a speech model the first time)
+- [ ] Get a transcript: click Locate… to use a speech model you already have, or download it (660 MB)
 - [ ] Unplug the microphone while recording
 - [ ] Record something long, up to 45 minutes
 

@@ -18,7 +18,7 @@ for (const [id, get, set] of [["show-tray", "get_show_tray", "set_show_tray"], [
 }
 // Recording: which microphone, and the speech model transcripts need.
 {
-  const mic = $("microphone"), status = $("speech-status"), action = $("speech-action"), problem = $("recording-error");
+  const mic = $("microphone"), status = $("speech-status"), action = $("speech-action"), locate = $("speech-locate"), problem = $("recording-error");
   const failed = err => { problem.textContent = String(err || ""); problem.hidden = !err; };
   invoke("microphones").then(({ chosen, all }) => {
     for (const m of all) mic.add(new Option(m.name, m.id));
@@ -30,12 +30,14 @@ for (const [id, get, set] of [["show-tray", "get_show_tray", "set_show_tray"], [
   mic.onchange = () => invoke("set_microphone", { id: mic.value || null }).then(() => { before = mic.value; failed(""); }, err => { mic.value = before; failed(err); });
   const showSpeech = s => {
     const name = `${s.name}, ${Math.round(s.size / 1e7) * 10} MB`;
-    status.textContent = !s.available ? "Not available on this computer" : s.downloading ? `Downloading, ${Math.floor(s.progress * 100)}%` : name;
+    status.textContent = !s.available ? "Not available on this computer" : s.downloading ? `Downloading, ${Math.floor(s.progress * 100)}%` : s.located ? `${s.name}, from “${s.located}”` : name;
     action.hidden = !s.available;
-    action.textContent = s.downloading ? "Cancel" : s.installed ? "Remove" : "Download";
+    action.textContent = s.downloading ? "Cancel" : s.located ? "Stop using" : s.installed ? "Remove" : "Download";
     action.onclick = () => invoke(s.downloading ? "cancel_download" : s.installed ? "remove_model" : "download_model").then(() => failed(""), failed);
+    locate.hidden = !s.available || s.downloading || s.installed;
     if (!s.downloading) failed(s.error);
   };
+  locate.onclick = () => { failed(""); invoke("locate_model").catch(failed); };
   invoke("speech_state").then(showSpeech).catch(() => {});
   window.__TAURI__.event.listen("speech", e => showSpeech(e.payload));
 }
