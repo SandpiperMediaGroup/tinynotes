@@ -34,6 +34,7 @@ if "--screen" in sys.argv:
             print(name, "average", sum(f) / len(f))
             for y in range(10, 300, 40):
                 print("  ", *("%02x%02x%02x" % tuple(f[(y * 500 + x) * 3:][:3]) for x in range(20, 500, 60)))
+        assert sum(still) / len(still) > 40, "scripts/colors.swift isn't on the screen"
         off = sum(abs(a - b) for a, b in zip(frame, still)) / len(still)
         assert off < 12, f"the clip is {off} away from the screenshot"
 print("clips: ok")
