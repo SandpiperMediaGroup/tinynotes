@@ -15,7 +15,7 @@ look and behave like it: same themes, header menu, sizes, sticky notes and agent
   `otherapps.rs` ("Our other apps" in About), `starcard.rs` (when the "Star on GitHub" card shows). `selfupdate.rs`, `otherapps.rs`, `starcard.rs`, `ui/about.js`, `ui/star-card.js` and
   `scripts/updater-manifest.py` are shared word for word with TinyTasks: change both copies.
 - **Vanilla JavaScript UI** in `ui/` with no build step. `app.js` runs the main window, `cm-editor.js` is
-  the editor (CodeMirror drawn as rich text), `recorder.js` draws recorder bars and playbars (`recorder-bar.js` is the part `bar.html` shares), `pick.html` marks a screenshot's area, `cm-rich.js` keeps hidden Markdown symbols whole while typing, deleting and formatting, `markdown.js` renders Markdown, and `clipboard.js` turns it into HTML for copying.
+  the editor (CodeMirror drawn as rich text), `recorder.js` draws recorder bars and playbars (`recorder-bar.js` is the part `bar.html` shares), `pick.html` marks a screenshot's area, `blocks.js` moves and removes blocks with the handle beside them, `cm-rich.js` keeps hidden Markdown symbols whole while typing, deleting and formatting, `markdown.js` renders Markdown, and `clipboard.js` turns it into HTML for copying.
   `settings.html`, `basics.html` and `welcome.html` (the first-start guide) are their own windows.
   `ui/vendor/codemirror.js` is a committed bundle; rebuild it with `npm run build:codemirror` only
   when changing `ui-src/`.
@@ -55,6 +55,7 @@ node scripts/rich-smoke.cjs                  # typing, deleting and formatting a
 node scripts/panes-smoke.cjs                 # sidebar/list toggling, resizing, narrow windows
 node scripts/images-smoke.cjs                # image embeds, pasting images
 node scripts/recording-smoke.cjs              # voice notes: microphone button, recorder bar, playbar, transcripts
+node scripts/blocks-smoke.cjs                 # the handle beside blocks: moving, duplicating, removing, removed recordings
 node scripts/capture-smoke.cjs                # the recording bar over other apps, the screenshot picker
 node scripts/titlebar-smoke.cjs              # Windows/Linux title bar: menu button, window buttons
 node scripts/copy-smoke.cjs                  # copying as rich text, sticky note copy and collapse

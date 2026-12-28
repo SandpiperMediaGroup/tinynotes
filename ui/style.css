@@ -622,6 +622,16 @@ body.no-folder #onboard { background: var(--bg); }
 .editor .embed-img, .editor .embed-img-block { display: block; max-width: 100%; padding: 0; border: 0; background: none; font-size: inherit; }
 .editor .embed-img { display: inline-block; vertical-align: top; }
 
+/* The handle beside a block (blocks.js): drag it to move the block, click it for a menu. */
+#block-handle { position: fixed; z-index: 6; display: grid; place-items: center; width: 20px; height: 24px; border-radius: 5px; color: var(--muted); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; animation: rec-in .12s ease-out; }
+#block-handle[hidden], .block-line[hidden] { display: none; }
+#block-handle svg { width: 17px; height: 17px; fill: currentColor; stroke: none; }
+#block-handle:hover, #block-handle[aria-expanded="true"] { background: var(--bg-hover); color: var(--ink); }
+:is(.sticky-note, .compact) #block-handle { width: 13px; }
+.block-dragging, .block-dragging * { cursor: grabbing !important; }
+.block-ghost { position: fixed; z-index: 20; max-height: 220px; overflow: hidden; padding: 2px 10px; border-radius: 9px; background: var(--bg); box-shadow: var(--shadow); opacity: .82; pointer-events: none; }
+.block-shade { position: fixed; z-index: 5; background: var(--bg); opacity: .65; pointer-events: none; }
+.block-line { position: fixed; z-index: 21; height: 3px; border-radius: 2px; background: var(--accent); pointer-events: none; }
 /* Voice notes: the bar a recording shows in its note, while it runs and afterwards (recorder.js) */
 .editor .embed-rec { display: inline-block; width: 100%; vertical-align: top; padding: 6px 0; border: 0; background: none; font-size: inherit; }
 .note-rec { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 12px 0 9px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--bg-hover) 45%, var(--bg)); color: var(--ink); font: 12.5px/1 system-ui, -apple-system, "Segoe UI", sans-serif; white-space: nowrap; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }

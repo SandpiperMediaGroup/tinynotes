@@ -161,6 +161,8 @@ const TinyRecorder = (() => {
     const note = state.note?.path, name = fileName(el.dataset.ref);
     const found = note ? await invoke('resolve_audio', { note, target: el.dataset.ref }).catch(() => null) : null;
     if (!el.isConnected || state.note?.path !== note) return;
+    // Its line was removed and is back, with an undo: so is the file.
+    if (!found && await window.TinyBlocks?.restore(name)) return playbar(el);
     if (live && here() && name === fileName(live.file)) return recorderBar(el);
     if (!found) {
       el.className = 'note-rec rec-missing';
@@ -341,6 +343,10 @@ const TinyRecorder = (() => {
   new MutationObserver(() => scan($('note'))).observe($('note'), { childList: true, subtree: true });
   scan($('note')); header();
 
-  return { get live() { return !!live; }, header, playFrom, toggle: () => live ? send('stop') : start() };
+  /** Its recording is being removed. */
+  function stopPlaying(path) { if (path && playing?.path === path) { player.pause(); player.removeAttribute('src'); playing = null; } }
+  const isLive = name => !!live && here() && fileName(live.file) === name;
+
+  return { get live() { return !!live; }, isLive, stopPlaying, redraw, header, playFrom, toggle: () => live ? send('stop') : start() };
 })();
 window.TinyRecorder = TinyRecorder;

@@ -1721,6 +1721,10 @@
             f.dirtyFrom = tr.changes.mapPos(start, 1);
           }
           view.update([tr]);
+          if (tr.docChanged) {
+            this.lastEdit = tr;
+            if (this.watching) this.watching.undo = this.watching.undo.map(tr.changes);
+          }
           this.trackSlash(tr);
           if (tr.docChanged && !this.loading) this.changed();
           if (tr.docChanged) this.opts.onText?.();
@@ -1914,6 +1918,7 @@
 
     load(body, title, opts = {}) {
       this.flushTimer();
+      this.watching = null;
       this.readOnly = !!opts.readOnly;
       this.closeSlash();
       this.prefix = this.prefixFor(body, title);
@@ -1988,6 +1993,26 @@
         // (and undo of what was typed here) between them alone.
         this.view.dispatch({ changes: textChanges(cur, next), annotations: Transaction.addToHistory.of(false) });
       } finally { this.loading = false; }
+    }
+
+    /** The whole text, as one edit that can be undone. Only what differs is touched. */
+    rewrite(next) {
+      const { state } = this.view, cur = state.doc.toString();
+      if (cur !== next) this.view.dispatch({ changes: textChanges(cur, next), userEvent: 'move.block' });
+    }
+
+    /** For an Undo button: `back()` takes the last edit back, wherever typing has moved it to since.
+     * False when another note's text is here by now. */
+    undoable() {
+      const last = this.lastEdit;
+      this.watching = last && { undo: last.changes.invert(last.startState.doc) };
+      const mine = this.watching;
+      return { before: last?.startState.doc.toString(), back: () => {
+        if (!mine || this.watching !== mine) return false;
+        this.watching = null;
+        this.view.dispatch({ changes: mine.undo, userEvent: 'undo.block' });
+        return true;
+      } };
     }
 
     /** Markdown mode shows syntax on the caret's lines; rich text never does. */

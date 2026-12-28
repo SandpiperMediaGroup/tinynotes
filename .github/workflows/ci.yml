@@ -91,6 +91,8 @@ jobs:
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/images-smoke.cjs
       - name: Voice notes smoke test
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/recording-smoke.cjs
+      - name: Moving and removing blocks smoke test
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/blocks-smoke.cjs
       - name: Recording bar and screenshot picker smoke test
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/capture-smoke.cjs
       - name: Panes and narrow layout smoke test
@@ -109,4 +111,5 @@ jobs:
             artifacts/images-smoke/
             artifacts/recording-smoke/
             artifacts/capture-smoke/
+            artifacts/blocks-smoke/
           retention-days: 14

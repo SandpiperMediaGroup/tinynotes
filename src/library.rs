@@ -65,6 +65,10 @@ pub fn lock() -> Res<fs::File> {
 
 // ---- paths ----
 
+/// Something moved to `.trash/`: where it is in there, and where it was.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Trashed { pub trashed: String, pub path: String }
+
 /// A note path from the window or an agent: relative, `/`-separated, ending in `.md`, inside the
 /// library, not in a hidden folder.
 pub fn check_rel(rel: &str) -> Res<()> {
@@ -82,6 +86,18 @@ pub fn check_rel(rel: &str) -> Res<()> {
 /// new notes can be written.
 fn abs(root: &Path, rel: &str) -> Res<PathBuf> {
     check_rel(rel)?;
+    abs_in(root, rel)
+}
+
+/// The same for a recording.
+fn abs_audio(root: &Path, rel: &str) -> Res<PathBuf> {
+    let ok = crate::images::is_audio(rel) && !rel.contains('\\')
+        && Path::new(rel).components().all(|c| matches!(c, Component::Normal(n) if !n.to_string_lossy().starts_with('.')));
+    if !ok { return Err(format!("{rel} isn't a recording in the library.")); }
+    abs_in(root, rel)
+}
+
+fn abs_in(root: &Path, rel: &str) -> Res<PathBuf> {
     let parts: Vec<&str> = rel.split('/').collect();
     let mut p = root.to_path_buf();
     for (i, part) in parts.iter().enumerate() {
@@ -910,6 +926,44 @@ impl Library {
         Ok(back)
     }
 
+    /// Moves a recording and its transcript to `.trash/`, and says where they went in there, for
+    /// `untrash_recording`. While any note still has the recording or links to the transcript, both stay.
+    pub fn trash_recording(&mut self, file: &str) -> Res<Vec<Trashed>> {
+        self.refresh();
+        let from = abs_audio(&self.root, file)?;
+        let name = crate::transcripts::name_for(file);
+        let own = self.notes.iter().find(|n| n.transcript && stem(&n.path) == name).map(|n| n.path.clone());
+        let link = format!("[[{name}").to_lowercase();
+        if self.notes.iter().any(|n| Some(&n.path) != own.as_ref() && (crate::transcripts::has_recording(&n.body, file) || n.body.to_lowercase().contains(&link))) { return Ok(vec![]); }
+        let mut out = Vec::new();
+        if from.exists() {
+            let _l = lock()?;
+            let (at, ext) = file.rsplit_once('.').unwrap_or((file, ""));
+            let bin = self.root.join(".trash");
+            let to = (1..).map(|i| if i == 1 { file.to_string() } else { format!("{at} {i}.{ext}") }).find(|p| !bin.join(p).exists()).unwrap_or_default();
+            if let Some(d) = bin.join(&to).parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+            fs::rename(&from, bin.join(&to)).map_err(|e| format!("The recording couldn't be moved to the trash: {e}"))?;
+            out.push(Trashed { trashed: to, path: file.to_string() });
+        }
+        if let Some(path) = own { out.push(Trashed { trashed: self.trash(&path)?, path }); }
+        Ok(out)
+    }
+
+    /// Puts back what `trash_recording` moved. Nothing that has taken a place since is replaced.
+    pub fn untrash_recording(&mut self, items: &[Trashed]) -> Res<()> {
+        for t in items {
+            if is_md(&t.path) { self.untrash(&t.trashed, &t.path)?; continue; }
+            let _l = lock()?;
+            let (from, to) = (abs_audio(&self.root.join(".trash"), &t.trashed)?, abs_audio(&self.root, &t.path)?);
+            if !from.exists() { return Err("That recording isn't in the trash any more.".into()); }
+            if to.exists() { return Err("Another recording has that name now, so this one stays in the trash.".into()); }
+            if let Some(d) = to.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+            fs::rename(&from, &to).map_err(|e| e.to_string())?;
+        }
+        self.refresh();
+        Ok(())
+    }
+
     /// Removes a new note that was left without a title or text. Only a note that is still as
     /// `create` made it, and still at `expected`, goes; anything else stays. True when it's gone.
     pub fn discard_empty(&mut self, rel: &str, expected: &str) -> Res<bool> {
@@ -1250,6 +1304,27 @@ pub mod tests {
         lib.trash(&rel3).unwrap();
         assert!(root.join(".trash/Groceries.md").exists());
         assert!(lib.get(&rel3).is_none());
+    }
+
+    #[test]
+    fn a_removed_recording_goes_to_the_trash_with_its_transcript() {
+        let root = temp_library(&[("A.md", "![R](Recordings/R.mp3)\n"), ("B.md", "x\n"), ("Recordings/R transcript.md", "---\ntranscript: true\n---\n![R](R.mp3)\n")]);
+        fs::write(root.join("Recordings/R.mp3"), "sound").unwrap();
+        let mut l = Library::load(&root);
+        assert!(l.trash_recording("Recordings/R.mp3").unwrap().is_empty(), "a note still has it");
+        fs::write(root.join("A.md"), "\n").unwrap();
+        fs::write(root.join("B.md"), "See [[R transcript|this]].\n").unwrap();
+        assert!(l.trash_recording("Recordings/R.mp3").unwrap().is_empty(), "a note links to its transcript");
+        fs::write(root.join("B.md"), "x\n").unwrap();
+        fs::create_dir_all(root.join(".trash/Recordings")).unwrap();
+        fs::write(root.join(".trash/Recordings/R.mp3"), "older").unwrap();
+        let gone = l.trash_recording("Recordings/R.mp3").unwrap();
+        assert_eq!(gone.iter().map(|t| t.trashed.as_str()).collect::<Vec<_>>(), ["Recordings/R 2.mp3", "Recordings/R transcript.md"]);
+        assert!(!root.join("Recordings/R.mp3").exists() && l.get("Recordings/R transcript.md").is_none());
+        l.untrash_recording(&gone).unwrap();
+        assert_eq!(fs::read_to_string(root.join("Recordings/R.mp3")).unwrap(), "sound");
+        assert!(l.get("Recordings/R transcript.md").is_some());
+        for bad in ["../R.mp3", ".trash/R.mp3", "/tmp/R.mp3", "A.md"] { assert!(l.trash_recording(bad).is_err(), "{bad}"); }
     }
 
     #[test]

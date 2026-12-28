@@ -69,6 +69,11 @@ pub fn forget_waiting(app: &AppHandle) {
     for job in waiting() { let _ = fs::remove_file(job_file(&job)); tell(app, &job, "", 0.0, ""); }
 }
 
+/// The recording was removed.
+pub fn forget(app: &AppHandle, file: &str) {
+    for job in waiting().into_iter().filter(|j| j.file == file) { let _ = fs::remove_file(job_file(&job)); tell(app, &job, "", 0.0, ""); }
+}
+
 /// The note got a new path.
 pub fn renamed(old: &str, new: &str) {
     for mut job in waiting() {
@@ -105,6 +110,7 @@ pub fn init(app: &AppHandle) {
 fn work(app: &AppHandle, job: &Job) -> Res<()> {
     tell(app, job, "working", 0.0, "");
     let pieces = speech::transcribe(&job.library.join(&job.file), |p| { tell(app, job, "working", p, ""); true })?;
+    if !job.library.join(&job.file).exists() { return Ok(()); } // removed meanwhile
     let paragraphs = paragraphs(&pieces, &crate::recorder::shots_of(&job.library, &job.file));
     if !paragraphs.iter().any(|p| matches!(p, Part::Words(_))) { return Err("No words were heard in this recording.".into()); }
     // It may have been renamed while the words were being written.
@@ -201,6 +207,8 @@ fn embed_line(text: &str, file: &str) -> Option<(usize, usize)> {
     }
     None
 }
+
+pub fn has_recording(text: &str, file: &str) -> bool { embed_line(text, file).is_some() }
 
 /// The screenshots standing right under the recording since they were taken: where they end, and
 /// each one's file and line.
