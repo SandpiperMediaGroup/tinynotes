@@ -234,13 +234,17 @@ const files = {
     await page.evaluate(() => { testState.locateError = null; });
     await more.getByRole('button', { name: 'Locate…' }).click();
     await until(page, n => testState.calls.filter(c => c.cmd === 'transcribe').length === n + 1, asked);
-    // "Not now" is for good; Settings still has the download.
+    // Closing it is for this recording only; another one offers it again.
     await speech({ installed: false });
-    await more.getByRole('button', { name: 'Not now' }).click();
+    await more.getByRole('button', { name: 'Close' }).click();
     await row(page, 'Plan').click();
     await row(page, 'Home').click();
     await page.locator('.rec-play').waitFor();
     assert.equal(await more.count(), 0);
+    await page.evaluate(() => { testState.audio['Recording A.mp3'].file = 'Recordings/Another.mp3'; });
+    await row(page, 'Plan').click();
+    await row(page, 'Home').click();
+    await more.getByText('Get a transcript.').waitFor();
 
     // The transcript's own note: search finds it, a time plays from there, the sentence is marked.
     await page.evaluate(() => { testState.audio['Recording A.mp3'].hasTranscript = true; });
