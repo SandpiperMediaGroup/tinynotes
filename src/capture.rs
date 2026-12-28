@@ -56,7 +56,8 @@ fn look(app: &AppHandle) {
 fn open(app: &AppHandle) -> Res<()> {
     let w = WebviewWindowBuilder::new(app, BAR, WebviewUrl::App("bar.html".into()))
         .title("TinyNotes recording").inner_size(WIDTH, HEIGHT)
-        .resizable(cfg!(target_os = "linux")) // GTK makes a fixed window at least 200 high.maximizable(false).minimizable(false)
+        // GTK makes a fixed window at least 200 high.
+        .resizable(cfg!(target_os = "linux")).maximizable(false).minimizable(false)
         .decorations(false).shadow(true).always_on_top(true).visible_on_all_workspaces(true).skip_taskbar(true)
         .focusable(false).focused(false).accept_first_mouse(true).content_protected(true).visible(false)
         .disable_drag_drop_handler().build().map_err(|e| e.to_string())?;
