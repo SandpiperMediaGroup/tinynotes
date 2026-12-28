@@ -82,7 +82,26 @@ const TinyRecorder = (() => {
     if (!player.paused) frame = requestAnimationFrame(tick);
   }
   for (const e of ['play', 'pause', 'seeked', 'ended', 'loadedmetadata']) player.addEventListener(e, tick);
-  player.addEventListener('error', () => { if (playing) { playing = null; updateAll(); notice('This recording can’t be played.', true); } });
+  player.addEventListener('error', async () => {
+    const p = playing;
+    if (!p) return;
+    // Linux's web view can't stream from the notes folder, so there the file is read whole first.
+    if (!p.whole) {
+      p.whole = true;
+      const blob = await fetch(toSrc(p.path)).then(r => r.ok ? r.blob() : null).catch(() => null);
+      if (playing !== p) return;
+      if (blob) {
+        p.url = URL.createObjectURL(blob);
+        player.src = p.url;
+        player.currentTime = p.from || 0;
+        if (p.wanted) player.play().catch(() => {});
+        return;
+      }
+    }
+    playing = null;
+    updateAll();
+    notice('This recording can’t be played.', true);
+  });
   const toSrc = p => /^(data|blob|https?):/.test(p) ? p : window.__TAURI__?.core?.convertFileSrc?.(p) || p;
 
   async function playbar(el) {
@@ -102,12 +121,14 @@ const TinyRecorder = (() => {
     const load = () => {
       if (mine()) return;
       player.pause();
+      if (playing?.url) URL.revokeObjectURL(playing.url);
       playing = { path: found.path, note };
       player.src = toSrc(found.path);
       player.playbackRate = player.defaultPlaybackRate = speed();
     };
     const toggle = button('rec-toggle', 'Play', PLAY, () => {
       load();
+      playing.wanted = player.paused;
       if (player.paused) player.play().catch(() => {}); else player.pause();
     });
     const wave = make('rec-wave'), time = make('rec-time'), text = document.createTextNode('');
@@ -122,7 +143,7 @@ const TinyRecorder = (() => {
     wave.setAttribute('role', 'slider');
     wave.setAttribute('aria-label', 'Position');
     wave.setAttribute('aria-valuemin', '0');
-    const seek = t => { load(); player.currentTime = Math.max(0, Math.min(length() || Infinity, t)); updateAll(); };
+    const seek = t => { load(); player.currentTime = playing.from = Math.max(0, Math.min(length() || Infinity, t)); updateAll(); };
     wave.onpointerdown = e => {
       if (e.button) return;
       const to = ev => { const r = wave.getBoundingClientRect(); seek((ev.clientX - r.left) / r.width * length()); };

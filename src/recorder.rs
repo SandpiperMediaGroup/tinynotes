@@ -295,7 +295,7 @@ fn record(s: &Arc<Session>, ctl: &Receiver<bool>, max_bytes: u64, mut open: impl
 
 // ---- finishing: WAV files to one MP3 ----
 
-pub struct Finished { pub secs: f64, pub peaks: Vec<f32> }
+pub struct Finished { pub secs: f64, pub peaks: Vec<f64> }
 
 fn wavs(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "wav")).collect();
@@ -411,7 +411,7 @@ pub fn finish(dir: &Path, out: &Path) -> Res<Finished> {
     result?;
     peaks.truncate(PEAKS);
     let max = peaks.iter().fold(0.01f32, |m, v| m.max(*v));
-    Ok(Finished { secs, peaks: peaks.iter().map(|v| (v / max * 100.0).round() / 100.0).collect() })
+    Ok(Finished { secs, peaks: peaks.iter().map(|v| ((v / max * 100.0) as f64).round() / 100.0).collect() })
 }
 
 /// Where the shape of a recording is kept, for its playbar. Only a picture: it can be deleted.
