@@ -169,7 +169,7 @@ pub fn run(background: bool) {
             stickies::open_sticky_notes, crate::startup::get_open_at_start, crate::startup::set_open_at_start, get_show_tray, set_show_tray,
             flush_done, library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, merge_text, set_title, set_note_topics, set_starred, set_color, trash_note, untrash_note, discard_note,
-            create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image, resolve_audio, remove_recording, restore_recording, reveal_recording,
+            create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image, resolve_audio, remove_recording, restore_recording, reveal_recording, offer_recording,
             crate::recording::start_recording, crate::recording::control_recording, crate::recording::recording_state, crate::recording::microphones, crate::recording::set_microphone,
             crate::capture::take_screenshot, crate::capture::pick_ready, crate::capture::cancel_screenshot, crate::capture::finish_screenshot,
             crate::hotkey::record_hotkey, crate::hotkey::set_record_hotkey, show_main,
@@ -184,6 +184,7 @@ pub fn run(background: bool) {
             launch::heartbeat();
             let identity_just_registered = notify::init(app.handle());
             crate::layers::init(app.handle());
+            crate::notemenu::init(app.handle());
             crate::appicon::init(app.handle());
             // Windows and Linux: a tray icon brings back the hidden main window. macOS has the
             // Dock for that, so TinyNotes adds nothing to the menu bar.
@@ -794,6 +795,10 @@ fn resolve_audio(app: AppHandle, state: State<Shared>, note: String, target: Str
     Ok(Some(json!({ "path": path.to_string_lossy(), "file": file, "secs": wave["secs"], "peaks": wave["peaks"],
         "recorded": wave.is_object(), "hasTranscript": transcript, "transcript": crate::transcripts::state_of(&file) })))
 }
+
+/// What a right-click in the note offers: "record", "stop" or nothing.
+#[tauri::command]
+fn offer_recording(offer: String) { crate::notemenu::offer(&offer); }
 
 /// A recording was taken out of its note: its file and transcript go to the trash, unless a note
 /// still uses them. Returns what went, for `restore_recording`.
