@@ -122,6 +122,18 @@ being recorded, and as a playbar afterwards.
   When the transcript is written, the screenshots still standing there move to the sentence break nearest
   their time. One the user moved or deleted is left alone.
 
+## Clips
+
+- **Recording** (`film.rs`): H.264 in MP4, without sound, up to 30 pictures a second, by the system's encoder:
+  Media Foundation on Windows (looked up at run time, since Windows N lacks it), ScreenCaptureKit and
+  AVAssetWriter on macOS 12.3 and newer, `ffmpeg` on Linux if it's installed. Shipping an encoder would mean
+  H.264 license fees, and Safari's engine doesn't play the free formats everywhere.
+- **Time**: a clip's clock follows the recording's, so it stands still in a pause and the narration fits.
+- **The narration** isn't copied into the clip. The clip is listed with its time beside the recording's shape,
+  like a screenshot, and playing it plays the recording from there. In other apps the clip is silent.
+- **The outline** is a small window of the system's own that clicks go through. It, the clip's bar and the
+  recording's bar stay out of the picture on Windows and macOS.
+
 ## Settings and permissions
 
 - `Info.plist`: `NSMicrophoneUsageDescription`. Entitlement `com.apple.security.device.audio-input`, which

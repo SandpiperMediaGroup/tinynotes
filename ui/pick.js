@@ -1,4 +1,4 @@
-// Marks what a screenshot takes, in a picture of the screen from the moment it was asked for: drag
+// Marks what a screenshot or a clip takes, in a picture of the screen from the moment it was asked for: drag
 // an area, or click for the whole screen. An area can be moved and resized before it's taken.
 (() => {
   const { invoke, convertFileSrc } = window.__TAURI__.core, { emit, listen } = window.__TAURI__.event;
@@ -9,6 +9,11 @@
   let area = null, drag = null, over = false; // area: { x, y, w, h } in the page
 
   $('take').innerHTML = TinyRecorderBar.icon(TinyRecorderBar.CAMERA) + 'Take screenshot';
+  $('film').innerHTML = TinyRecorderBar.icon(TinyRecorderBar.FILM) + 'Record clip';
+  // Opened for a clip, a click and Enter record one. While one records there can't be a second.
+  const clip = location.search === '?clip';
+  $(clip ? 'film' : 'take').classList.add('primary');
+  $('film').hidden = location.search === '?still';
   const wide = () => document.documentElement.clientWidth, high = () => document.documentElement.clientHeight;
   const clamp = (v, max) => Math.max(0, Math.min(max, v));
   /** The marked area in the picture's own pixels. */
@@ -33,15 +38,16 @@
     actions.style.top = `${below + h + 8 <= high() ? below : area.y - h - 34 >= 8 ? area.y - h - 34 : area.y + area.h - h - 14}px`;
   }
 
-  function finish(a) {
+  function finish(a, film = clip) {
     if (over) return;
     over = true;
     const d = new Date(), two = n => String(n).padStart(2, '0');
-    const name = `Screenshot ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}`;
-    invoke('finish_screenshot', { area: a && pixels(a), name });
+    const name = `${film ? 'Clip' : 'Screenshot'} ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}`;
+    invoke(film ? 'record_clip' : 'finish_screenshot', { area: a && pixels(a), name });
   }
   const cancel = () => { if (!over) { over = true; invoke('cancel_screenshot'); } };
-  $('take').onclick = () => finish(area);
+  $('take').onclick = () => finish(area, false);
+  $('film').onclick = () => finish(area, true);
   $('cancel').onclick = cancel;
 
   document.addEventListener('pointerdown', e => {

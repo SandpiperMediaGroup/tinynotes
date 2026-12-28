@@ -138,6 +138,8 @@ Someone marks an area and records a short interaction in it while narrating.
 
 - No words appear while recording. A realtime model may be added later (FR-009).
 - Parakeet v3 alone writes the words. No other model touches up the text (owner, 2026-12-28).
+- A clip that's running when TinyNotes is killed is lost; the recording isn't. Pausing the recording pauses
+  the clip, and stopping the recording saves it.
 - Clips carry the narration only, not the computer's sound, until the owner asks for it.
 - "Record here" in a note's right-click menu records at the clicked place; while recording it reads
   "Stop recording". The menu stays the system's own, so spelling suggestions stay.

@@ -19,20 +19,20 @@ const { installMock } = require('./ui-mock.cjs');
     const page = await ctx.newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror', e => errors.push(e.message));
-    await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', file)).href);
+    await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', file.split('?')[0])).href + (file.match(/\?.*/) || [''])[0]);
     return page;
   }
   const calls = (page, name) => page.evaluate(n => testState.calls.filter(c => c.cmd === n).map(c => c.a), name);
   try {
     // ---- the bar ----
-    let page = await open('bar.html', { width: 390, height: 48 }, () => {
+    let page = await open('bar.html', { width: 436, height: 48 }, () => {
       testState.recording = { note: 'Plan.md', library: '/Users/you/Notes', file: 'attachments/R.mp3', state: 'recording', t: 27, level: .2, silent: false, error: '' };
     });
     const say = s => page.evaluate(s => { Object.assign(testState.recording, s); testState.fire('recording', { ...testState.recording }); }, s);
     await page.locator('.rec-time', { hasText: '0:27' }).waitFor();
     for (let i = 0; i < 72; i++) await say({ level: Math.abs(Math.sin(i / 5)) ** 2 * .6 });
     await page.screenshot({ path: path.join(out, 'bar.png') });
-    const fits = () => page.evaluate(() => [...document.querySelectorAll('#bar > :not([hidden])')].every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= 390 && r.top >= 0 && r.bottom <= 48; }));
+    const fits = () => page.evaluate(() => [...document.querySelectorAll('#bar > :not([hidden])')].every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= 436 && r.top >= 0 && r.bottom <= 48; }));
     assert.ok(await fits());
     await page.getByRole('button', { name: 'Screenshot' }).click();
     assert.equal((await calls(page, 'take_screenshot')).length, 1);
@@ -41,6 +41,15 @@ const { installMock } = require('./ui-mock.cjs');
     assert.ok(await fits());
     await page.getByRole('button', { name: 'Resume' }).click();
     await say({ state: 'recording' });
+    // A clip: the picker opens for one, and the same button stops it.
+    await page.getByRole('button', { name: 'Clip', exact: true }).click();
+    assert.deepEqual((await calls(page, 'take_screenshot'))[1], { clip: true });
+    await say({ clip: 0 });
+    await page.screenshot({ path: path.join(out, 'bar-clip.png') });
+    await page.getByRole('button', { name: 'Stop clip' }).click();
+    assert.equal((await calls(page, 'stop_clip')).length, 1);
+    await say({ clip: null });
+    assert.equal(await page.locator('.rec-icon.on').count(), 0);
     // What can't be done is said in the bar, and goes again.
     await page.evaluate(() => { testState.shotError = 'Allow Screen Recording in System Settings, then reopen TinyNotes.'; });
     await page.getByRole('button', { name: 'Screenshot' }).click();
@@ -54,7 +63,7 @@ const { installMock } = require('./ui-mock.cjs');
     await page.context().close();
 
     // ---- the picker: a screen of 1200 × 800 pixels at 150% ----
-    const pick = () => open('pick.html', { width: 800, height: 533 }, () => {
+    const pick = (how = '') => open('pick.html' + how, { width: 800, height: 533 }, () => {
       const c = document.createElement('canvas');
       c.width = 1200; c.height = 800;
       const g = c.getContext('2d');
@@ -98,6 +107,39 @@ const { installMock } = require('./ui-mock.cjs');
     assert.equal((await calls(page, 'cancel_screenshot')).length, 1);
     await page.mouse.click(100, 100);
     assert.equal(await taken(), undefined, 'cancelled is cancelled');
+
+    await page.context().close();
+
+    // ---- the picker for a clip ----
+    const filmed = async () => (await calls(page, 'record_clip'))[0];
+    page = await pick('?clip');
+    await ready();
+    await drag(200, 133, 500, 333);
+    await page.screenshot({ path: path.join(out, 'pick-clip.png') });
+    await page.keyboard.press('Enter');
+    const film = await filmed();
+    assert.deepEqual([film.area.width, film.area.height], [450, 300]);
+    assert.match(film.name, /^Clip \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d$/);
+    assert.equal(await taken(), undefined);
+    await page.context().close();
+    page = await pick(); // opened for a screenshot, it can still become a clip
+    await ready();
+    await drag(200, 133, 500, 333);
+    await page.getByRole('button', { name: 'Record clip' }).click();
+    assert.ok(await filmed());
+    await page.context().close();
+    page = await pick('?still');
+    await ready();
+    await drag(200, 133, 500, 333);
+    assert.equal(await page.isVisible('#film'), false, 'one clip at a time');
+    await page.context().close();
+
+    // ---- the clip's own bar ----
+    page = await open('clip.html', { width: 172, height: 44 }, () => { testState.recording = { state: 'recording', t: 268, clip: 8.4 }; });
+    await page.getByText('0:08').waitFor();
+    await page.screenshot({ path: path.join(out, 'clip-bar.png') });
+    await page.getByRole('button', { name: 'Stop clip' }).click();
+    assert.equal((await calls(page, 'stop_clip')).length, 1);
 
     assert.deepEqual(errors, []);
     console.log(`capture smoke: ok, screenshots in ${out}`);

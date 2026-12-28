@@ -425,7 +425,7 @@ pub fn finish(dir: &Path, out: &Path) -> Res<Finished> {
     Ok(Finished { secs, peaks: peaks.iter().map(|v| ((v / max * 100.0) as f64).round() / 100.0).collect() })
 }
 
-/// A screenshot taken while recording: when, and the image's path in the library.
+/// A screenshot or a clip taken while recording: when, and the file's path in the library.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Shot { pub t: f64, pub file: String }
 
@@ -440,6 +440,18 @@ pub fn shots(dir: &Path, plan: &Plan) -> Vec<Shot> {
 pub fn shots_of(library: &Path, file: &str) -> Vec<Shot> {
     let kept = fs::read(waveform_file(library, file)).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
     kept.and_then(|v| serde_json::from_value(v["screenshots"].clone()).ok()).unwrap_or_default()
+}
+
+/// The recording a clip was made in, and when: (its file's name, seconds). By name, so moving either
+/// file changes nothing.
+pub fn narration(library: &Path, clip: &str) -> Option<(String, f64)> {
+    let name = |f: &str| f.rsplit('/').next().unwrap_or(f).to_string();
+    fs::read_dir(library.join(".tinynotes").join("waveforms")).ok()?.flatten().find_map(|e| {
+        let recording = e.file_name().to_string_lossy().strip_suffix(".json")?.to_string();
+        let v: Value = serde_json::from_slice(&fs::read(e.path()).ok()?).ok()?;
+        let shots: Vec<Shot> = serde_json::from_value(v["screenshots"].clone()).ok()?;
+        shots.iter().find(|s| name(&s.file) == clip).map(|s| (recording, s.t))
+    })
 }
 
 /// Called by TinyNotes, not the recorder. The recording may have ended while an area was marked.

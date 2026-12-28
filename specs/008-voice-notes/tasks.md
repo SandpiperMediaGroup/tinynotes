@@ -39,7 +39,7 @@
 
 ## Step 4: Clips (US4)
 
-- [ ] T021 Record an area to MP4
-- [ ] T022 Outline and Stop clip
-- [ ] T023 Playing a clip with its narration
+- [x] T021 Record an area to MP4
+- [x] T022 Outline and Stop clip
+- [x] T023 Playing a clip with its narration
 - [ ] T024 Manual pass, then release

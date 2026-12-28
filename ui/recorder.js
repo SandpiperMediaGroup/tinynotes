@@ -14,12 +14,14 @@ const TinyRecorder = (() => {
   const here = (r = live) => !!r && state.note?.path === r.note && state.note?.library === r.library;
   const send = action => invoke('control_recording', { action }).catch(err => notice(String(err), true));
   const shoot = () => invoke('take_screenshot').catch(err => notice(String(err), true));
+  const film = on => invoke(on ? 'stop_clip' : 'take_screenshot', on ? {} : { clip: true }).catch(err => notice(String(err), true));
 
   // ---- bars in the note ----
 
   const bars = new Map(); // element -> its update function
   function scan(root) {
     for (const el of root.querySelectorAll('.note-rec:not([data-drawn])')) draw(el);
+    for (const el of root.querySelectorAll('.note-clip:not([data-drawn])')) clip(el);
     for (const el of bars.keys()) if (!el.isConnected) bars.delete(el);
   }
   function draw(el) {
@@ -34,7 +36,7 @@ const TinyRecorder = (() => {
 
   function recorderBar(el) {
     el.className = '';
-    const show = TinyRecorderBar.draw(el, send, shoot), update = () => { if (live) show(live); };
+    const show = TinyRecorderBar.draw(el, send, shoot, film), update = () => { if (live) show(live); };
     bars.set(el, update);
     update();
   }
@@ -178,6 +180,7 @@ const TinyRecorder = (() => {
     const length = () => (mine() && isFinite(player.duration) && player.duration) || found.secs || 0;
     const load = () => {
       if (mine()) return;
+      leaveClip();
       player.pause();
       if (playing?.url) URL.revokeObjectURL(playing.url);
       playing = { path: found.path, note };
@@ -186,6 +189,7 @@ const TinyRecorder = (() => {
     };
     const toggle = button('rec-toggle', 'Play', PLAY, () => {
       load();
+      if (player.paused) leaveClip(); // it goes on by itself
       playing.wanted = player.paused;
       if (player.paused) player.play().catch(() => {}); else player.pause();
     });
@@ -201,7 +205,7 @@ const TinyRecorder = (() => {
     wave.setAttribute('role', 'slider');
     wave.setAttribute('aria-label', 'Position');
     wave.setAttribute('aria-valuemin', '0');
-    const seek = t => { load(); player.currentTime = playing.from = Math.max(0, Math.min(length() || Infinity, t)); updateAll(); };
+    const seek = t => { load(); leaveClip(); player.currentTime = playing.from = Math.max(0, Math.min(length() || Infinity, t)); updateAll(); };
     el.addEventListener('rec-from', e => { seek(e.detail); playing.wanted = true; player.play().catch(() => {}); });
     wave.onpointerdown = e => {
       if (e.button) return;
@@ -221,6 +225,7 @@ const TinyRecorder = (() => {
       const next = SPEEDS[(SPEEDS.indexOf(speed()) + 1) % SPEEDS.length];
       store.set('playSpeed', next);
       player.playbackRate = player.defaultPlaybackRate = next;
+      if (playing?.clip) playing.clip.playbackRate = next;
       updateAll();
     });
     el.replaceChildren(toggle, wave, time, rate);
@@ -239,6 +244,90 @@ const TinyRecorder = (() => {
     };
     bars.set(el, update);
     update();
+  }
+
+  // ---- clips ----
+
+  /** The narration goes on without the clip that was playing with it. */
+  function leaveClip() { const v = playing?.clip; if (v) { playing.clip = null; v.pause(); } }
+  player.addEventListener('pause', () => { if (!player.ended) playing?.clip?.pause(); });
+
+  /** A clip: its first picture until it's clicked, then it plays with what was said meanwhile. */
+  async function clip(el) {
+    el.dataset.drawn = '1';
+    el.onmousedown = e => { e.stopPropagation(); e.preventDefault(); };
+    el.onkeydown = e => e.stopPropagation();
+    const note = state.note?.path, name = fileName(el.dataset.ref);
+    const find = () => note ? invoke('resolve_clip', { note, target: el.dataset.ref }).catch(() => null) : null;
+    const found = await find();
+    if (!el.isConnected || state.note?.path !== note) return;
+    if (!found) {
+      el.className = 'note-rec rec-missing';
+      el.textContent = `${name} isn’t in your notes folder.`;
+      return;
+    }
+    const video = document.createElement('video'), time = make('clip-time');
+    const play = button('clip-play', 'Play clip', PLAY, () => start());
+    video.preload = 'metadata';
+    video.playsInline = true;
+    video.disablePictureInPicture = true;
+    video.src = `${toSrc(found.path)}#t=0.001`; // Safari shows no picture without a time
+    el.replaceChildren(video, play, time);
+    const show = () => {
+      const on = !video.paused && !video.ended, all = isFinite(video.duration) ? video.duration : 0;
+      el.classList.toggle('playing', on);
+      play.setAttribute('aria-label', on ? 'Pause clip' : 'Play clip');
+      const t = all ? clock(on || video.currentTime > .01 && !video.ended ? video.currentTime : Math.max(1, Math.round(all))) : '';
+      if (time.textContent !== t) time.textContent = t;
+      time.hidden = !t;
+    };
+    // Linux's web view can't stream from the notes folder (see the player above).
+    let whole = null;
+    video.addEventListener('error', async () => {
+      if (whole) { if (el.isConnected) play.hidden = true; return; }
+      whole = fetch(toSrc(found.path)).then(r => r.ok ? r.blob() : null).catch(() => null);
+      const blob = await whole;
+      if (blob && el.isConnected) video.src = URL.createObjectURL(blob);
+    });
+    const mine = () => playing?.clip === video;
+    async function start() {
+      if (!video.paused) { video.pause(); return; }
+      if (video.ended || video.currentTime < .01) video.currentTime = 0;
+      // The recording may have been saved since this was drawn.
+      const said = (await find())?.narration;
+      if (!said || !el.isConnected) { video.playbackRate = 1; video.play().catch(() => {}); return; }
+      player.pause();
+      if (playing?.path !== said.path) {
+        if (playing?.url) URL.revokeObjectURL(playing.url);
+        playing = { path: said.path, note };
+        player.src = toSrc(said.path);
+        player.playbackRate = player.defaultPlaybackRate = speed();
+      }
+      playing.from = player.currentTime = said.t + video.currentTime;
+      playing.wanted = true;
+      playing.clip = video;
+      playing.began = said.t;
+      video.playbackRate = speed();
+      // Together, and without the narration if that can't be played.
+      const go = () => { clearTimeout(late); player.removeEventListener('playing', go); if (mine() && el.isConnected) video.play().catch(() => {}); };
+      const late = setTimeout(go, 4000);
+      player.addEventListener('playing', go);
+      player.play().catch(() => {});
+    }
+    video.addEventListener('timeupdate', () => {
+      show();
+      if (!mine() || player.paused || player.seeking) return;
+      const at = player.currentTime - playing.began;
+      if (Math.abs(at - video.currentTime) > .3 && at > 0 && at < video.duration) video.currentTime = at;
+    });
+    video.addEventListener('ratechange', show);
+    for (const e of ['loadedmetadata', 'play', 'seeked']) video.addEventListener(e, show);
+    for (const e of ['pause', 'ended']) video.addEventListener(e, () => {
+      if (mine()) { playing.clip = null; player.pause(); }
+      show();
+    });
+    video.onclick = () => start();
+    show();
   }
 
   // ---- the microphone button ----

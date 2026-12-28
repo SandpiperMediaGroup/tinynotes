@@ -77,7 +77,7 @@
       d.innerHTML = M.render(this.block).replace(/ contenteditable="false"/g, '');
       return this.block.kind === 'embed' ? watchSize(d, view) : d;
     }
-    ignoreEvent() { return this.block.kind === 'embed' && !!M.audioOf(this.block.src.trim()); }
+    ignoreEvent() { return this.block.kind === 'embed' && !!M.mediaTag(this.block.src.trim()); }
   }
 
   // ---- tables: edited in place as a grid ----
@@ -820,7 +820,7 @@
     placeCaret(T.cellAt(d, dir > 0 ? rows[0] : rows[rows.length - 1], dir > 0 ? 0 : T.width(d) - 1), dir > 0 ? 'start' : 'end');
     return true;
   }
-  const onlyImage = text => /^\s*(?:!\[\[[^\]\n]+\]\]|!\[[^\]\n]*\]\([^)\n]+\))\s*$/.test(text) && !!(M.imageOf(text.trim()) || M.audioOf(text.trim()));
+  const onlyImage = text => /^\s*(?:!\[\[[^\]\n]+\]\]|!\[[^\]\n]*\]\([^)\n]+\))\s*$/.test(text) && !!(M.imageOf(text.trim()) || M.mediaTag(text.trim()));
   const rich = state => !state.field(reveal, false);
 
   /** A "---" divider, which would turn text right above it into a heading: the blank line stays. */
@@ -1137,14 +1137,14 @@
     ignoreEvent() { return false; }
   }
 
-  /** A recording: its recorder bar while it runs, then its playbar. recorder.js draws both. */
+  /** A recording: its recorder bar while it runs, then its playbar. Or a clip. recorder.js draws them. */
   class RecordingWidget extends WidgetType {
     constructor(md) { super(); this.md = md; }
     eq(o) { return o.md === this.md; }
     toDOM(view) {
       const d = document.createElement('span');
       d.className = 'cm-rec embed-rec';
-      d.innerHTML = M.audioTag(M.audioOf(this.md));
+      d.innerHTML = M.mediaTag(this.md);
       return watchSize(d, view);
     }
     ignoreEvent() { return true; } // its buttons aren't clicks in the text
@@ -1362,7 +1362,7 @@
       for (const m of s.matchAll(/!\[\[[^\]\n]+\]\]|!\[[^\]\n]*\]\([^)\n]+\)/g)) {
         const from = ln.from + m.index, to = from + m[0].length;
         if (on || inCode(from)) continue;
-        const widget = M.imageOf(m[0]) ? new ImageWidget(m[0]) : M.audioOf(m[0]) ? new RecordingWidget(m[0]) : null;
+        const widget = M.imageOf(m[0]) ? new ImageWidget(m[0]) : M.mediaTag(m[0]) ? new RecordingWidget(m[0]) : null;
         if (widget) add(from, to, Decoration.replace({ widget }));
       }
       for (const m of s.matchAll(/(^|[\s(])(#[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu)) {

@@ -9,6 +9,7 @@ mod corner;
 mod assistants;
 mod capture;
 mod clipboard;
+mod film;
 mod frontmatter;
 mod hotkey;
 mod images;

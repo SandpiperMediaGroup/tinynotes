@@ -17,6 +17,11 @@ pub fn is_audio(name: &str) -> bool {
     Path::new(name).extension().and_then(|e| e.to_str()).is_some_and(|e| AUDIO.contains(&e.to_ascii_lowercase().as_str()))
 }
 
+pub fn is_video(name: &str) -> bool {
+    const VIDEO: &[&str] = &["mp4", "m4v", "mov", "webm"];
+    Path::new(name).extension().and_then(|e| e.to_str()).is_some_and(|e| VIDEO.contains(&e.to_ascii_lowercase().as_str()))
+}
+
 /// Decodes %XX escapes, as Markdown links write spaces as %20.
 pub fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
@@ -62,6 +67,9 @@ pub fn resolve(root: &Path, note: &str, target: &str) -> Option<PathBuf> { find(
 /// The same for a recording's playbar.
 pub fn resolve_audio(root: &Path, note: &str, target: &str) -> Option<PathBuf> { find(root, note, target, is_audio) }
 
+/// And for a clip.
+pub fn resolve_video(root: &Path, note: &str, target: &str) -> Option<PathBuf> { find(root, note, target, is_video) }
+
 fn find(root: &Path, note: &str, target: &str, wanted: fn(&str) -> bool) -> Option<PathBuf> {
     let t = target.trim().trim_start_matches('<').trim_end_matches('>');
     let t = t.split(['#', '?']).next().unwrap_or(t);
@@ -95,11 +103,18 @@ fn find(root: &Path, note: &str, target: &str, wanted: fn(&str) -> bool) -> Opti
 
 /// Saves image bytes next to the note in `attachments/` and returns the Markdown link target,
 /// relative to the note, with spaces escaped.
-pub fn save(root: &Path, note: &str, name: &str, bytes: &[u8]) -> Res<String> {
+pub fn save(root: &Path, note: &str, name: &str, bytes: &[u8]) -> Res<String> { keep(root, note, name, &mut &bytes[..]) }
+
+/// The same for a clip's file.
+pub fn save_clip(root: &Path, note: &str, name: &str, from: &Path) -> Res<String> {
+    keep(root, note, name, &mut fs::File::open(from).map_err(|e| e.to_string())?)
+}
+
+fn keep(root: &Path, note: &str, name: &str, bytes: &mut dyn std::io::Read) -> Res<String> {
     let clean: String = name.chars().map(|c| if c == '/' || c == '\\' || c == ':' || c.is_control() { '-' } else { c }).collect();
     let clean = clean.trim().trim_start_matches('.').to_string();
     let clean = if clean.is_empty() { "image.png".to_string() } else { clean };
-    if !is_image(&clean) { return Err(format!("{clean} isn't an image TinyNotes can show.")); }
+    if !is_image(&clean) && !is_video(&clean) { return Err(format!("{clean} isn't an image TinyNotes can show.")); }
     let note_dir = root.join(note).parent().map(Path::to_path_buf).unwrap_or_else(|| root.to_path_buf());
     let dir = note_dir.join("attachments");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -117,7 +132,11 @@ pub fn save(root: &Path, note: &str, name: &str, bytes: &[u8]) -> Res<String> {
             Err(e) => return Err(e.to_string()),
         }
     };
-    std::io::Write::write_all(&mut out, bytes).map_err(|e| e.to_string())?;
+    if let Err(e) = std::io::copy(bytes, &mut out) {
+        drop(out);
+        let _ = fs::remove_file(dir.join(&file)); // half a file, made just now
+        return Err(e.to_string());
+    }
     Ok(format!("attachments/{}", file.replace('%', "%25").replace(' ', "%20").replace('(', "%28").replace(')', "%29")))
 }
 

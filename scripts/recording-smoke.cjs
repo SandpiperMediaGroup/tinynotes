@@ -200,6 +200,44 @@ const files = {
     assert.equal(await page.locator('#commands-list button').textContent(), 'Record in this note');
     await page.context().close();
 
+    // ---- a clip ----
+    {
+      const page = await open('', () => {
+        testState.files['Clip.md'] = { ago: 1e3, raw: 'Kitchen.\n\n![Recording A](attachments/Recording%20A.mp3)\n\n![](attachments/Clip%20A.mp4)\n\n![](attachments/Gone.mp4)\n\nAfter it.\n' };
+      });
+      // Chromium here plays no H.264, so the clip is a WebM made in the page.
+      await page.evaluate(async () => {
+        const c = document.createElement('canvas'), g = c.getContext('2d');
+        c.width = 320; c.height = 180;
+        const rec = new MediaRecorder(c.captureStream(20), { mimeType: 'video/webm' }), parts = [];
+        rec.ondataavailable = e => parts.push(e.data);
+        const over = new Promise(r => { rec.onstop = r; });
+        rec.start();
+        for (let i = 0; i < 24; i++) { g.fillStyle = '#7aa6c2'; g.fillRect(0, 0, 320, 180); g.fillStyle = '#a4483a'; g.fillRect(i * 8, 60, 60, 60); await new Promise(r => setTimeout(r, 50)); }
+        rec.stop(); await over;
+        testState.clips = { 'Clip A.mp4': { path: URL.createObjectURL(new Blob(parts, { type: 'video/webm' })), narration: { path: testState.audio['Recording A.mp3'].path, t: 1.5 } } };
+      });
+      await row(page, 'Clip').click();
+      const clip = page.locator('.note-clip');
+      await clip.locator('video').waitFor();
+      await page.getByText('Gone.mp4 isn’t in your notes folder.').waitFor();
+      await page.waitForFunction(() => document.querySelector('.note-clip video').readyState >= 1);
+      await page.screenshot({ path: path.join(out, 'clip.png') });
+      // It plays with what was said meanwhile: the playbar goes along from there.
+      await clip.getByRole('button', { name: 'Play clip' }).click();
+      await page.waitForFunction(() => { const v = document.querySelector('.note-clip video'); return !v.paused && v.currentTime > .2; });
+      assert.match(await page.locator('.rec-play .rec-time').textContent(), /^0:0[12] /);
+      assert.equal(await page.locator('.rec-toggle').getAttribute('aria-label'), 'Pause');
+      // Both stop together.
+      await clip.locator('video').click();
+      await page.waitForFunction(() => document.querySelector('.rec-toggle').getAttribute('aria-label') === 'Play' && document.querySelector('.note-clip video').paused);
+      await clip.getByRole('button', { name: 'Play clip' }).click();
+      await page.waitForFunction(() => document.querySelector('.note-clip video').ended);
+      await page.waitForFunction(() => document.querySelector('.rec-toggle').getAttribute('aria-label') === 'Play');
+      assert.equal(await raw(page, 'Clip.md'), 'Kitchen.\n\n![Recording A](attachments/Recording%20A.mp3)\n\n![](attachments/Clip%20A.mp4)\n\n![](attachments/Gone.mp4)\n\nAfter it.\n');
+      await page.context().close();
+    }
+
     // ---- after the window reloads, and after a restart ----
     page = await open('', () => { testState.recording = { note: 'Home.md', library: '/Users/you/Notes', file: 'attachments/Recording A.mp3', state: 'recording', t: 61, level: 0, silent: false, error: '' }; });
     await row(page, 'Home').click();

@@ -16,7 +16,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
-struct Active { dir: PathBuf, plan: Plan, out: Option<TcpStream>, last: Value }
+struct Active { dir: PathBuf, plan: Plan, out: Option<TcpStream>, last: Value, /** When `last` came. */ heard: Instant }
 
 static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
 /// Held while one is starting, so that two clicks don't start two.
@@ -39,12 +39,25 @@ pub fn current() -> Option<(PathBuf, Plan, f64)> {
         .map(|a| (a.dir.clone(), a.plan.clone(), a.last["t"].as_f64().unwrap_or(0.0))))
 }
 
+/// The time now, and whether it's going on: not in a pause, or while the microphone is gone. None
+/// once it's being saved.
+pub fn time() -> Option<(f64, bool)> {
+    with(|a| {
+        let a = a.as_ref().filter(|a| a.last["state"] == "recording" || a.last["state"] == "paused")?;
+        let going = a.last["state"] == "recording" && a.last["error"].as_str().is_none_or(str::is_empty);
+        // Heard ten times a second. Without news for longer, it may have stopped.
+        let since = if going { a.heard.elapsed().as_secs_f64().min(0.3) } else { 0.0 };
+        Some((a.last["t"].as_f64().unwrap_or(0.0) + since, going))
+    })
+}
+
 /// The last status, with the note and file it belongs to.
 fn described(plan: &Plan, status: &Value) -> Value {
     let mut v = if status.is_null() { json!({}) } else { status.clone() };
     v["library"] = json!(plan.library);
     v["note"] = json!(plan.note);
     v["file"] = json!(plan.file);
+    v["clip"] = json!(crate::capture::clip_began().map(|t| (v["t"].as_f64().unwrap_or(t) - t).max(0.0)));
     v
 }
 
@@ -101,7 +114,7 @@ fn begin(app: &AppHandle, dir: &Path, plan: Plan) -> Res<Value> {
     };
     std::thread::spawn(move || child.wait()); // no zombie when it ends
     let told = described(&plan, &first);
-    with(|a| *a = Some(Active { dir: dir.to_path_buf(), plan, out: Some(stream), last: first }));
+    with(|a| *a = Some(Active { dir: dir.to_path_buf(), plan, out: Some(stream), last: first, heard: Instant::now() }));
     crate::capture::refresh(app);
     let app = app.clone();
     std::thread::spawn(move || follow(&app, lines));
@@ -111,6 +124,15 @@ fn begin(app: &AppHandle, dir: &Path, plan: Plan) -> Res<Value> {
 #[tauri::command]
 pub fn control_recording(action: String) -> Res<()> {
     if !["pause", "resume", "stop"].contains(&action.as_str()) { return Err("Unknown action.".into()); }
+    // A clip is saved first, so that it's there when the transcript is written.
+    if action == "stop" && crate::capture::clipping() {
+        std::thread::spawn(move || { crate::capture::finish_clip(); let _ = tell(&action); });
+        return Ok(());
+    }
+    tell(&action)
+}
+
+fn tell(action: &str) -> Res<()> {
     with(|a| {
         let out = a.as_mut().and_then(|a| a.out.as_mut()).ok_or("Nothing is being recorded.")?;
         out.write_all(format!("{action}\n").as_bytes()).map_err(|e| e.to_string())
@@ -164,7 +186,7 @@ fn follow(app: &AppHandle, mut lines: impl Iterator<Item = std::io::Result<Strin
             let Ok(s) = serde_json::from_value::<Status>(v.clone()) else { continue };
             let ended = matches!(s.state, Stage::Done | Stage::Failed | Stage::Kept);
             let told = with(|a| {
-                let told = a.as_mut().map(|a| { a.last = v.clone(); described(&a.plan, &v) });
+                let told = a.as_mut().map(|a| { (a.last, a.heard) = (v.clone(), Instant::now()); described(&a.plan, &v) });
                 if ended { *a = None; }
                 told
             });

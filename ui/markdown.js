@@ -16,9 +16,12 @@
   // The app fills in src once it has found the file (see TinyImages in app.js).
   const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
   const AUDIO_EXT = /\.(mp3|m4a|wav|ogg|flac)$/i;
+  const VIDEO_EXT = /\.(mp4|m4v|mov|webm)$/i;
   const imageOf = md => embedOf(md, IMAGE_EXT, true);
   /** A recording's embed, drawn as its playbar (see recorder.js). */
   const audioOf = md => embedOf(md, AUDIO_EXT, false);
+  /** A clip's embed, or any other video in the notes folder. */
+  const videoOf = md => embedOf(md, VIDEO_EXT, false);
   function embedOf(md, ext, web) {
     let m = md.match(/^!\[\[([^\]|\n]+)(?:\|([^\]\n]*))?\]\]$/);
     if (m) {
@@ -38,6 +41,10 @@
 
   // The name shows until the playbar is drawn, and is what's copied as text.
   const audioTag = a => `<span class="note-rec" data-ref="${attr(a.ref)}">${esc(a.alt || a.ref.split('/').pop())}</span>`;
+
+  const videoTag = a => audioTag(a).replace('note-rec', 'note-clip');
+  /** Whichever of the two `md` embeds, as its HTML. */
+  const mediaTag = md => { const a = audioOf(md), v = !a && videoOf(md); return a ? audioTag(a) : v ? videoTag(v) : null; };
 
   function kindOf(line) {
     if (/^#{1,6}\s/.test(line)) return 'heading';
@@ -120,8 +127,8 @@
         out.push(`<code>${esc(m[2])}</code>`); i += m[0].length; continue;
       }
       if ((m = rest.match(/^!\[\[([^\]\n]+)\]\]/)) || (m = rest.match(/^!\[([^\]\n]*)\]\(([^)\n]+)\)/))) {
-        const img = imageOf(m[0]), rec = !img && audioOf(m[0]);
-        out.push(rec ? `<span class="embed embed-rec" contenteditable="false" data-md="${attr(m[0])}">${audioTag(rec)}</span>` : img ? `<span class="embed embed-img" contenteditable="false" data-md="${attr(m[0])}">${imgTag(img)}</span>`
+        const img = imageOf(m[0]), rec = !img && mediaTag(m[0]);
+        out.push(rec ? `<span class="embed embed-rec" contenteditable="false" data-md="${attr(m[0])}">${rec}</span>` : img ? `<span class="embed embed-img" contenteditable="false" data-md="${attr(m[0])}">${imgTag(img)}</span>`
           : `<span class="embed" contenteditable="false" data-md="${attr(m[0])}">${esc(m[1] || m[2] || 'embed')}</span>`);
         i += m[0].length; continue;
       }
@@ -271,8 +278,8 @@
       case 'callout': return `<div class="opaque" contenteditable="false">${calloutHtml(src)}</div>`;
       case 'table': return `<div class="opaque" contenteditable="false">${tableHtml(src)}</div>`;
       case 'embed': {
-        const img = imageOf(src.trim()), rec = !img && audioOf(src.trim());
-        return rec ? `<div class="opaque embed-block embed-rec" contenteditable="false">${audioTag(rec)}</div>` : img ? `<div class="opaque embed-block embed-img-block" contenteditable="false">${imgTag(img)}</div>`
+        const img = imageOf(src.trim()), rec = !img && mediaTag(src.trim());
+        return rec ? `<div class="opaque embed-block embed-rec" contenteditable="false">${rec}</div>` : img ? `<div class="opaque embed-block embed-img-block" contenteditable="false">${imgTag(img)}</div>`
           : `<div class="opaque embed-block" contenteditable="false">${esc(src.slice(3, -2))}</div>`;
       }
       default: return `<div class="opaque raw" contenteditable="false"><pre>${esc(src)}</pre></div>`;
@@ -325,5 +332,5 @@
     return md.replace(/^(#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/gm, '\\$1');
   }
 
-  window.TinyMarkdown = { split, render, inline, inlineMd, toMd, esc, imageOf, imgTag, audioOf, audioTag };
+  window.TinyMarkdown = { split, render, inline, inlineMd, toMd, esc, imageOf, imgTag, audioOf, videoOf, mediaTag };
 })();

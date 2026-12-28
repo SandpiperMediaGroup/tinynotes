@@ -5,7 +5,8 @@
   const failed = e => { problem = String(e || ''); until = Date.now() + 8000; if (last) update(last, problem); };
   const update = TinyRecorderBar.draw(document.getElementById('bar'),
     action => invoke('control_recording', { action }).catch(failed),
-    () => invoke('take_screenshot').catch(failed));
+    () => invoke('take_screenshot').catch(failed),
+    on => invoke(on ? 'stop_clip' : 'take_screenshot', on ? {} : { clip: true }).catch(failed));
   let last = null;
   const heard = r => {
     if (!r || ['done', 'failed', 'kept'].includes(r.state)) return;

@@ -44,6 +44,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked recorder
+      # Clips use each system's own encoder. The runners have a screen, and macOS lets them record it.
+      - name: Encode and record a clip
+        shell: bash
+        env:
+          TINYNOTES_CLIPS: ${{ github.workspace }}/target/clips
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then # its desktop is black, which would look like a clip of nothing
+            swiftc scripts/colors.swift -o "$RUNNER_TEMP/colors"
+            "$RUNNER_TEMP/colors" & sleep 3
+          fi
+          cargo test --locked film -- --include-ignored --nocapture
+          python3 -m pip install --quiet --break-system-packages imageio-ffmpeg || python -m pip install --quiet imageio-ffmpeg
+          python3 scripts/check-clips.py --screen || python scripts/check-clips.py --screen
 
   # The speech helper, on the systems it ships on: its engine is a prebuilt library for each.
   speech:
