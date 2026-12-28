@@ -225,6 +225,7 @@ fn write_ai_access(on: bool) -> Res<()> {
 
 #[tauri::command]
 pub async fn set_assistant(id: String, on: bool) -> Res<()> {
+    if crate::testcopy::ON { return Err("The test copy doesn't change your AI apps' settings.".into()); }
     let target = targets().into_iter().find(|t| t.id == id).ok_or("Unknown app.")?;
     let file = target.file.ok_or("Couldn't find your home folder.")?;
     let exe = executable()?;

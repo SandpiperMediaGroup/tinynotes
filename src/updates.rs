@@ -86,7 +86,7 @@ pub fn check(force: bool) -> Result<Status, String> {
         .and_then(|body| serde_json::from_slice(&body).ok()).unwrap_or_default()));
     let mut cache = cache.lock().map_err(|_| "The update check is unavailable. Please restart TinyNotes.".to_string())?;
     let now = crate::library::now_ms() / 1000;
-    if !force && cache.recent(now) { return Ok(cache.status()); }
+    if crate::testcopy::ON || !force && cache.recent(now) { return Ok(cache.status()); }
     cache.attempted_at = now;
     let result = fetch_release();
     if let Ok(version) = &result { cache.latest_version = Some(version.clone()); }

@@ -30,7 +30,7 @@ fn installed_windows_exe() -> Option<PathBuf> {
     use winreg::{enums::*, RegKey};
 
     // Tauri's NSIS installer writes InstallLocation under the product name.
-    const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\TinyNotes";
+    const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\TinyNotes Test";
     for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
         for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
             let root = RegKey::predef(hive);

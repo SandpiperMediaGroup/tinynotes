@@ -29,7 +29,7 @@ fn progress(app: &AppHandle, stage: &'static str, percent: Option<u8>) {
 /// installer takes over and opens the new version itself when it's done.
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> Res<()> {
-    if !can_install(&app) { return Err("This copy can't update itself. Use the download page instead.".into()); }
+    if crate::testcopy::ON || !can_install(&app) { return Err("This copy can't update itself. Use the download page instead.".into()); }
     let name = app.package_info().name.clone();
     let updater = app.updater().map_err(|_| "The updater isn't available.".to_string())?;
     let update = updater.check().await.map_err(|_| "Couldn't check for the new version. Please try again.".to_string())?

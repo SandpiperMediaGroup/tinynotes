@@ -29,9 +29,11 @@ mod starcard;
 mod startup;
 mod stickies;
 mod transcripts;
+mod testcopy;
 mod updates;
 
 fn main() {
+    testcopy::init();
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("mcp") => mcp::run(),
