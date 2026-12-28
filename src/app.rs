@@ -169,7 +169,7 @@ pub fn run(background: bool) {
             stickies::open_sticky_notes, crate::startup::get_open_at_start, crate::startup::set_open_at_start, get_show_tray, set_show_tray,
             flush_done, library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, merge_text, set_title, set_note_topics, set_starred, set_color, trash_note, untrash_note, discard_note,
-            create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image, resolve_audio,
+            create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image, resolve_audio, remove_recording, restore_recording, reveal_recording,
             crate::recording::start_recording, crate::recording::control_recording, crate::recording::recording_state, crate::recording::microphones, crate::recording::set_microphone,
             crate::capture::take_screenshot, crate::capture::pick_ready, crate::capture::cancel_screenshot, crate::capture::finish_screenshot,
             crate::hotkey::record_hotkey, crate::hotkey::set_record_hotkey, show_main,
@@ -735,23 +735,33 @@ fn reveal_library() -> Res<()> {
 fn reveal_note(path: String) -> Res<()> {
     let root = library::require_root()?;
     library::check_rel(&path)?;
-    let file = root.join(&path);
+    reveal(&root, &root.join(&path))
+}
+
+#[tauri::command]
+fn reveal_recording(file: String) -> Res<()> {
+    let root = library::require_root()?;
+    let path = crate::images::resolve_audio(&root, "", &file).ok_or("The recording can’t be found.")?;
+    reveal(&root, &path)
+}
+
+fn reveal(root: &std::path::Path, file: &std::path::Path) -> Res<()> {
     // Select the note itself in Finder or File Explorer; elsewhere open its folder.
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open").arg("-R").arg(&file).spawn().map_err(|e| e.to_string())?;
+        std::process::Command::new("open").arg("-R").arg(file).spawn().map_err(|e| e.to_string())?;
         return Ok(());
     }
     #[cfg(windows)]
     {
         let mut arg = std::ffi::OsString::from("/select,");
-        arg.push(&file);
+        arg.push(file);
         std::process::Command::new("explorer").arg(arg).spawn().map_err(|e| e.to_string())?;
         return Ok(());
     }
     #[allow(unreachable_code)]
     {
-        let dir = file.parent().map(|p| p.to_path_buf()).unwrap_or(root);
+        let dir = file.parent().unwrap_or(root).to_path_buf();
         open::that_detached(dir).map_err(|e| e.to_string())
     }
 }
@@ -783,6 +793,24 @@ fn resolve_audio(app: AppHandle, state: State<Shared>, note: String, target: Str
     // `recorded`: made here, so a transcript is worth offering. Any other sound just plays.
     Ok(Some(json!({ "path": path.to_string_lossy(), "file": file, "secs": wave["secs"], "peaks": wave["peaks"],
         "recorded": wave.is_object(), "hasTranscript": transcript, "transcript": crate::transcripts::state_of(&file) })))
+}
+
+/// A recording was taken out of its note: its file and transcript go to the trash, unless a note
+/// still uses them. Returns what went, for `restore_recording`.
+#[tauri::command]
+fn remove_recording(app: AppHandle, state: State<Shared>, file: String, library: Option<String>) -> Res<Vec<library::Trashed>> {
+    let gone = state.with_in(library.as_deref(), |l| l.trash_recording(&file))?;
+    if !gone.is_empty() { crate::transcripts::forget(&app, &file); }
+    for t in gone.iter().filter(|t| library::is_md(&t.path)) { note_gone(&app, &t.path); }
+    Ok(gone)
+}
+
+#[tauri::command]
+fn restore_recording(app: AppHandle, state: State<Shared>, items: Vec<library::Trashed>, library: Option<String>) -> Res<()> {
+    state.with_in(library.as_deref(), |l| l.untrash_recording(&items))?;
+    let notes: Vec<String> = items.into_iter().map(|t| t.path).filter(|p| library::is_md(p)).collect();
+    changed_notes(&app, &notes, false);
+    Ok(())
 }
 
 fn rel_path(root: &std::path::Path, path: &std::path::Path) -> String {

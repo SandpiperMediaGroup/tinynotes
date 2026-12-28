@@ -31,6 +31,12 @@
 - [ ] T020 Manual pass on macOS and Windows (focus, full-screen apps, two screens at different scales, the
   permission prompt), then release
 
+## Step 3b: Blocks (owner's request, Dec 28 2026)
+
+- [x] T025 `ui/blocks.js`: a handle beside every block, to drag it or open its menu
+- [x] T026 Remove a recording, with or without its words; audio and transcript go to the trash, with Undo
+- [ ] T027 Manual pass on macOS and Windows: dragging with a real mouse and a trackpad
+
 ## Step 4: Clips (US4)
 
 - [ ] T021 Record an area to MP4

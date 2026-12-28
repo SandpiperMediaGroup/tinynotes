@@ -142,6 +142,10 @@ sticky notes moves into a OneNote page in one paste.
   on every sentence. Click a time to listen from there. Those transcripts are notes in `Recordings/`,
   under the topic Recordings: search finds them and notes can link to them, but they stay out of All Notes. The microphone and the
   model are in **Settings › Recording**. Not available on Intel Macs, or before macOS 13.4.
+- **Move and remove blocks**: point at a paragraph, list item, table, image or recording and a handle appears
+  beside it. Drag it to move the block, with whatever is nested under a list item. Click it to duplicate or
+  remove the block. Removing a recording moves its audio and transcript to `.trash/` in your notes folder,
+  unless another note still uses them, and keeps the words in the note or takes them along, as you choose.
 - **Images** in your notes show inline, both `![[photo.png]]` and `![alt](photo.png)`, found the way
   Obsidian finds them. Paste or drop an image into a note to save it in an `attachments/` folder next to
   the note. An image from the web shows as a button until you click it, so opening a note never

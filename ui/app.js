@@ -1414,7 +1414,7 @@ $('search-kbd').textContent = mac ? '⌘K' : 'Ctrl K';
 // ---- menus ----
 
 function closeMenus(except) {
-  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'stickies-menu', 'topic-icon-menu', 'row-menu', 'stack-menu', 'sticky-menu', 'layout-options', 'picker']) {
+  for (const id of ['group-menu', 'display-menu', 'note-menu', 'topic-menu', 'stickies-menu', 'topic-icon-menu', 'row-menu', 'block-menu', 'stack-menu', 'sticky-menu', 'layout-options', 'picker']) {
     if (id !== except && !$(id).hidden) { $(id).hidden = true; $(id).classList.remove('by-key'); }
   }
   for (const [button, menu] of [['group', 'group-menu'], ['display', 'display-menu'], ['note-actions', 'note-menu'], ['sticky-color', 'sticky-menu']]) $(button).setAttribute('aria-expanded', String(!$(menu).hidden));

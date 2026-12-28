@@ -121,6 +121,8 @@ Someone marks an area and records a short interaction in it while narrating.
 - **FR-005**: Audio MUST be compressed to about 30 MB an hour.
 - **FR-006**: The network MUST be used only to download the model, and only after the user asks for it.
 - **FR-007**: Recordings, transcripts and captures MUST stay on this computer and in the notes folder.
+- **FR-010**: Removing a recording MUST move its audio and transcript to the notes folder's trash, never delete
+  them, and MUST be undoable. Both stay while another note uses them.
 - **FR-008**: A recording hotkey MUST be available in Settings and off until keys are chosen.
 - **FR-009**: Changing or adding a speech model MUST need no change to the recorder, to how the note and
   transcript are written, or to the interface beyond offering it. That includes models that write words

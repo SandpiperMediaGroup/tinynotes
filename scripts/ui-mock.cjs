@@ -174,6 +174,19 @@ function installMock(sample) {
         case 'set_color': setProp(a.path, 'color', a.color || null); return { path: a.path, modified: files[a.path].m };
         case 'set_starred': setProp(a.path, 'starred', a.starred ? 'true' : null); return { path: a.path, modified: files[a.path].m };
         case 'trash_note': (testState.trash = testState.trash || {})[a.path] = files[a.path]; delete files[a.path]; return a.path;
+        // Like library.rs `trash_recording`: both stay while a note still has it.
+        case 'remove_recording': {
+          const name = a.file.split('/').pop(), own = Object.keys(files).find(p => stem(p) === name.replace(/\.[^.]*$/, '') + ' transcript');
+          if (Object.entries(files).some(([p, f]) => p !== own && decodeURIComponent(f.raw.replace(/%(?![0-9a-f]{2})/gi, '%25')).includes(name + ')'))) return [];
+          const out = [{ trashed: a.file, path: a.file }];
+          (testState.bin = testState.bin || {})[name] = testState.audio[name]; delete testState.audio[name];
+          if (own) { (testState.trash = testState.trash || {})[own] = files[own]; delete files[own]; out.push({ trashed: own, path: own }); }
+          return out;
+        }
+        case 'restore_recording':
+          for (const t of a.items) { const n = t.path.split('/').pop(); if (testState.bin[n]) { testState.audio[n] = testState.bin[n]; delete testState.bin[n]; } else { files[t.path] = testState.trash[t.trashed]; } }
+          return null;
+        case 'reveal_recording': return null;
         case 'untrash_note': files[a.path] = testState.trash[a.trashed]; delete testState.trash[a.trashed]; return a.path;
         // Like library.rs `discard_empty`.
         case 'discard_note': {
