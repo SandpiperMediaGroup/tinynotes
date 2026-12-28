@@ -10,12 +10,12 @@ vaults. It is the sibling of [TinyTasks](https://github.com/SandpiperMediaGroup/
 look and behave like it: same themes, header menu, sizes, sticky notes and agent setup.
 
 - **Rust + Tauri 2** in `src/`: `app.rs` (window, tray and commands), `menu.rs` (the menu bar on macOS, the header's menu button on Windows and Linux; items send a `menu` event to the main window), `library.rs` (reading and writing
-  notes), `clipboard.rs` (rich copy), `arrange.rs` (sticky notes as a group), `stacks.rs` (sticky note stacks), `layers.rs` (keeps sticky notes back when the main window comes forward on macOS), `frontmatter.rs`, `images.rs` (finding and saving images), `links.rs` (wikilinks and backlinks), `assistants.rs` (connects AI apps' MCP settings), `appicon.rs` (the app icon per theme), `search.rs`, `agent_stickies.rs` (the running app does what the sticky note MCP tools ask), `mcp.rs` (the
+  notes), `clipboard.rs` (rich copy), `arrange.rs` (sticky notes as a group), `stacks.rs` (sticky note stacks), `layers.rs` (keeps sticky notes back when the main window comes forward on macOS), `frontmatter.rs`, `images.rs` (finding and saving images), `recorder.rs` (`tinynotes record`: the microphone, in a process of its own), `recording.rs` (starts it, talks to it, finishes recordings that were cut short), `links.rs` (wikilinks and backlinks), `assistants.rs` (connects AI apps' MCP settings), `appicon.rs` (the app icon per theme), `search.rs`, `agent_stickies.rs` (the running app does what the sticky note MCP tools ask), `mcp.rs` (the
   `tinynotes mcp` stdio server), `launch.rs`, `notify.rs`, `updates.rs` (the daily release check), `selfupdate.rs` (installing updates) and
   `otherapps.rs` ("Our other apps" in About). `selfupdate.rs`, `otherapps.rs`, `ui/about.js` and
   `scripts/updater-manifest.py` are shared word for word with TinyTasks: change both copies.
 - **Vanilla JavaScript UI** in `ui/` with no build step. `app.js` runs the main window, `cm-editor.js` is
-  the editor (CodeMirror drawn as rich text), `cm-rich.js` keeps hidden Markdown symbols whole while typing, deleting and formatting, `markdown.js` renders Markdown, and `clipboard.js` turns it into HTML for copying.
+  the editor (CodeMirror drawn as rich text), `recorder.js` draws recorder bars and playbars, `cm-rich.js` keeps hidden Markdown symbols whole while typing, deleting and formatting, `markdown.js` renders Markdown, and `clipboard.js` turns it into HTML for copying.
   `settings.html`, `basics.html` and `welcome.html` (the first-start guide) are their own windows.
   `ui/vendor/codemirror.js` is a committed bundle; rebuild it with `npm run build:codemirror` only
   when changing `ui-src/`.
@@ -50,6 +50,7 @@ node scripts/flow-smoke.cjs                  # links, new notes, trash and undo,
 node scripts/rich-smoke.cjs                  # typing, deleting and formatting as rich text: a table of cases, then random typing
 node scripts/panes-smoke.cjs                 # sidebar/list toggling, resizing, narrow windows
 node scripts/images-smoke.cjs                # image embeds, pasting images
+node scripts/recording-smoke.cjs              # voice notes: microphone button, recorder bar, playbar
 node scripts/titlebar-smoke.cjs              # Windows/Linux title bar: menu button, window buttons
 node scripts/copy-smoke.cjs                  # copying as rich text, sticky note copy and collapse
 node scripts/stack-smoke.cjs                 # sticky note stacks: strips, bring forward, unstack, copy
@@ -65,7 +66,7 @@ node scripts/sync-smoke.cjs                  # a note open in two windows: saves
 The UI scripts need Playwright. Browser checks use a mocked backend, so they don't prove native
 behavior such as file dialogs, Finder, notifications or the tray; say so when a change depends on
 those. On Linux, building needs `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
-libayatana-appindicator3-dev libxdo-dev`.
+libayatana-appindicator3-dev libxdo-dev libasound2-dev`.
 
 ## Docs to keep current
 

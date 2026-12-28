@@ -12,6 +12,11 @@ pub fn is_image(name: &str) -> bool {
     Path::new(name).extension().and_then(|e| e.to_str()).is_some_and(|e| EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
+pub fn is_audio(name: &str) -> bool {
+    const AUDIO: &[&str] = &["mp3", "m4a", "wav", "ogg", "flac"];
+    Path::new(name).extension().and_then(|e| e.to_str()).is_some_and(|e| AUDIO.contains(&e.to_ascii_lowercase().as_str()))
+}
+
 /// Decodes %XX escapes, as Markdown links write spaces as %20.
 fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
@@ -43,7 +48,7 @@ fn inside(root: &Path, base: &Path, rel: &str) -> Option<PathBuf> {
 
 /// Whether a path, with every link on the way followed, still ends up inside the library. Paths
 /// are first checked by name; this catches a link (or Windows junction) that leads outside.
-fn really_inside(root: &Path, p: &Path) -> bool {
+pub fn really_inside(root: &Path, p: &Path) -> bool {
     match (fs::canonicalize(root), fs::canonicalize(p)) {
         (Ok(r), Ok(p)) => p.starts_with(r),
         _ => false,
@@ -52,11 +57,16 @@ fn really_inside(root: &Path, p: &Path) -> bool {
 
 /// Finds the image an embed refers to: relative to the note, then to the library, then (as
 /// Obsidian does for `![[name.png]]`) any file in the library with that name.
-pub fn resolve(root: &Path, note: &str, target: &str) -> Option<PathBuf> {
+pub fn resolve(root: &Path, note: &str, target: &str) -> Option<PathBuf> { find(root, note, target, is_image) }
+
+/// The same for a recording's playbar.
+pub fn resolve_audio(root: &Path, note: &str, target: &str) -> Option<PathBuf> { find(root, note, target, is_audio) }
+
+fn find(root: &Path, note: &str, target: &str, wanted: fn(&str) -> bool) -> Option<PathBuf> {
     let t = target.trim().trim_start_matches('<').trim_end_matches('>');
     let t = t.split(['#', '?']).next().unwrap_or(t);
     let t = percent_decode(t);
-    if t.is_empty() || !is_image(&t) || Path::new(&t).is_absolute() { return None; }
+    if t.is_empty() || !wanted(&t) || Path::new(&t).is_absolute() { return None; }
     let note_dir = root.join(note).parent().map(Path::to_path_buf).unwrap_or_else(|| root.to_path_buf());
     if let Some(p) = inside(root, &note_dir, &t).or_else(|| inside(root, root, &t)) { return Some(p); }
     let name = Path::new(&t).file_name()?.to_string_lossy().to_lowercase();

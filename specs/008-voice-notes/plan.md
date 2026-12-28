@@ -41,6 +41,29 @@ recorder sends a line of JSON ten times a second: `{state, t, level, silent, err
 `recording`, `paused`, `saving` or `done`. A window that starts again finds `live.json` and reconnects.
 With nobody connected for ten minutes the recorder stops and saves.
 
+### Speech engines
+
+Parakeet v3 is the only engine for now. A realtime one, such as Nemotron streaming, must fit later without
+touching the rest, so everything outside `tinynotes-speech` knows only this:
+
+- **In**: the helper is given a session folder and an engine's name. It reads the sound itself, from the WAV
+  files, as one stream of 16 kHz mono samples. The files grow by whole seconds during a recording and
+  `live.json` says whether one is still running, so the same reader can follow a recording or read a
+  finished one. An engine that needs less delay can later ask the recorder for the samples over its
+  connection; nothing else changes.
+- **Out**: one line of JSON per piece of text, `{id, start, end, text, final}`, with times in the recording's
+  time. A piece with `final: false` may be sent again under the same `id`. An engine that works after Stop
+  sends only final ones.
+- **Engine**: inside the helper, one interface: `accept(samples)`, which may return pieces, and `finish()`,
+  which returns the rest. Each engine brings its own runtime, since a realtime model may not run on
+  Parakeet's.
+- **Models**: a table with each model's name, files, checksums, size, license and whether it is realtime.
+  Settings and the download read that table.
+
+Paragraphs, timecodes and placing screenshots work on the pieces, never on an engine's own output. Only
+final pieces are written to the note or the transcript. With a realtime engine, a live preview could be
+shown from the others, and Parakeet could still write the saved transcript.
+
 ### Time
 
 A recording's time is the number of samples kept, so pauses and lost microphones take up none, and times

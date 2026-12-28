@@ -27,6 +27,10 @@ arboard = { version = "3", default-features = false }
 toml_edit = "0.25"
 tauri-plugin-updater = "2"
 diffy = "0.4"
+# Recording: the microphone, WAV files, and LAME (LGPL) for the finished MP3.
+cpal = "0.18"
+hound = "3.5"
+mp3lame-encoder = "0.3"
 # Search that ignores accents.
 unicode-normalization = "0.1"
 

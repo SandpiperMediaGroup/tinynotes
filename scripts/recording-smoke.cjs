@@ -1,0 +1,178 @@
+// Voice notes: the microphone button, the recorder bar and the playbar, with a mocked recorder.
+// The recorder itself is tested by `cargo test`. Run: node scripts/recording-smoke.cjs
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const { pathToFileURL } = require('node:url');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { installMock } = require('./ui-mock.cjs');
+
+/** Four seconds of a tone, as a data: URL the page can play. */
+function tone() {
+  const rate = 8000, n = rate * 4, b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28);
+  b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.sin(i / 3) * 3000, 44 + i * 2);
+  return 'data:audio/wav;base64,' + b.toString('base64');
+}
+const old = 'Kitchen.\n\n![Recording A](attachments/Recording%20A.mp3)\n\nAfter it.\n\n![[Lost.mp3]]\n';
+const files = {
+  'Work/Plan.md': { ago: 60e3, raw: '---\ntopics: [Work]\n---\nFirst line.\nSecond line.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nLast line.\n' },
+  'Home.md': { ago: 90e3, raw: old },
+};
+(async () => {
+  const out = path.resolve(__dirname, '../artifacts/recording-smoke');
+  fs.mkdirSync(out, { recursive: true });
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE, args: ['--autoplay-policy=no-user-gesture-required'] });
+  const errors = [];
+  const audio = { path: tone(), secs: 4, peaks: Array.from({ length: 160 }, (_, i) => Math.abs(Math.sin(i / 7))) };
+  async function open(query = '', before = null) {
+    const ctx = await browser.newContext({ viewport: { width: 1100, height: 760 } });
+    await ctx.addInitScript(installMock, { files, topics: ['Work'] });
+    await ctx.addInitScript(a => { testState.audio = { 'Recording A.mp3': a }; }, audio);
+    if (before) await ctx.addInitScript(before);
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(8000);
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(pathToFileURL(path.join(__dirname, '..', 'ui', 'index.html')).href + query);
+    return page;
+  }
+  const row = (page, t) => page.locator('.row', { hasText: t }).first();
+  const raw = (page, p) => page.evaluate(p => testState.files[p].raw, p);
+  const say = (page, s) => page.evaluate(s => { Object.assign(testState.recording, s); testState.fire('recording', { ...testState.recording }); }, s);
+  const until = (page, f, a) => page.waitForFunction(f, a);
+  try {
+    // ---- record ----
+    let page = await open();
+    await row(page, 'Plan').click();
+    await page.locator('#editor').getByText('Second line.').click();
+    await page.locator('#mic').click();
+    const bar = page.locator('.rec-live');
+    await bar.waitFor();
+    // The line is on its own after the caret's line; every other byte stays.
+    await until(page, () => /attachments\/Recording/.test(testState.files['Work/Plan.md'].raw));
+    const text = await raw(page, 'Work/Plan.md');
+    const link = text.match(/!\[Recording \d{4}-\d\d-\d\d \d\d\.\d\d\]\(attachments\/Recording%20\d{4}-\d\d-\d\d%20\d\d\.\d\d\.mp3\)/)?.[0];
+    assert.ok(link, text);
+    assert.equal(text.replace(`\n\n${link}\n\n`, ''), files['Work/Plan.md'].raw);
+    assert.ok(text.includes(`Second line.\n\n${link}\n\n`));
+    // Typing goes on below it, right away.
+    await page.keyboard.type('Typed meanwhile');
+    await until(page, l => testState.files['Work/Plan.md'].raw.includes(`${l}\n\nTyped meanwhile\n`), link);
+
+    for (let i = 0; i < 80; i++) await say(page, { t: 180 + i / 10, level: Math.abs(Math.sin(i / 5)) * .5 });
+    assert.equal(await bar.locator('.rec-time').textContent(), '3:07');
+    await page.screenshot({ path: path.join(out, 'recording.png') });
+    const height = await bar.evaluate(e => e.offsetHeight);
+    await bar.getByRole('button', { name: 'Pause' }).click();
+    assert.deepEqual(await page.evaluate(() => testState.controls), ['pause']);
+    await say(page, { state: 'paused', level: 0 });
+    assert.equal(await bar.locator('.rec-time').textContent(), 'Paused at 3:07');
+    await page.screenshot({ path: path.join(out, 'paused.png') });
+    await bar.getByRole('button', { name: 'Resume' }).click();
+    await say(page, { state: 'recording', error: 'Microphone disconnected. Waiting for it to come back.' });
+    assert.ok(await bar.getByText('Microphone disconnected').isVisible());
+    await page.screenshot({ path: path.join(out, 'disconnected.png') });
+    await say(page, { error: '', silent: true });
+    assert.ok(await bar.getByText('Is the microphone muted?').isVisible());
+    assert.equal(await bar.evaluate(e => e.offsetHeight), height, 'the bar never changes height');
+    await say(page, { silent: false, t: 3725 });
+    assert.equal(await bar.locator('.rec-time').textContent(), '1:02:05');
+
+    // Another note: the header shows the time and leads back. Coming back draws the bar again.
+    await row(page, 'Home').click();
+    await until(page, () => document.querySelector('#mic').classList.contains('away'));
+    assert.equal(await page.locator('#mic-time').textContent(), '1:02:05');
+    assert.equal(await page.locator('.rec-live').count(), 0);
+    await page.screenshot({ path: path.join(out, 'away.png') });
+    await page.locator('#mic').click();
+    await bar.waitFor();
+    assert.equal(await page.locator('#mic-time').isVisible(), false);
+    assert.equal(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'start_recording').length), 1);
+
+    // Stop: saving, then a playbar in the same place.
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    assert.equal(await page.evaluate(() => testState.controls.at(-1)), 'stop');
+    await say(page, { state: 'saving' });
+    assert.equal(await bar.getByRole('button').count(), 0);
+    await page.evaluate(a => { testState.audio[testState.recording.file.split('/').pop()] = a; }, audio);
+    await say(page, { state: 'done', t: 3725 });
+    await page.locator('.rec-play').waitFor();
+    assert.equal(await page.locator('.rec-play').evaluate(e => e.offsetHeight), height);
+    assert.equal(await page.locator('#mic').evaluate(m => m.className), 'icon');
+    assert.ok((await raw(page, 'Work/Plan.md')).includes(link), 'the note is as it was');
+
+    // In a table: the line goes after it, not into it.
+    await page.locator('#editor .cm-table').getByText('1', { exact: true }).click();
+    await page.evaluate(() => { testState.recording = null; });
+    await page.locator('#mic').click();
+    await bar.waitFor();
+    await until(page, () => (testState.files['Work/Plan.md'].raw.match(/!\[Recording/g) || []).length === 2);
+    assert.match(await raw(page, 'Work/Plan.md'), /\| 1 \| 2 \|\n\n!\[Recording [^\n]*\n\n+Last line\./);
+    await say(page, { state: 'failed', error: 'Nothing was recorded.' });
+    assert.ok(await page.locator('#notice').getByText('Nothing was recorded.').isVisible());
+
+    // Refused: the note isn't touched.
+    const before = await raw(page, 'Work/Plan.md');
+    await page.evaluate(() => { testState.micError = 'TinyNotes can’t use the microphone.'; });
+    await page.locator('#mic').click();
+    await page.locator('#notice').getByText('can’t use the microphone').waitFor();
+    await page.waitForTimeout(700);
+    assert.equal(await raw(page, 'Work/Plan.md'), before);
+
+    // ---- play ----
+    await row(page, 'Home').click();
+    const play = page.locator('.rec-play');
+    await play.waitFor();
+    assert.match(await page.locator('.rec-missing').textContent(), /Lost\.mp3/);
+    assert.equal(await play.locator('.rec-time').textContent(), '0:00 / 0:04');
+    await play.getByRole('button', { name: 'Play' }).click();
+    await until(page, () => /^0:0[1-3]/.test(document.querySelector('.rec-play .rec-time').textContent));
+    await page.screenshot({ path: path.join(out, 'playing.png') });
+    await play.getByRole('button', { name: 'Pause' }).click();
+    const wave = await play.locator('.rec-wave').boundingBox();
+    await page.mouse.click(wave.x + wave.width * .8, wave.y + 10);
+    await until(page, () => document.querySelector('.rec-play .rec-time').textContent.startsWith('0:03'));
+    await play.locator('.rec-speed').click();
+    assert.equal(await play.locator('.rec-speed').textContent(), '1.25×');
+    // Playing stops with the note it's in, and using the bar changes nothing in it.
+    await page.mouse.click(wave.x + 2, wave.y + 10);
+    await play.getByRole('button', { name: 'Play' }).click();
+    await row(page, 'Plan').click();
+    await page.waitForTimeout(300);
+    await row(page, 'Home').click();
+    await play.getByRole('button', { name: 'Play' }).waitFor();
+    assert.equal(await raw(page, 'Home.md'), old);
+    // Below the bar a click lands on the line clicked.
+    await page.locator('#editor').getByText('After it.').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Yes');
+    await until(page, () => testState.files['Home.md'].raw.includes('After it. Yes\n'));
+    // All commands offers it too.
+    await page.evaluate(() => testState.menu('commands'));
+    await page.locator('#commands-input').fill('record');
+    assert.equal(await page.locator('#commands-list button').textContent(), 'Record in this note');
+    await page.context().close();
+
+    // ---- after a restart ----
+    page = await open('', () => { testState.recording = { note: 'Home.md', library: '/Users/you/Notes', file: 'attachments/Recording A.mp3', state: 'recording', t: 61, level: 0, silent: false, error: '' }; });
+    await row(page, 'Home').click();
+    await page.locator('.rec-live').waitFor();
+    assert.equal(await page.locator('.rec-live .rec-time').textContent(), '1:01', 'still running: picked up again');
+    await say(page, { state: 'done', rescued: true, t: 252 });
+    await page.locator('#notice').getByText('cut short. What was recorded, 4:12, is saved in this note.').waitFor();
+    await page.locator('.rec-play').waitFor();
+    await page.context().close();
+
+    // A sticky note shows the playbar, and has no microphone.
+    page = await open('?note=Home.md');
+    await page.locator('.rec-play').waitFor();
+    assert.equal(await page.locator('#mic').isVisible(), false);
+    await page.setViewportSize({ width: 260, height: 400 });
+    await page.screenshot({ path: path.join(out, 'sticky.png') });
+    assert.ok(await page.locator('.rec-play').evaluate(e => e.scrollWidth <= e.clientWidth), 'fits a small sticky note');
+    assert.deepEqual(errors, []);
+    console.log('recording smoke: ok, screenshots in', out);
+  } finally { await browser.close(); }
+})().catch(e => { console.error(e); process.exit(1); });

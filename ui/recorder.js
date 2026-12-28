@@ -1,0 +1,257 @@
+// Voice notes: the microphone button, and the bars drawn where a note links to a recording. While
+// that file is being recorded the bar shows the time and has Pause and Stop; afterwards it plays.
+// The recording itself runs in a process of its own (src/recorder.rs), so nothing here can end it
+// by accident: this file only shows `recording` events and sends Pause, Resume and Stop.
+const TinyRecorder = (() => {
+  const icon = (d, solid) => `<svg viewBox="0 0 24 24" aria-hidden="true"${solid ? ' class="solid"' : ''}><path d="${d}"/></svg>`;
+  const PLAY = icon('M8 5v14l11-7z', true), PAUSE = icon('M7 5h3.6v14H7zM13.4 5H17v14h-3.6z', true);
+  const LEVELS = 72, SHAPE = 96, SPEEDS = [1, 1.25, 1.5, 2];
+  const mic = $('mic');
+  let live = null, starting = false, levels = [];
+
+  const clock = secs => {
+    const s = Math.max(0, Math.floor(secs || 0)), two = n => String(n).padStart(2, '0');
+    return s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+  };
+  const fileName = ref => { try { return decodeURIComponent(ref).split(/[\\/]/).pop(); } catch { return ref.split('/').pop(); } };
+  const here = (r = live) => !!r && state.note?.path === r.note && state.note?.library === r.library;
+  const make = (cls, tag = 'span') => { const e = document.createElement(tag); e.className = cls; return e; };
+  function button(cls, label, html, run) {
+    const b = make(cls, 'button');
+    b.type = 'button';
+    b.innerHTML = html;
+    if (label) b.setAttribute('aria-label', label);
+    b.onclick = run;
+    return b;
+  }
+  const send = action => invoke('control_recording', { action }).catch(err => notice(String(err), true));
+
+  // ---- bars in the note ----
+
+  const bars = new Map(); // element -> its update function
+  function scan(root) {
+    for (const el of root.querySelectorAll('.note-rec:not([data-drawn])')) draw(el);
+    for (const el of bars.keys()) if (!el.isConnected) bars.delete(el);
+  }
+  function draw(el) {
+    el.dataset.drawn = '1';
+    // A press on the bar isn't a press in the text.
+    el.onmousedown = e => { e.stopPropagation(); e.preventDefault(); };
+    if (here() && fileName(el.dataset.ref) === fileName(live.file)) recorderBar(el);
+    else playbar(el);
+  }
+  const redraw = () => { for (const el of $('note').querySelectorAll('.note-rec')) draw(el); };
+
+  function recorderBar(el) {
+    el.className = 'note-rec rec-live';
+    const time = make('rec-time'), text = document.createTextNode(''), wave = make('rec-wave'), message = make('rec-message');
+    time.append(text);
+    for (let i = 0; i < LEVELS; i++) wave.append(document.createElement('i'));
+    const pause = button('rec-icon', 'Pause', icon('M9 6v12M15 6v12'), () => send('pause'));
+    const resume = button('rec-button', '', icon('M8 5v14l11-7z') + 'Resume', () => send('resume'));
+    const stop = button('rec-button', '', '<b></b>Stop', () => { stop.disabled = true; send('stop'); });
+    message.setAttribute('role', 'status');
+    el.replaceChildren(make('rec-dot'), time, wave, message, pause, resume, stop);
+    const update = () => {
+      const r = live, paused = r.state === 'paused', saving = r.state === 'saving';
+      const problem = saving ? '' : r.error || (r.silent ? 'Can’t hear anything. Is the microphone muted?' : '');
+      const t = saving ? 'Saving' : (paused ? 'Paused at ' : '') + clock(r.t);
+      if (text.data !== t) text.data = t;
+      el.classList.toggle('paused', paused || saving);
+      el.classList.toggle('bad', !!r.error && !saving);
+      if (message.textContent !== problem) message.textContent = problem;
+      message.hidden = !problem; wave.hidden = !!problem;
+      pause.hidden = paused || saving || !!r.error; resume.hidden = !paused; stop.hidden = saving;
+      for (let i = 0; i < LEVELS; i++) wave.children[i].style.height = `${Math.max(3, Math.round((levels[levels.length - LEVELS + i] || 0) * 26))}px`;
+    };
+    bars.set(el, update);
+    update();
+  }
+
+  // One player for the whole window, so a bar drawn again (scrolled away and back) doesn't stop it.
+  const player = new Audio();
+  player.preload = 'metadata';
+  let playing = null, frame = 0; // `playing`: { path, note, secs }
+  const speed = () => { const s = +store.get('playSpeed', 1); return SPEEDS.includes(s) ? s : 1; };
+  const updateAll = () => { for (const [el, update] of bars) if (el.isConnected) update(); };
+  function tick() {
+    cancelAnimationFrame(frame);
+    // Another note was opened: its sound has no bar left to stop it with.
+    if (!player.paused && playing?.note !== state.note?.path) player.pause();
+    updateAll();
+    if (!player.paused) frame = requestAnimationFrame(tick);
+  }
+  for (const e of ['play', 'pause', 'seeked', 'ended', 'loadedmetadata']) player.addEventListener(e, tick);
+  player.addEventListener('error', () => { if (playing) { playing = null; updateAll(); notice('This recording can’t be played.', true); } });
+  const toSrc = p => /^(data|blob|https?):/.test(p) ? p : window.__TAURI__?.core?.convertFileSrc?.(p) || p;
+
+  async function playbar(el) {
+    bars.delete(el);
+    const note = state.note?.path, name = fileName(el.dataset.ref);
+    const found = note ? await invoke('resolve_audio', { note, target: el.dataset.ref }).catch(() => null) : null;
+    if (!el.isConnected || state.note?.path !== note) return;
+    if (live && here() && name === fileName(live.file)) return recorderBar(el);
+    if (!found) {
+      el.className = 'note-rec rec-missing';
+      el.textContent = `${name} isn’t in your notes folder.`;
+      return;
+    }
+    el.className = 'note-rec rec-play';
+    const mine = () => playing?.path === found.path;
+    const length = () => (mine() && isFinite(player.duration) && player.duration) || found.secs || 0;
+    const load = () => {
+      if (mine()) return;
+      player.pause();
+      playing = { path: found.path, note };
+      player.src = toSrc(found.path);
+      player.playbackRate = player.defaultPlaybackRate = speed();
+    };
+    const toggle = button('rec-toggle', 'Play', PLAY, () => {
+      load();
+      if (player.paused) player.play().catch(() => {}); else player.pause();
+    });
+    const wave = make('rec-wave'), time = make('rec-time'), text = document.createTextNode('');
+    time.append(text);
+    const peaks = found.peaks?.length ? found.peaks : null;
+    for (let i = 0; i < SHAPE; i++) {
+      const bar = document.createElement('i');
+      bar.style.height = `${peaks ? Math.max(3, Math.round(peaks[Math.floor(i * peaks.length / SHAPE)] * 28)) : 3}px`;
+      wave.append(bar);
+    }
+    wave.tabIndex = 0;
+    wave.setAttribute('role', 'slider');
+    wave.setAttribute('aria-label', 'Position');
+    wave.setAttribute('aria-valuemin', '0');
+    const seek = t => { load(); player.currentTime = Math.max(0, Math.min(length() || Infinity, t)); updateAll(); };
+    wave.onpointerdown = e => {
+      if (e.button) return;
+      const to = ev => { const r = wave.getBoundingClientRect(); seek((ev.clientX - r.left) / r.width * length()); };
+      wave.setPointerCapture(e.pointerId);
+      wave.onpointermove = to;
+      wave.onpointerup = wave.onpointercancel = () => { wave.onpointermove = null; };
+      to(e);
+    };
+    el.onkeydown = e => {
+      e.stopPropagation(); // typing belongs to the note, not to a focused bar
+      const step = { ArrowLeft: -5, ArrowRight: 5 }[e.key];
+      if (e.target === wave && step) { e.preventDefault(); seek((mine() ? player.currentTime : 0) + step); }
+      if (e.target === wave && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); toggle.click(); }
+    };
+    const rate = button('rec-speed', '', '', () => {
+      const next = SPEEDS[(SPEEDS.indexOf(speed()) + 1) % SPEEDS.length];
+      store.set('playSpeed', next);
+      player.playbackRate = player.defaultPlaybackRate = next;
+      updateAll();
+    });
+    el.replaceChildren(toggle, wave, time, rate);
+    let shown = null;
+    const update = () => {
+      const on = mine() && !player.paused, at = mine() ? player.currentTime : 0, all = length();
+      if (shown !== on) { shown = on; toggle.innerHTML = on ? PAUSE : PLAY; toggle.setAttribute('aria-label', on ? 'Pause' : 'Play'); }
+      const t = all ? `${clock(at)} / ${clock(all)}` : clock(at);
+      if (text.data !== t) { text.data = t; wave.setAttribute('aria-valuenow', Math.floor(at)); wave.setAttribute('aria-valuemax', Math.floor(all)); wave.setAttribute('aria-valuetext', t); }
+      const s = `${speed()}×`;
+      if (rate.textContent !== s) { rate.textContent = s; rate.setAttribute('aria-label', `Speed ${s}`); }
+      const done = all ? at / all * SHAPE : 0;
+      [...wave.children].forEach((b, i) => b.classList.toggle('on', i < done));
+    };
+    bars.set(el, update);
+    update();
+  }
+
+  // ---- the microphone button ----
+
+  function header() {
+    const away = !!live && !here();
+    mic.hidden = !live && !!state.note?.readOnly;
+    mic.classList.toggle('on', !!live);
+    mic.classList.toggle('away', away);
+    const t = away ? clock(live.t) : '';
+    if ($('mic-time').textContent !== t) $('mic-time').textContent = t;
+    $('mic-time').hidden = !away;
+    const label = !live ? 'Record' : away ? 'Recording. Go to its note' : 'Recording. Show it';
+    if (mic.getAttribute('aria-label') !== label) mic.setAttribute('aria-label', label);
+  }
+
+  async function start() {
+    const note = state.note;
+    if (starting || live || !note || note.readOnly) return;
+    starting = true;
+    mic.disabled = true;
+    player.pause();
+    const d = new Date(), two = n => String(n).padStart(2, '0');
+    const name = `Recording ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}`;
+    try {
+      const r = await invoke('start_recording', { note: note.path, name, library: note.library });
+      levels = [];
+      if (!live) live = r;
+      await write(r, `![${fileName(r.file).replace(/\.mp3$/, '')}](${r.link})`);
+    } catch (err) { notice(String(err), true); }
+    starting = false;
+    mic.disabled = false;
+    header();
+  }
+  /** Puts the recording's line in the note it was started in, even if another one is open by now. */
+  async function write(r, md) {
+    while (composing.size) await compositionDone;
+    if (here(r)) {
+      if (!state.rawMode) { editor.cmd('recording', md); return; }
+      const raw = $('raw'), at = raw.selectionStart, end = (raw.value + '\n').indexOf('\n', at);
+      const line = raw.value.slice(raw.value.lastIndexOf('\n', at - 1) + 1, end);
+      raw.setRangeText((line.trim() ? '\n\n' : '') + md + '\n', end, end, 'end');
+      raw.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    const n = await invoke('read_note', { path: r.note });
+    const text = n.raw.replace(/\n*$/, '');
+    await invoke('save_note', { path: r.note, raw: `${text}${text ? '\n\n' : ''}${md}\n`, expectedRevision: n.revision, base: n.raw, library: r.library });
+  }
+  async function show() {
+    const to = live;
+    if (!here(to)) {
+      if (to.library !== state.lib?.root) { notice('That note is in another notes folder.'); return; }
+      await selectNote(to.note);
+    }
+    const el = [...$('note').querySelectorAll('.note-rec')].find(e => fileName(e.dataset.ref) === fileName(to.file));
+    el?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+  mic.onmousedown = e => e.preventDefault(); // the caret stays where the recording goes
+  mic.onclick = () => live ? show() : start();
+
+  // ---- what the recorder says ----
+
+  const title = r => r.note.split('/').pop().replace(/\.md$/i, '');
+  function heard(r) {
+    if (r.rescued) return rescued(r);
+    if (['done', 'failed', 'kept'].includes(r.state)) {
+      live = null;
+      redraw(); header();
+      if (r.state !== 'done' && !stickyPath) notice(r.error || 'Nothing was recorded.', true);
+      return;
+    }
+    const known = live && live.file === r.file;
+    live = r;
+    if (r.state === 'recording') { levels.push(Math.min(1, Math.sqrt(r.level || 0))); if (levels.length > LEVELS) levels.shift(); }
+    if (!known) redraw();
+    updateAll(); header();
+  }
+  /** One that was cut short, finished when TinyNotes started again. */
+  function rescued(r) {
+    if (live?.file === r.file) live = null;
+    redraw(); header();
+    if (stickyPath) return;
+    if (r.state === 'kept') notice(r.error, true);
+    else if (r.state === 'done') {
+      const where = here(r) ? 'this note' : `“${title(r)}”`;
+      notice(`Your last recording was cut short. What was recorded, ${clock(r.t)}, is saved in ${where}.`, false,
+        here(r) || r.library !== state.lib?.root ? null : { label: 'Open', run: () => selectNote(r.note) });
+    }
+  }
+  listen('recording', e => heard(e.payload));
+  invoke('recording_state').then(r => { if (r && !live) heard(r); }).catch(() => {});
+  new MutationObserver(() => scan($('note'))).observe($('note'), { childList: true, subtree: true });
+  scan($('note')); header();
+
+  return { get live() { return !!live; }, header, toggle: () => live ? send('stop') : start() };
+})();
+window.TinyRecorder = TinyRecorder;

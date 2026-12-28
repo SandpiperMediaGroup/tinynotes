@@ -19,6 +19,8 @@ mod mcp;
 mod menu;
 mod notify;
 mod otherapps;
+mod recorder;
+mod recording;
 mod search;
 mod selfupdate;
 mod stacks;
@@ -30,6 +32,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("mcp") => mcp::run(),
+        Some("record") => recorder::run(&args[2..]),
         _ => app::run(args.iter().any(|a| a == "--background") || launch::quiet_requested()),
     }
 }

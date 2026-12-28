@@ -76,7 +76,7 @@ if [ ! -d "$APP" ]; then
   mkdir -p "$DIST"
   echo "$COMMIT" > "$DIST/source-commit.txt"
   ditto target/universal-apple-darwin/release/bundle/macos/TinyNotes.app "$APP"
-  codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$APP"
+  codesign --force --options runtime --timestamp --entitlements entitlements.plist --sign "$SIGNING_IDENTITY" "$APP"
 fi
 codesign --verify --deep --strict "$APP"
 codesign -dv --verbose=4 "$APP" 2>&1 | grep -E '^(Identifier|Authority|TeamIdentifier|Runtime Version|Timestamp)='

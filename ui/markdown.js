@@ -15,22 +15,29 @@
   // Image embeds: Obsidian's ![[photo.png|300]] and Markdown's ![alt](photo.png "title").
   // The app fills in src once it has found the file (see TinyImages in app.js).
   const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
-  function imageOf(md) {
+  const AUDIO_EXT = /\.(mp3|m4a|wav|ogg|flac)$/i;
+  const imageOf = md => embedOf(md, IMAGE_EXT, true);
+  /** A recording's embed, drawn as its playbar (see recorder.js). */
+  const audioOf = md => embedOf(md, AUDIO_EXT, false);
+  function embedOf(md, ext, web) {
     let m = md.match(/^!\[\[([^\]|\n]+)(?:\|([^\]\n]*))?\]\]$/);
     if (m) {
       const ref = m[1].trim(), size = (m[2] || '').match(/^(\d+)(?:x(\d+))?$/);
-      return IMAGE_EXT.test(ref.split('#')[0]) ? { ref, alt: ref.split('/').pop(), width: size ? +size[1] : null } : null;
+      return ext.test(ref.split('#')[0]) ? { ref, alt: ref.split('/').pop(), width: size ? +size[1] : null } : null;
     }
     m = md.match(/^!\[([^\]\n]*)\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+"[^"\n]*")?\s*\)$/);
     if (!m) return null;
     const ref = m[2].replace(/^<|>$/g, '');
     const remote = /^https?:\/\//i.test(ref);
     const alt = m[1].replace(/\|\d+(x\d+)?$/, ''), size = m[1].match(/\|(\d+)(?:x\d+)?$/);
-    return remote || IMAGE_EXT.test(ref.split(/[?#]/)[0]) ? { ref, alt, width: size ? +size[1] : null } : null;
+    return (remote ? web : ext.test(ref.split(/[?#]/)[0])) ? { ref, alt, width: size ? +size[1] : null } : null;
   }
   function imgTag(img) {
     return `<img class="note-img" data-ref="${attr(img.ref)}" alt="${attr(img.alt || '')}"${img.width ? ` width="${img.width}"` : ''} draggable="false">`;
   }
+
+  // The name shows until the playbar is drawn, and is what's copied as text.
+  const audioTag = a => `<span class="note-rec" data-ref="${attr(a.ref)}">${esc(a.alt || a.ref.split('/').pop())}</span>`;
 
   function kindOf(line) {
     if (/^#{1,6}\s/.test(line)) return 'heading';
@@ -113,8 +120,8 @@
         out.push(`<code>${esc(m[2])}</code>`); i += m[0].length; continue;
       }
       if ((m = rest.match(/^!\[\[([^\]\n]+)\]\]/)) || (m = rest.match(/^!\[([^\]\n]*)\]\(([^)\n]+)\)/))) {
-        const img = imageOf(m[0]);
-        out.push(img ? `<span class="embed embed-img" contenteditable="false" data-md="${attr(m[0])}">${imgTag(img)}</span>`
+        const img = imageOf(m[0]), rec = !img && audioOf(m[0]);
+        out.push(rec ? `<span class="embed embed-rec" contenteditable="false" data-md="${attr(m[0])}">${audioTag(rec)}</span>` : img ? `<span class="embed embed-img" contenteditable="false" data-md="${attr(m[0])}">${imgTag(img)}</span>`
           : `<span class="embed" contenteditable="false" data-md="${attr(m[0])}">${esc(m[1] || m[2] || 'embed')}</span>`);
         i += m[0].length; continue;
       }
@@ -264,8 +271,8 @@
       case 'callout': return `<div class="opaque" contenteditable="false">${calloutHtml(src)}</div>`;
       case 'table': return `<div class="opaque" contenteditable="false">${tableHtml(src)}</div>`;
       case 'embed': {
-        const img = imageOf(src.trim());
-        return img ? `<div class="opaque embed-block embed-img-block" contenteditable="false">${imgTag(img)}</div>`
+        const img = imageOf(src.trim()), rec = !img && audioOf(src.trim());
+        return rec ? `<div class="opaque embed-block embed-rec" contenteditable="false">${audioTag(rec)}</div>` : img ? `<div class="opaque embed-block embed-img-block" contenteditable="false">${imgTag(img)}</div>`
           : `<div class="opaque embed-block" contenteditable="false">${esc(src.slice(3, -2))}</div>`;
       }
       default: return `<div class="opaque raw" contenteditable="false"><pre>${esc(src)}</pre></div>`;
@@ -318,5 +325,5 @@
     return md.replace(/^(#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/gm, '\\$1');
   }
 
-  window.TinyMarkdown = { split, render, inline, inlineMd, toMd, esc, imageOf, imgTag };
+  window.TinyMarkdown = { split, render, inline, inlineMd, toMd, esc, imageOf, imgTag, audioOf, audioTag };
 })();

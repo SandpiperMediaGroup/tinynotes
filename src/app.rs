@@ -68,6 +68,7 @@ fn flush_done(window: tauri::WebviewWindow, id: u64, ok: bool) {
 /// Before installing an update: every window saves what was typed, and the quit that follows
 /// doesn't ask again. Not on the main thread. If something can't be saved, nothing is installed.
 pub fn save_before_update(app: &AppHandle) -> Res<()> {
+    if crate::recording::active() { return Err("TinyNotes is recording. Stop the recording, then update.".into()); }
     let failed = flush_windows(app, &editing_windows(app));
     if !failed.is_empty() {
         return Err("Some edits couldn't be saved, so TinyNotes didn't update. Save them and try again.".into());
@@ -83,9 +84,13 @@ pub fn update_cancelled() {
 
 /// Asks before a step that would throw away edits that couldn't be saved. Not on the main thread.
 pub fn confirm_unsaved(app: &AppHandle, message: &str, go: &str) -> bool {
+    confirm(app, "Some edits aren't saved", message, go)
+}
+
+fn confirm(app: &AppHandle, title: &str, message: &str, go: &str) -> bool {
     use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
     show(app);
-    app.dialog().message(message).title("Some edits aren't saved").kind(MessageDialogKind::Warning)
+    app.dialog().message(message).title(title).kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(go.to_string(), "Cancel".to_string()))
         .blocking_show()
 }
@@ -139,7 +144,8 @@ pub fn run(background: bool) {
             stickies::open_sticky_notes, crate::startup::get_open_at_start, crate::startup::set_open_at_start, get_show_tray, set_show_tray,
             flush_done, library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, merge_text, set_title, set_note_topics, set_starred, set_color, trash_note, untrash_note, discard_note,
-            create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
+            create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image, resolve_audio,
+            crate::recording::start_recording, crate::recording::control_recording, crate::recording::recording_state,
             open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::selfupdate::install_update, crate::otherapps::other_apps, crate::otherapps::open_other_app, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
             crate::clipboard::copy_rich, crate::clipboard::image_data, crate::assistants::ai_access, crate::assistants::set_ai_access, crate::assistants::set_assistant,
             crate::arrange::sticky_paths, crate::arrange::arrange_stickies, crate::arrange::set_stickies_visible, crate::arrange::stickies_hidden, crate::arrange::collapse_note,
@@ -206,6 +212,7 @@ pub fn run(background: bool) {
             }
             watch(app.handle().clone(), identity_just_registered, restored);
             crate::agent_stickies::serve(app.handle().clone());
+            crate::recording::init(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -252,6 +259,13 @@ pub fn run(background: bool) {
                 api.prevent_exit();
                 let app = _app.clone();
                 std::thread::spawn(move || {
+                    if crate::recording::active() {
+                        if !confirm(&app, "TinyNotes is recording", "Stop the recording, save it and quit?", "Stop and quit") {
+                            QUIT_FLUSHED.store(false, std::sync::atomic::Ordering::SeqCst);
+                            return;
+                        }
+                        crate::recording::stop_and_wait();
+                    }
                     let failed = flush_windows(&app, &editing_windows(&app));
                     if failed.is_empty() || confirm_unsaved(&app, "Some edits couldn't be saved. Quit anyway and lose them?", "Quit anyway") {
                         app.exit(0);
@@ -367,6 +381,7 @@ fn watch(app: AppHandle, identity_just_registered: bool, mut restored: bool) {
             // A note's file renamed outside TinyNotes: windows showing it follow it, as for a new title.
             for (old, new) in &changes.renamed {
                 stickies::renamed(old, new);
+                crate::recording::renamed(old, new);
                 let _ = app.emit("notes-changed", json!({ "paths": [old, new], "renamed": [old, new] }));
             }
             if changes.any() { changed_notes(&app, &changes.paths, changes.settings); }
@@ -553,6 +568,7 @@ fn set_title(app: AppHandle, state: State<Shared>, path: String, title: String, 
         let p = l.set_title(&path, &title)?; let m = l.modified_of(&p); Ok((p, m))
     })?;
     stickies::renamed(&old, &path);
+    crate::recording::renamed(&old, &path);
     // Other windows showing the note (a sticky note, the main window) follow it to its new path.
     let _ = app.emit("notes-changed", json!({ "paths": [&old, &path], "renamed": [&old, &path] }));
     Ok(json!({"path": path, "modified": modified}))
@@ -712,6 +728,19 @@ fn resolve_image(app: AppHandle, note: String, target: String) -> Res<Option<Str
     let Some(path) = crate::images::resolve(&root, &note, t) else { return Ok(None) };
     let _ = app.asset_protocol_scope().allow_file(&path);
     Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// What a playbar needs: the recording's file, its length and its shape if they're known.
+/// None if the file isn't there.
+#[tauri::command]
+fn resolve_audio(app: AppHandle, note: String, target: String) -> Res<Option<Value>> {
+    let root = library::require_root()?;
+    library::check_rel(&note)?;
+    let Some(path) = crate::images::resolve_audio(&root, &note, target.trim()) else { return Ok(None) };
+    let _ = app.asset_protocol_scope().allow_file(&path);
+    let wave = std::fs::read(crate::recorder::waveform_file(&root, &path.file_name().unwrap_or_default().to_string_lossy())).ok();
+    let wave = wave.and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or_default();
+    Ok(Some(json!({ "path": path.to_string_lossy(), "secs": wave["secs"], "peaks": wave["peaks"] })))
 }
 
 /// Saves a pasted or dropped image beside the note and returns the link to insert.

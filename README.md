@@ -125,6 +125,11 @@ sticky notes moves into a OneNote page in one paste.
 - **The sidebar button** at the left of the header hides the sidebar, then the note list, for just the
   note (⌘\\ steps through). Drag a column's edge to resize it. In a narrower window the same button opens
   the sidebar over the list, and below that the window shows the list or the note.
+- **Voice notes**: the microphone at the top of a note records into it, where the caret is. Pause for as
+  long as you like, keep typing, or open other notes meanwhile. When you stop, the recording plays right
+  there, and it's an ordinary MP3 (about 30 MB an hour) in the `attachments/` folder next to the note.
+  Recording runs apart from the window, so if TinyNotes or the computer stops, what was said is still
+  there the next time you open it.
 - **Images** in your notes show inline, both `![[photo.png]]` and `![alt](photo.png)`, found the way
   Obsidian finds them. Paste or drop an image into a note to save it in an `attachments/` folder next to
   the note. An image from the web shows as a button until you click it, so opening a note never
@@ -245,7 +250,7 @@ settings folder. See [the library format](specs/001-notes-app/contracts/library-
 
 Needs [Rust](https://rustup.rs) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
 for your operating system (on Linux: `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
-libayatana-appindicator3-dev libxdo-dev`).
+libayatana-appindicator3-dev libxdo-dev libasound2-dev`).
 
 ```bash
 cargo build --release

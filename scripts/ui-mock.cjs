@@ -108,6 +108,14 @@ function installMock(sample) {
         case 'reveal_note': case 'open_note_file': case 'new_sticky': case 'close_note': case 'drag_note': return null;
         case 'resolve_image': return /missing/.test(a.target) ? null : 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120" fill="#7aa6c2"/><text x="20" y="66" font-size="20" fill="white">' + a.target.replace(/[<&>]/g, '') + '</text></svg>');
         case 'save_image': { testState.images = (testState.images || []).concat(a.name); return 'attachments/' + encodeURIComponent(a.name).replace(/%2F/g, '/'); }
+        // A recording runs as long as the test says: fire('recording', {...}) is the recorder talking.
+        case 'start_recording':
+          if (testState.micError) throw testState.micError;
+          testState.recording = { note: a.note, library: a.library, file: (a.note.includes('/') ? a.note.replace(/[^/]*$/, '') : '') + `attachments/${a.name}.mp3`, state: 'recording', t: 0, level: 0, silent: false, error: '' };
+          return { ...testState.recording, link: `attachments/${a.name.replace(/ /g, '%20')}.mp3` };
+        case 'recording_state': return testState.recording || null;
+        case 'control_recording': testState.controls = (testState.controls || []).concat(a.action); return null;
+        case 'resolve_audio': return testState.audio?.[decodeURIComponent(a.target).split('/').pop()] || null;
         case 'copy_rich': testState.rich = { html: a.html, text: a.text }; return null;
         case 'image_data': return /missing/.test(a.target) ? null : 'data:image/png;base64,iVBORw0KGgo=';
         case 'get_open_at_start': return testState.openAtStart ?? true;

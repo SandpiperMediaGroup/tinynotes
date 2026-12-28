@@ -558,6 +558,7 @@ function renderHeader() {
   const note = state.note;
   document.body.classList.toggle('has-note', !!note);
   applyPanes();
+  window.TinyRecorder?.header();
   if (note) {
     $('star-toggle').setAttribute('aria-pressed', String(note.starred));
     $('star-toggle').ariaLabel = note.starred ? 'Unstar' : 'Star';
@@ -2539,6 +2540,7 @@ function runMenu(id) {
     case 'sticky': $('sticky-open').click(); break;
     case 'stickies-copy': if (!stickyPath) copyAllStickies(); break;
     case 'find': if (ready) openSearch(); break;
+    case 'record': if (!stickyPath) TinyRecorder.toggle(); break;
     case 'insert-table': if (state.note && !state.rawMode) editor.cmd('table'); break;
     case 'find-note': openFind(); break;
     case 'commands': if (!stickyPath) openCommands(); break;
@@ -2778,6 +2780,7 @@ function commandList() {
     ['find', 'Search notes', ready],
     ['find-note', 'Find in note', note],
     ['sticky', 'Open as sticky note', note],
+    ['record', TinyRecorder.live ? 'Stop recording' : 'Record in this note', TinyRecorder.live || (note && !state.note.readOnly)],
     ['toggle-props', state.showProps ? 'Hide properties' : 'Show properties', note],
     ['mode:rich', 'Editing style: Rich text', note],
     ['mode:markdown', 'Editing style: Markdown', note],

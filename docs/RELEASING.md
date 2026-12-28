@@ -150,7 +150,7 @@ Set `VERSION` to the app version and use a new `dist/$VERSION` directory for eac
 ```sh
 mkdir -p "dist/$VERSION"
 ditto target/universal-apple-darwin/release/bundle/macos/TinyNotes.app "dist/$VERSION/TinyNotes.app"
-codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "dist/$VERSION/TinyNotes.app"
+codesign --force --options runtime --timestamp --entitlements entitlements.plist --sign "$SIGNING_IDENTITY" "dist/$VERSION/TinyNotes.app"
 codesign --verify --deep --strict "dist/$VERSION/TinyNotes.app"
 codesign -dv --verbose=4 "dist/$VERSION/TinyNotes.app"
 lipo -archs "dist/$VERSION/TinyNotes.app/Contents/MacOS/tinynotes"

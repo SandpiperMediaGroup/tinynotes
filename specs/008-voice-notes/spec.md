@@ -121,6 +121,9 @@ Someone marks an area and records a short interaction in it while narrating.
 - **FR-006**: The network MUST be used only to download the model, and only after the user asks for it.
 - **FR-007**: Recordings, transcripts and captures MUST stay on this computer and in the notes folder.
 - **FR-008**: A recording hotkey MUST be available in Settings and off until keys are chosen.
+- **FR-009**: Changing or adding a speech model MUST need no change to the recorder, to how the note and
+  transcript are written, or to the interface beyond offering it. That includes models that write words
+  while someone talks (owner, 2026-12-28).
 
 ## Success Criteria
 
@@ -130,6 +133,7 @@ Someone marks an area and records a short interaction in it while narrating.
 
 ## Assumptions
 
+- No words appear while recording. A realtime model may be added later (FR-009).
 - Parakeet v3 alone writes the words. No other model touches up the text (owner, 2026-12-28).
 - Clips carry the narration only, not the computer's sound, until the owner asks for it.
 - Recording starts from the main window. Sticky notes show playbars, but have no microphone.

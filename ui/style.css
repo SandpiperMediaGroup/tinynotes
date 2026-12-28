@@ -622,6 +622,44 @@ body.no-folder #onboard { background: var(--bg); }
 .editor .embed-img, .editor .embed-img-block { display: block; max-width: 100%; padding: 0; border: 0; background: none; font-size: inherit; }
 .editor .embed-img { display: inline-block; vertical-align: top; }
 
+/* Voice notes: the bar a recording shows in its note, while it runs and afterwards (recorder.js) */
+.editor .embed-rec { display: inline-block; width: 100%; vertical-align: top; padding: 6px 0; border: 0; background: none; font-size: inherit; }
+.note-rec { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 12px 0 9px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--bg-hover) 45%, var(--bg)); color: var(--ink); font: 12.5px/1 system-ui, -apple-system, "Segoe UI", sans-serif; white-space: nowrap; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
+.note-rec:not([data-drawn]), .rec-missing { color: var(--muted); }
+.rec-missing { height: auto; padding: 10px 12px; border-style: dashed; background: none; white-space: normal; line-height: 1.4; }
+.rec-live, .rec-play { animation: rec-in .18s ease-out; }
+@keyframes rec-in { from { opacity: 0; } }
+.note-rec svg { display: block; width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.note-rec svg.solid { width: 15px; height: 15px; fill: currentColor; stroke: none; }
+.rec-time { flex: none; font-variant-numeric: tabular-nums; }
+.rec-play .rec-time { color: var(--soft); }
+.rec-wave { flex: 1; min-width: 0; height: 28px; display: flex; align-items: center; justify-content: space-between; overflow: hidden; border-radius: 4px; }
+.rec-wave i { width: 2px; flex: none; border-radius: 1px; background: color-mix(in srgb, var(--muted) 55%, transparent); }
+.rec-play .rec-wave i { flex: 0 1 2px; }
+.rec-live .rec-wave { justify-content: flex-end; gap: 2px; }
+.rec-play .rec-wave { cursor: pointer; touch-action: none; }
+.rec-play .rec-wave i.on { background: var(--accent); }
+.rec-toggle { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%; background: var(--accent); color: #fff; color: oklch(from var(--accent) clamp(0, (.75 - l) * 1000, 1) 0 0); }
+.rec-speed { flex: none; min-width: 34px; height: 28px; border-radius: 7px; color: var(--soft); text-align: center; font-variant-numeric: tabular-nums; }
+.rec-speed:hover, .rec-icon:hover { background: var(--bg-hover); color: var(--ink); }
+.rec-live { --rec: #d8392b; padding-left: 14px; }
+.rec-live .rec-wave i { background: var(--rec); opacity: .75; }
+.rec-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--rec); box-shadow: 0 0 0 4px color-mix(in srgb, var(--rec) 18%, transparent); }
+.rec-live.paused .rec-dot { background: var(--muted); box-shadow: none; }
+.rec-live.paused .rec-wave i { background: var(--muted); opacity: .45; }
+.rec-live.bad { border-color: color-mix(in srgb, var(--rec) 45%, var(--line)); background: color-mix(in srgb, var(--rec) 9%, var(--bg)); }
+.rec-message { flex: 1; min-width: 0; overflow: hidden; white-space: normal; line-height: 1.3; }
+.rec-icon { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 7px; color: var(--soft); }
+.rec-button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; flex: none; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); }
+.rec-button:hover { background: var(--bg-hover); }
+.rec-button svg { width: 15px; height: 15px; color: var(--muted); }
+.rec-button b { width: 9px; height: 9px; border-radius: 2px; background: var(--rec); }
+#mic.on { color: #d8392b; visibility: visible; }
+#mic.away { display: flex; align-items: center; gap: 6px; width: auto; padding: 0 9px 0 6px; background: color-mix(in srgb, #d8392b 11%, transparent); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+#mic-time { line-height: 1; }
+#mic:disabled { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .rec-live, .rec-play { animation: none; } }
+
 /* ---- The open note has no bar of its own: Star and ⋯ sit top right, and text fades under the top edge ---- */
 #title-label { min-width: 0; flex: 1; display: flex; }
 .head-right { padding: 0 10px 0 16px; }

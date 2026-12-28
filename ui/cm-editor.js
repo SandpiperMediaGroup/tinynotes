@@ -53,16 +53,31 @@
   }
 
   /** A block the classic engine also shows read-only (tables, callouts, embeds, math, HTML). */
+  // An image or a playbar gets its size after it's drawn. In a note shorter than the window the text
+  // area's own height doesn't change then, so CodeMirror wouldn't notice, and clicks below would land
+  // on the wrong line.
+  function watchSize(d, view) {
+    let last = null;
+    new ResizeObserver(() => {
+      const h = d.offsetHeight;
+      if (h === last || !d.isConnected) return;
+      last = h;
+      view.viewState.mustMeasureContent = true;
+      view.requestMeasure();
+    }).observe(d);
+    return d;
+  }
+
   class BlockWidget extends WidgetType {
     constructor(block) { super(); this.block = block; }
     eq(o) { return o.block.src === this.block.src && o.block.kind === this.block.kind; }
-    toDOM() {
+    toDOM(view) {
       const d = document.createElement('div');
       d.className = 'cm-opaque';
       d.innerHTML = M.render(this.block).replace(/ contenteditable="false"/g, '');
-      return d;
+      return this.block.kind === 'embed' ? watchSize(d, view) : d;
     }
-    ignoreEvent() { return false; }
+    ignoreEvent() { return this.block.kind === 'embed' && !!M.audioOf(this.block.src.trim()); }
   }
 
   // ---- tables: edited in place as a grid ----
@@ -803,7 +818,7 @@
     placeCaret(T.cellAt(d, dir > 0 ? rows[0] : rows[rows.length - 1], dir > 0 ? 0 : T.width(d) - 1), dir > 0 ? 'start' : 'end');
     return true;
   }
-  const onlyImage = text => /^\s*(?:!\[\[[^\]\n]+\]\]|!\[[^\]\n]*\]\([^)\n]+\))\s*$/.test(text) && !!M.imageOf(text.trim());
+  const onlyImage = text => /^\s*(?:!\[\[[^\]\n]+\]\]|!\[[^\]\n]*\]\([^)\n]+\))\s*$/.test(text) && !!(M.imageOf(text.trim()) || M.audioOf(text.trim()));
   const rich = state => !state.field(reveal, false);
 
   /** A "---" divider, which would turn text right above it into a heading: the blank line stays. */
@@ -1111,13 +1126,26 @@
   class ImageWidget extends WidgetType {
     constructor(md) { super(); this.md = md; }
     eq(o) { return o.md === this.md; }
-    toDOM() {
+    toDOM(view) {
       const d = document.createElement('span');
       d.className = 'cm-img embed-img';
       d.innerHTML = M.imgTag(M.imageOf(this.md));
-      return d;
+      return watchSize(d, view);
     }
     ignoreEvent() { return false; }
+  }
+
+  /** A recording: its recorder bar while it runs, then its playbar. recorder.js draws both. */
+  class RecordingWidget extends WidgetType {
+    constructor(md) { super(); this.md = md; }
+    eq(o) { return o.md === this.md; }
+    toDOM(view) {
+      const d = document.createElement('span');
+      d.className = 'cm-rec embed-rec';
+      d.innerHTML = M.audioTag(M.audioOf(this.md));
+      return watchSize(d, view);
+    }
+    ignoreEvent() { return true; } // its buttons aren't clicks in the text
   }
 
   // ---- what to show for the current text and selection ----
@@ -1331,8 +1359,9 @@
       // Image embeds show as the image, unless you're editing that line's Markdown.
       for (const m of s.matchAll(/!\[\[[^\]\n]+\]\]|!\[[^\]\n]*\]\([^)\n]+\)/g)) {
         const from = ln.from + m.index, to = from + m[0].length;
-        if (on || inCode(from) || !M.imageOf(m[0])) continue;
-        add(from, to, Decoration.replace({ widget: new ImageWidget(m[0]) }));
+        if (on || inCode(from)) continue;
+        const widget = M.imageOf(m[0]) ? new ImageWidget(m[0]) : M.audioOf(m[0]) ? new RecordingWidget(m[0]) : null;
+        if (widget) add(from, to, Decoration.replace({ widget }));
       }
       for (const m of s.matchAll(/(^|[\s(])(#[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu)) {
         const from = ln.from + m.index + m[1].length;
@@ -2143,6 +2172,22 @@
           const r = v.state.selection.main, ln = v.state.doc.lineAt(r.to);
           const insert = (ln.text.trim() ? '\n\n' : '') + `![](${arg})`;
           v.dispatch({ changes: { from: ln.to, insert }, selection: { anchor: ln.to + insert.length }, userEvent: 'input' });
+          break;
+        }
+        case 'recording': {
+          // On a line of its own where the caret is, after a table or code block it's in, with a
+          // blank line to go on typing on.
+          // While a table's cell is being edited, the caret is the cell's, not the editor's.
+          const table = document.activeElement?.closest?.('.cm-table');
+          const { doc } = v.state, ln = doc.lineAt(table && v.dom.contains(table) ? v.posAtDOM(table) : v.state.selection.main.head);
+          const inside = fenceAt(v.state, ln.from) || blockAt(v.state, ln);
+          const last = doc.lineAt(inside ? inside.to : ln.to), blank = !last.text.trim();
+          const above = blank && last.number > 1 && doc.line(last.number - 1).text.trim();
+          const below = last.number < doc.lines && doc.line(last.number + 1).text.trim();
+          const insert = (blank ? (above ? '\n' : '') : '\n\n') + arg + '\n\n';
+          const from = blank ? last.from : last.to;
+          v.dispatch({ changes: { from, to: last.to, insert: insert + (below ? '\n' : '') }, selection: { anchor: from + insert.length }, userEvent: 'input', scrollIntoView: true });
+          v.focus();
           break;
         }
         case 'wikilink': {
