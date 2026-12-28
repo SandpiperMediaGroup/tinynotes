@@ -248,6 +248,7 @@ const TinyRecorder = (() => {
     mic.hidden = !live && !!state.note?.readOnly;
     mic.classList.toggle('on', !!live);
     mic.classList.toggle('away', away);
+    offer();
     const t = away ? clock(live.t) : '';
     if ($('mic-time').textContent !== t) $('mic-time').textContent = t;
     $('mic-time').hidden = !away;
@@ -302,6 +303,32 @@ const TinyRecorder = (() => {
   mic.onmousedown = e => e.preventDefault(); // the caret stays where the recording goes
   mic.onclick = () => live ? show() : start();
 
+  // ---- "Record here" in the right-click menu ----
+
+  // The menu is the system's, and the app adds the item (src/notemenu.rs), so it's told what to
+  // offer before the menu opens: when the pointer comes over the text, or a recording starts or ends.
+  let inText = false, offered = '', spot = null;
+  const offers = () => live ? 'stop' : state.note && !state.note.readOnly ? 'record' : '';
+  function offer(el) {
+    if (stickyPath) return;
+    if (el) inText = !!el.closest?.('#editor, #raw');
+    const want = inText ? offers() : '';
+    if (want !== offered) { offered = want; invoke('offer_recording', { offer: want }).catch(() => {}); }
+  }
+  for (const type of ['pointerover', 'pointerdown']) document.addEventListener(type, e => offer(e.target), true);
+  document.addEventListener('keydown', e => { if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) offer(document.activeElement); }, true);
+  document.addEventListener('contextmenu', e => {
+    spot = state.note && e.target.closest?.('#editor') ? { note: state.note.path, at: editor.posAt(e.clientX, e.clientY) } : null;
+  }, true);
+  /** Records where the menu was opened, or stops. */
+  function recordHere() {
+    if (live) return send('stop');
+    if (spot && spot.note === state.note?.path && !state.rawMode) editor.caretAt(spot.at);
+    return start();
+  }
+  /** The same for a menu of the app's own (a table's): [label, run], or null. */
+  const menuItem = () => stickyPath || !offers() ? null : [live ? 'Stop recording' : 'Record here', recordHere];
+
   // ---- what the recorder says ----
 
   const title = r => r.note.split('/').pop().replace(/\.md$/i, '');
@@ -347,6 +374,6 @@ const TinyRecorder = (() => {
   function stopPlaying(path) { if (path && playing?.path === path) { player.pause(); player.removeAttribute('src'); playing = null; } }
   const isLive = name => !!live && here() && fileName(live.file) === name;
 
-  return { get live() { return !!live; }, isLive, stopPlaying, redraw, header, playFrom, toggle: () => live ? send('stop') : start() };
+  return { get live() { return !!live; }, isLive, stopPlaying, redraw, header, playFrom, toggle: () => live ? send('stop') : start(), here: recordHere, menuItem };
 })();
 window.TinyRecorder = TinyRecorder;

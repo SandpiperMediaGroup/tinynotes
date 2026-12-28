@@ -395,6 +395,7 @@ const TinyBlocks = (() => {
   async function removeRecording(b, found, indexes) {
     const note = state.note, library = note.library, first = b.text.split('\n')[0];
     TinyRecorder?.stopPlaying(found?.path);
+    editor.tidy();
     commit(removeAll(text(), indexes));
     const undo = editor.undoable(), after = text();
     notice('Recording removed', false, { label: 'Undo', run: async () => {

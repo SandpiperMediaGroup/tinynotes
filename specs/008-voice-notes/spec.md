@@ -139,4 +139,6 @@ Someone marks an area and records a short interaction in it while narrating.
 - No words appear while recording. A realtime model may be added later (FR-009).
 - Parakeet v3 alone writes the words. No other model touches up the text (owner, 2026-12-28).
 - Clips carry the narration only, not the computer's sound, until the owner asks for it.
+- "Record here" in a note's right-click menu records at the clicked place; while recording it reads
+  "Stop recording". The menu stays the system's own, so spelling suggestions stay.
 - Recording starts from the main window. Sticky notes show playbars, but have no microphone.

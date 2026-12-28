@@ -125,7 +125,8 @@ sticky notes moves into a OneNote page in one paste.
 - **The sidebar button** at the left of the header hides the sidebar, then the note list, for just the
   note (⌘\\ steps through). Drag a column's edge to resize it. In a narrower window the same button opens
   the sidebar over the list, and below that the window shows the list or the note.
-- **Voice notes**: the microphone at the top of a note records into it, where the caret is. Pause for as
+- **Voice notes**: the microphone at the top of a note records into it, where the caret is, and so does
+  **Record here** in the right-click menu, where you clicked. Pause for as
   long as you like, keep typing, or open other notes meanwhile. When you stop, the recording plays right
   there, and it's an ordinary MP3 (about 30 MB an hour) in the `Recordings/` folder of
   your notes folder. If TinyNotes or the computer stops while recording, what was said until then is in the note the next

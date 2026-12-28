@@ -122,6 +122,50 @@ const files = {
     await page.waitForTimeout(700);
     assert.equal(await raw(page, 'Work/Plan.md'), before);
 
+    {
+      // ---- "Record here" in the right-click menu ----
+      const page = await open();
+      await row(page, 'Plan').click();
+      const offers = () => page.evaluate(() => testState.calls.filter(c => c.cmd === 'offer_recording').map(c => c.a.offer));
+      const plan = files['Work/Plan.md'].raw;
+      // The app is told before the menu opens, and only for the note's text.
+      await page.locator('#title').hover();
+      assert.deepEqual(await offers(), []);
+      await page.locator('#editor').getByText('First line.').hover();
+      assert.deepEqual(await offers(), ['record']);
+      await page.locator('#title').hover();
+      assert.deepEqual(await offers(), ['record', '']);
+      // It records where the click was, not where the caret is.
+      await page.locator('#editor').getByText('Last line.').click();
+      await page.locator('#editor').getByText('Second line.').click({ button: 'right' });
+      assert.equal((await offers()).at(-1), 'record');
+      await page.evaluate(() => testState.fire('menu', 'record-here'));
+      await until(page, () => /Second line\.\n\n!\[Recording [^\n]*\n\n\n\n\n?\| A/.test(testState.files['Work/Plan.md'].raw));
+      assert.equal((await offers()).at(-1), 'stop');
+      // Nothing was typed under it, so moving on leaves no extra blank lines.
+      await page.locator('#editor').getByText('Last line.').click();
+      await until(page, () => /Second line\.\n\n!\[Recording [^\n]*\n\n\| A/.test(testState.files['Work/Plan.md'].raw));
+      assert.equal((await raw(page, 'Work/Plan.md')).replace(/!\[Recording [^\n]*\n\n/, ''), plan);
+      await page.locator('#editor').getByText('First line.').click({ button: 'right' });
+      await page.evaluate(() => testState.fire('menu', 'record-here'));
+      assert.deepEqual(await page.evaluate(() => testState.controls), ['stop']);
+      // A table has a menu of the app's own, with the same item.
+      const cell = page.locator('#editor .cm-table').getByText('1', { exact: true }), item = page.locator('.cm-table-menu button').first();
+      await cell.click({ button: 'right' });
+      assert.equal(await item.textContent(), 'Stop recording');
+      await page.keyboard.press('Escape');
+      await say(page, { state: 'done' });
+      await page.evaluate(() => { testState.recording = null; });
+      await cell.click({ button: 'right' });
+      assert.equal(await item.textContent(), 'Record here');
+      await item.click();
+      await until(page, () => /\| 1 \| 2 \|\n\n!\[Recording /.test(testState.files['Work/Plan.md'].raw));
+      // Opening another note tidies too.
+      await row(page, 'Home').click();
+      await until(page, () => /\| 1 \| 2 \|\n\n!\[Recording [^\n]*\n\nLast line/.test(testState.files['Work/Plan.md'].raw));
+      await page.context().close();
+    }
+
     // ---- play ----
     await row(page, 'Home').click();
     const play = page.locator('.rec-play');

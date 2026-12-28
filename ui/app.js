@@ -592,6 +592,7 @@ const editor = new Engine($('editor'), {
   // A Markdown link to a note (`[B](B.md)`, no scheme) opens that note; other links open outside.
   onLink: url => isNoteLink(url) ? openLink(decodeURI(url), true) : call('open_link', { url }).catch(() => {}),
   askLink: url => askLink(url),
+  recordItem: () => window.TinyRecorder?.menuItem(),
   pickNote: (done, anchor) => openPicker({ anchor, placeholder: 'Link to note…', items: q => noteItems(q), onPick: item => done(item.title) }),
   linkItems: q => noteItems(q),
   // Up from the first line goes to the end of the title.
@@ -881,6 +882,7 @@ async function flushAll() {
 
 /** Before showing another note (or none): true once this one is saved. */
 async function leaveNote() {
+  editor.tidy();
   if (await flushAll()) return true;
   notice(state.note?.conflict ? 'This note changed somewhere else too. Keep one version first.'
     : 'Your last edits couldn’t be saved, so this note stays open. Check the notes folder, then try again.', true);
@@ -2543,6 +2545,7 @@ function runMenu(id) {
     case 'stickies-copy': if (!stickyPath) copyAllStickies(); break;
     case 'find': if (ready) openSearch(); break;
     case 'record': if (!stickyPath) TinyRecorder.toggle(); break;
+    case 'record-here': if (!stickyPath) TinyRecorder.here(); break;
     case 'insert-table': if (state.note && !state.rawMode) editor.cmd('table'); break;
     case 'find-note': openFind(); break;
     case 'commands': if (!stickyPath) openCommands(); break;

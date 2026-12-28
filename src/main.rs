@@ -19,6 +19,7 @@ mod merge;
 mod links;
 mod mcp;
 mod menu;
+mod notemenu;
 mod notify;
 mod otherapps;
 mod recorder;

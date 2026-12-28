@@ -565,7 +565,9 @@
       e.preventDefault(); e.stopPropagation();
       const r = +cell.dataset.r, c = +cell.dataset.c, width = T.width(d);
       const a = parseTable(d._src).aligns[c] || 'left';
+      const rec = d._view._tn?.opts.recordItem?.();
       T.popup(d, [
+        ...(rec ? [[...rec, true], null] : []),
         ['Add row above', () => T.addRow(d, r, -1, c), r > 0],
         ['Add row below', () => T.addRow(d, r, 1, c), true],
         ['Add column left', () => T.addCol(d, c, -1, r), true],
@@ -1726,6 +1728,7 @@
             if (this.watching) this.watching.undo = this.watching.undo.map(tr.changes);
           }
           this.trackSlash(tr);
+          this.trackRoom(tr);
           if (tr.docChanged && !this.loading) this.changed();
           if (tr.docChanged) this.opts.onText?.();
           if (tr.selection || tr.docChanged) { this.onSelection(); this.updateSuggest(tr.docChanged && !this.loading); }
@@ -1917,6 +1920,7 @@
     // ---- load and save ----
 
     load(body, title, opts = {}) {
+      this.room = null;
       this.flushTimer();
       this.watching = null;
       this.readOnly = !!opts.readOnly;
@@ -1999,6 +2003,32 @@
     rewrite(next) {
       const { state } = this.view, cur = state.doc.toString();
       if (cur !== next) this.view.dispatch({ changes: textChanges(cur, next), userEvent: 'move.block' });
+    }
+
+    /** The place in the text nearest a point in the window. */
+    posAt(x, y) { return this.view.posAtCoords({ x, y }, false); }
+    /** A recording in the middle of a note leaves an empty line under it to type on, with blank
+     * lines around it. When nothing was typed there, those go again. */
+    tidy() {
+      const r = this.room;
+      this.room = null;
+      if (!r || this.view.state.sliceDoc(r.from - 2, r.from + 2) !== '\n\n\n\n') return;
+      const Transaction = this.view.state.update({}).constructor;
+      this.view.dispatch({ changes: { from: r.from, to: r.from + 2 }, annotations: Transaction.addToHistory.of(false) });
+    }
+    /** Keeps track of that line through an edit. Typing on it makes it the user's. */
+    trackRoom(tr) {
+      const r = this.room;
+      if (!r) return;
+      if (tr.docChanged) {
+        if (!this.loading && tr.changes.touchesRange(r.from, r.from + 2)) { this.room = null; return; }
+        r.from = tr.changes.mapPos(r.from, 1);
+      }
+      if (tr.selection && !this.loading && tr.state.selection.main.head !== r.from) queueMicrotask(() => { if (this.room === r) this.tidy(); });
+    }
+    caretAt(pos) {
+      this.view.focus();
+      this.view.dispatch({ selection: { anchor: Math.min(pos, this.view.state.doc.length) } });
     }
 
     /** For an Undo button: `back()` takes the last edit back, wherever typing has moved it to since.
@@ -2252,6 +2282,8 @@
           const insert = (blank ? (above ? '\n' : '') : '\n\n') + arg + '\n\n';
           const from = blank ? last.from : last.to;
           v.dispatch({ changes: { from, to: last.to, insert: insert + (below ? '\n' : '') }, selection: { anchor: from + insert.length }, userEvent: 'input', scrollIntoView: true });
+          const at = from + insert.length, rest = v.state.sliceDoc(at);
+          this.room = rest.startsWith('\n\n') && rest.trim() ? { from: at } : null;
           v.focus();
           break;
         }
