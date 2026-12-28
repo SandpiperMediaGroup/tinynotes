@@ -560,12 +560,15 @@ fn token() -> String {
 fn client(s: &Arc<Session>, c: TcpStream, token: &str, clients: &AtomicUsize) {
     let _ = c.set_read_timeout(Some(HELLO));
     let Ok(read) = c.try_clone() else { return };
-    let mut lines = BufReader::new(read).lines();
-    if lines.next().and_then(Result::ok).as_deref() != Some(token) { return; }
-    let _ = c.set_read_timeout(None);
+    let mut read = BufReader::new(read);
+    let mut hello = String::new();
+    if read.read_line(&mut hello).is_err() || hello.trim_end() != token { return; }
+    // On the copy that's read from: on Windows each has its own limit, and commands would only be
+    // heard for the first seconds.
+    if read.get_ref().set_read_timeout(None).is_err() { return; }
     clients.fetch_add(1, SeqCst);
     let commands = s.clone();
-    std::thread::spawn(move || for l in lines.map_while(Result::ok) {
+    std::thread::spawn(move || for l in read.lines().map_while(Result::ok) {
         match l.as_str() {
             "pause" => commands.pause(true),
             "resume" => commands.pause(false),
