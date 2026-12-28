@@ -22,6 +22,7 @@ mod otherapps;
 mod search;
 mod selfupdate;
 mod stacks;
+mod starcard;
 mod startup;
 mod stickies;
 mod updates;

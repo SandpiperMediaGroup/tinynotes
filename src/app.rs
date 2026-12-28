@@ -140,7 +140,7 @@ pub fn run(background: bool) {
             flush_done, library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, merge_text, set_title, set_note_topics, set_starred, set_color, trash_note,
             create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
-            open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::selfupdate::install_update, crate::otherapps::other_apps, crate::otherapps::open_other_app, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
+            open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, star_card_due, star_card_close, check_for_updates, crate::selfupdate::install_update, crate::otherapps::other_apps, crate::otherapps::open_other_app, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
             crate::clipboard::copy_rich, crate::clipboard::image_data, crate::assistants::ai_access, crate::assistants::set_ai_access, crate::assistants::set_assistant,
             crate::arrange::sticky_paths, crate::arrange::arrange_stickies, crate::arrange::set_stickies_visible, crate::arrange::stickies_hidden, crate::arrange::collapse_note,
             crate::stacks::stack_state, crate::stacks::drag_start, crate::stacks::drag_to, crate::stacks::drag_end, crate::stacks::stack_front, crate::stacks::unstack
@@ -729,6 +729,19 @@ fn open_link(url: String) -> Res<()> {
         return Err(format!("Won't open {scheme}: links."));
     }
     open::that_detached(&url).map_err(|e| e.to_string())
+}
+
+/// The main window asks now and then whether to show its "Star on GitHub" card.
+#[tauri::command]
+fn star_card_due(window: tauri::WebviewWindow) -> Res<bool> {
+    if window.label() != "main" { return Ok(false); }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?;
+    crate::starcard::due(&crate::library::data_dir().join("star-card.json"), now.as_secs() as i64)
+}
+
+#[tauri::command]
+fn star_card_close() -> Res<()> {
+    crate::starcard::close(&crate::library::data_dir().join("star-card.json"))
 }
 
 #[tauri::command]

@@ -12,7 +12,7 @@ look and behave like it: same themes, header menu, sizes, sticky notes and agent
 - **Rust + Tauri 2** in `src/`: `app.rs` (window, tray and commands), `menu.rs` (the menu bar on macOS, the header's menu button on Windows and Linux; items send a `menu` event to the main window), `library.rs` (reading and writing
   notes), `clipboard.rs` (rich copy), `arrange.rs` (sticky notes as a group), `stacks.rs` (sticky note stacks), `layers.rs` (keeps sticky notes back when the main window comes forward on macOS), `frontmatter.rs`, `images.rs` (finding and saving images), `links.rs` (wikilinks and backlinks), `assistants.rs` (connects AI apps' MCP settings), `appicon.rs` (the app icon per theme), `search.rs`, `agent_stickies.rs` (the running app does what the sticky note MCP tools ask), `mcp.rs` (the
   `tinynotes mcp` stdio server), `launch.rs`, `notify.rs`, `updates.rs` (the daily release check), `selfupdate.rs` (installing updates) and
-  `otherapps.rs` ("Our other apps" in About). `selfupdate.rs`, `otherapps.rs`, `ui/about.js` and
+  `otherapps.rs` ("Our other apps" in About), `starcard.rs` (when the "Star on GitHub" card shows). `selfupdate.rs`, `otherapps.rs`, `starcard.rs`, `ui/about.js`, `ui/star-card.js` and
   `scripts/updater-manifest.py` are shared word for word with TinyTasks: change both copies.
 - **Vanilla JavaScript UI** in `ui/` with no build step. `app.js` runs the main window, `cm-editor.js` is
   the editor (CodeMirror drawn as rich text), `markdown.js` renders Markdown, and `clipboard.js` turns it into HTML for copying.
@@ -56,6 +56,7 @@ node scripts/welcome-smoke.cjs               # first start (folder, look, AI app
 node scripts/save-smoke.cjs                  # failed saves, save-before-quit/close, edits during a rename, Unicode find
 node scripts/color-smoke.cjs                 # sticky note colors: sticky ⋯, note menu (none in right-click menus)
 node scripts/motion-smoke.cjs                # rows glide and fade in, views fade, panes glide, themes fade, reduced motion
+node scripts/star-smoke.cjs                  # the "Star on GitHub" card: timing, buttons, never in sticky notes
 node scripts/sync-smoke.cjs                  # a note open in two windows: saves show in both, caret and typing kept
 ```
 

@@ -1053,3 +1053,27 @@ body.sticky-note[data-color="gray"] { --color-bg: var(--sticky-gray); }
 #compare .compare-label { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
 #compare-text { margin: 0; max-height: 40vh; overflow: auto; white-space: pre-wrap; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 #compare-text .theirs { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+
+/* The "Star on GitHub" card (star-card.js). It sits under menus and over the content, and fades. */
+#star-card {
+  position: fixed; right: 18px; bottom: 40px; z-index: 9; width: min(332px, calc(100vw - 32px)); padding: 16px;
+  font-size: 13px; line-height: 1.5; color: var(--ink); background: var(--bg-menu);
+  border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); cursor: default;
+  animation: star-card-in .18s ease-out; transition: opacity .16s ease;
+}
+@keyframes star-card-in { from { opacity: 0; } }
+#star-card.leaving { opacity: 0; }
+#star-card h2 { display: flex; align-items: center; gap: 8px; margin: 0 24px 6px 0; font-size: 14px; line-height: 20px; font-weight: 650; }
+#star-card .star-mark { color: var(--accent); }
+#star-card .star-mark svg { display: block; width: 18px; height: 18px; fill: currentColor; }
+#star-card p { margin: 0; color: var(--soft); }
+#star-card .star-close { position: absolute; top: 12px; right: 12px; width: 26px; height: 26px; }
+#star-card .star-close svg { width: 16px; height: 16px; }
+.star-actions { display: flex; gap: 8px; margin-top: 14px; }
+.star-actions button { display: flex; align-items: center; justify-content: center; gap: 7px; height: 32px; padding: 0 13px; border-radius: 8px; font-weight: 550; white-space: nowrap; transition: background-color .12s ease; }
+.star-actions svg { width: 16px; height: 16px; }
+.star-actions .star-go { flex: 1; font-weight: 600; background: color-mix(in srgb, var(--accent) 30%, var(--bg-menu)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent); }
+.star-actions .star-go:hover { background: color-mix(in srgb, var(--accent) 40%, var(--bg-menu)); }
+.star-actions .star-later { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.star-actions .star-later:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+#star-card button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

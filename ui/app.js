@@ -2522,3 +2522,5 @@ $('commands-input').addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); closeCommands(); commandOrigin?.(); }
 });
 $('commands').addEventListener('mousedown', e => { if (e.target === $('commands')) closeCommands(); });
+
+if (!stickyPath) starCard.start({ name: 'TinyNotes', notice: text => notice(text, true), ready: () => !document.body.classList.contains('no-folder') });
