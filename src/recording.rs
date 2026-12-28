@@ -260,14 +260,14 @@ fn free_name(root: &Path, note: &str, name: &str) -> Res<(String, String)> {
     let clean: String = name.chars().map(|c| if c.is_alphanumeric() || " -_.".contains(c) { c } else { '-' }).collect();
     let clean = clean.trim().trim_start_matches('.');
     let clean = if clean.is_empty() { "Recording" } else { clean };
-    let folder = match note.rsplit_once('/') { Some((d, _)) => format!("{d}/attachments"), None => "attachments".into() };
-    let dir = root.join(&folder);
+    let folder = crate::transcripts::FOLDER;
+    let dir = root.join(folder);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    if !crate::images::really_inside(root, &dir) { return Err("The attachments folder leads outside the notes folder, so nothing was recorded.".into()); }
+    if !crate::images::really_inside(root, &dir) { return Err("The Recordings folder leads outside the notes folder, so nothing was recorded.".into()); }
     let taken: Vec<String> = fs::read_dir(sessions()).into_iter().flatten().flatten().filter_map(|e| Some(Plan::read(&e.path()).ok()?.file)).collect();
     let file = (1..).map(|n| if n == 1 { format!("{clean}.mp3") } else { format!("{clean} {n}.mp3") })
         .find(|f| !dir.join(f).exists() && !taken.contains(&format!("{folder}/{f}"))).unwrap_or_default();
-    let link = format!("attachments/{}", file.replace('%', "%25").replace(' ', "%20"));
+    let link = format!("{}{folder}/{}", "../".repeat(note.matches('/').count()), file.replace('%', "%25").replace(' ', "%20"));
     Ok((format!("{folder}/{file}"), link))
 }
 
@@ -302,10 +302,10 @@ mod tests {
     fn names_are_clean_and_new() {
         let root = library::tests::temp_library(&[("Work/A.md", "a")]);
         let (file, link) = free_name(&root, "Work/A.md", "Recording 2026-12-28 10:42/..").unwrap();
-        assert_eq!(file, "Work/attachments/Recording 2026-12-28 10-42-...mp3");
-        assert_eq!(link, "attachments/Recording%202026-12-28%2010-42-...mp3");
-        fs::write(root.join("Work/attachments/R.mp3"), "x").unwrap();
-        assert_eq!(free_name(&root, "Work/A.md", "R").unwrap().0, "Work/attachments/R 2.mp3");
-        assert_eq!(free_name(&root, "B.md", "R").unwrap().0, "attachments/R.mp3");
+        assert_eq!(file, "Recordings/Recording 2026-12-28 10-42-...mp3");
+        assert_eq!(link, "../Recordings/Recording%202026-12-28%2010-42-...mp3");
+        fs::write(root.join("Recordings/R.mp3"), "x").unwrap();
+        assert_eq!(free_name(&root, "Work/A.md", "R").unwrap().0, "Recordings/R 2.mp3", "never the same name twice");
+        assert_eq!(free_name(&root, "B.md", "New").unwrap().1, "Recordings/New.mp3");
     }
 }

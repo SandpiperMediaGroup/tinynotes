@@ -1,5 +1,5 @@
 //! Turns a recording in a note into text: paragraphs under its playbar, and a note of its own in
-//! `Transcripts/` with a time on every sentence. What's still to do is kept in
+//! `Recordings/` with a time on every sentence. What's still to do is kept in
 //! `~/.tinynotes/transcripts/`, so it survives a restart.
 //!
 //! Works on `speech::Piece`s and knows nothing about the model that heard them.
@@ -17,7 +17,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
-const FOLDER: &str = "Transcripts";
+/// Where recordings and their transcripts are, in the notes folder. Transcripts have it as their topic.
+pub const FOLDER: &str = "Recordings";
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct Job { pub library: PathBuf, pub note: String, /** The recording, in the library. */ pub file: String }
@@ -269,13 +270,14 @@ pub fn add_shot(l: &mut Library, note: &str, file: &str, before: &[Shot], link: 
 }
 
 fn from_transcripts(file: &str) -> String {
-    format!("../{}", file.replace('%', "%25").replace(' ', "%20").replace('(', "%28").replace(')', "%29"))
+    let near = file.strip_prefix(FOLDER).and_then(|f| f.strip_prefix('/')).map_or(format!("../{file}"), str::to_string);
+    near.replace('%', "%25").replace(' ', "%20").replace('(', "%28").replace(')', "%29")
 }
 
 /// The transcript's own note. Two spaces end each line, which every Markdown app shows as a break.
 fn timecoded(note: &str, transcript: &str, file: &str, parts: &[Part]) -> String {
     let name = transcript.strip_suffix(" transcript").unwrap_or(transcript);
-    let mut s = format!("---\ntranscript: true\n---\nFrom [[{}]]\n\n![{name}]({})\n", library::strip_md(note), from_transcripts(file));
+    let mut s = format!("---\ntopics: [{FOLDER}]\ntranscript: true\n---\nFrom [[{}]]\n\n![{name}]({})\n", library::strip_md(note), from_transcripts(file));
     for p in parts {
         s.push('\n');
         match p {
@@ -383,13 +385,15 @@ mod tests {
         let words = words(&[p(0.0, 1.0, "One."), p(1.2, 3.0, "Two."), p(3725.0, 3726.0, "Three.")]);
         // The note was renamed by another app since.
         let changed = write(&mut l, "Gone.md", "Work/attachments/R 1.mp3", &words).unwrap();
-        assert_eq!(changed, ["Transcripts/R 1 transcript.md", "Work/Plan.md"]);
+        assert_eq!(changed, ["Recordings/R 1 transcript.md", "Work/Plan.md"]);
         assert_eq!(fs::read_to_string(root.join(&changed[0])).unwrap(),
-            "---\ntranscript: true\n---\nFrom [[Work/Plan]]\n\n![R 1](../Work/attachments/R%201.mp3)\n\n**0:00** One.  \n**0:01** Two.\n\n**1:02:05** Three.\n");
-        assert_eq!(crate::links::resolve(&l, "R 1 transcript", "Work/Plan.md").as_deref(), Some("Transcripts/R 1 transcript.md"));
+            "---\ntopics: [Recordings]\ntranscript: true\n---\nFrom [[Work/Plan]]\n\n![R 1](../Work/attachments/R%201.mp3)\n\n**0:00** One.  \n**0:01** Two.\n\n**1:02:05** Three.\n");
+        assert_eq!(crate::links::resolve(&l, "R 1 transcript", "Work/Plan.md").as_deref(), Some("Recordings/R 1 transcript.md"));
         assert_eq!(crate::links::resolve(&l, "Work/Plan", &changed[0]).as_deref(), Some("Work/Plan.md"));
         assert!(l.get(&changed[0]).unwrap().transcript && !l.get("Work/Plan.md").unwrap().transcript);
         assert!(crate::images::resolve_audio(&root, &changed[0], "../Work/attachments/R%201.mp3").is_none(), "no such file here");
+        assert_eq!(l.effective_topics(l.get(&changed[0]).unwrap()), ["Recordings"]);
+        assert_eq!(from_transcripts("Recordings/R (1).mp3"), "R%20%281%29.mp3", "beside its recording");
         assert_eq!(write(&mut l, "Work/Plan.md", "Work/attachments/R 1.mp3", &words).unwrap().len(), 1, "a second time adds nothing");
         assert_eq!(crate::search::search(&l, "three", 9).iter().filter(|h| h.path == changed[0]).count(), 1, "search finds it");
     }
