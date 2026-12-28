@@ -20,7 +20,7 @@ const old = 'Kitchen.\n\n![Recording A](attachments/Recording%20A.mp3)\n\nAfter 
 const files = {
   'Work/Plan.md': { ago: 60e3, raw: '---\ntopics: [Work]\n---\nFirst line.\nSecond line.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nLast line.\n' },
   'Home.md': { ago: 90e3, raw: old },
-  'Transcripts/Recording A transcript.md': { ago: 95e3, raw: '---\ntranscript: true\n---\nFrom [[Home]]\n\n![Recording A](../attachments/Recording%20A.mp3)\n\n**0:00** Okay, second pass on the harbor level.  \n**0:02** The crane reads better now, but the rope still blends into the water when the camera is low.\n\n**0:02** ![](../attachments/Shot.png)\n\n**0:03** 3.5 meters is right.\n' },
+  'Recordings/Recording A transcript.md': { ago: 95e3, raw: '---\ntopics: [Recordings]\ntranscript: true\n---\nFrom [[Home]]\n\n![Recording A](../attachments/Recording%20A.mp3)\n\n**0:00** Okay, second pass on the harbor level.  \n**0:02** The crane reads better now, but the rope still blends into the water when the camera is low.\n\n**0:02** ![](../attachments/Shot.png)\n\n**0:03** 3.5 meters is right.\n' },
 };
 (async () => {
   const out = path.resolve(__dirname, '../artifacts/recording-smoke');
@@ -52,9 +52,9 @@ const files = {
     const bar = page.locator('.rec-live');
     await bar.waitFor();
     // The line is on its own after the caret's line; every other byte stays.
-    await until(page, () => /attachments\/Recording/.test(testState.files['Work/Plan.md'].raw));
+    await until(page, () => /Recordings\/Recording/.test(testState.files['Work/Plan.md'].raw));
     const text = await raw(page, 'Work/Plan.md');
-    const link = text.match(/!\[Recording \d{4}-\d\d-\d\d \d\d\.\d\d\]\(attachments\/Recording%20\d{4}-\d\d-\d\d%20\d\d\.\d\d\.mp3\)/)?.[0];
+    const link = text.match(/!\[Recording \d{4}-\d\d-\d\d \d\d\.\d\d\]\((?:\.\.\/)?Recordings\/Recording%20\d{4}-\d\d-\d\d%20\d\d\.\d\d\.mp3\)/)?.[0];
     assert.ok(link, text);
     assert.equal(text.replace(`\n\n${link}\n\n`, ''), files['Work/Plan.md'].raw);
     assert.ok(text.includes(`Second line.\n\n${link}\n\n`));
@@ -234,18 +234,22 @@ const files = {
     await page.evaluate(() => { testState.locateError = null; });
     await more.getByRole('button', { name: 'Locate…' }).click();
     await until(page, n => testState.calls.filter(c => c.cmd === 'transcribe').length === n + 1, asked);
-    // "Not now" is for good; Settings still has the download.
+    // Closing it is for this recording only; another one offers it again.
     await speech({ installed: false });
-    await more.getByRole('button', { name: 'Not now' }).click();
+    await more.getByRole('button', { name: 'Close' }).click();
     await row(page, 'Plan').click();
     await row(page, 'Home').click();
     await page.locator('.rec-play').waitFor();
     assert.equal(await more.count(), 0);
+    await page.evaluate(() => { testState.audio['Recording A.mp3'].file = 'Recordings/Another.mp3'; });
+    await row(page, 'Plan').click();
+    await row(page, 'Home').click();
+    await more.getByText('Get a transcript.').waitFor();
 
     // The transcript's own note: search finds it, a time plays from there, the sentence is marked.
     await page.evaluate(() => { testState.audio['Recording A.mp3'].hasTranscript = true; });
     await page.locator('#editor').getByText('After it.').click();
-    await page.evaluate(() => selectNote('Transcripts/Recording A transcript.md'));
+    await page.evaluate(() => selectNote('Recordings/Recording A transcript.md'));
     await page.locator('.cm-tsec').first().waitFor();
     assert.deepEqual(await page.locator('.cm-tsec').allTextContents(), ['0:00', '0:02', '0:02', '0:03']);
     const image = await page.locator('.cm-tline .cm-img').boundingBox();
@@ -256,7 +260,7 @@ const files = {
     await page.waitForTimeout(300); // faded in
     await page.screenshot({ path: path.join(out, 'transcript.png') });
     await until(page, () => /3\.5 meters/.test(document.querySelector('.cm-spoken')?.textContent || ''));
-    assert.equal(await raw(page, 'Transcripts/Recording A transcript.md'), files['Transcripts/Recording A transcript.md'].raw);
+    assert.equal(await raw(page, 'Recordings/Recording A transcript.md'), files['Recordings/Recording A transcript.md'].raw);
     await page.context().close();
 
     // A sticky note shows the playbar, and has no microphone.

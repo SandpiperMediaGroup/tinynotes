@@ -4,9 +4,10 @@
 
 ## Constitution check
 
-- **I. Files stay the user's.** The note gets plain Markdown; audio and images go to `attachments/`, as
+- **I. Files stay the user's.** The note gets plain Markdown; audio goes to `Recordings/`, images to `attachments/`, as
   pasted images do. App-only data (waveform peaks) goes to `.tinynotes/`.
-- **II. Topics, not folders.** `Transcripts/` is a place on disk. The interface shows no folder.
+- **II. Topics, not folders.** `Recordings/` holds the audio and its transcripts on disk. The interface shows
+  the topic Recordings, which transcripts get, and no folder.
 - **III. Fast and simple.** One button. No network on the paths for opening, switching or typing.
 - **IV. Sibling of TinyTasks.** Look and wording follow the shared style. TinyTasks gets nothing here.
 - **V. Evidence.** Pause, crash recovery and finishing are tested with a simulated microphone. Real
@@ -84,7 +85,7 @@ in transcripts match the finished audio exactly.
 ### In the note
 
 ```markdown
-![Recording 2026-12-28 10.42](attachments/Recording%202026-12-28%2010.42.mp3)
+![Recording 2026-12-28 10.42](Recordings/Recording%202026-12-28%2010.42.mp3)
 
 [[Recording 2026-12-28 10.42 transcript|Transcript with timecodes]]
 

@@ -111,8 +111,8 @@ function installMock(sample) {
         // A recording runs as long as the test says: fire('recording', {...}) is the recorder talking.
         case 'start_recording':
           if (testState.micError) throw testState.micError;
-          testState.recording = { note: a.note, library: a.library, file: (a.note.includes('/') ? a.note.replace(/[^/]*$/, '') : '') + `attachments/${a.name}.mp3`, state: 'recording', t: 0, level: 0, silent: false, error: '' };
-          return { ...testState.recording, link: `attachments/${a.name.replace(/ /g, '%20')}.mp3` };
+          testState.recording = { note: a.note, library: a.library, file: `Recordings/${a.name}.mp3`, state: 'recording', t: 0, level: 0, silent: false, error: '' };
+          return { ...testState.recording, link: `${'../'.repeat(a.note.split('/').length - 1)}Recordings/${a.name.replace(/ /g, '%20')}.mp3` };
         case 'recording_state': return testState.recording || null;
         case 'control_recording': testState.controls = (testState.controls || []).concat(a.action); return null;
         case 'resolve_audio': return testState.audio?.[decodeURIComponent(a.target).split('/').pop()] || null;

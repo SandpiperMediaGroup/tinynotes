@@ -103,9 +103,9 @@ const TinyRecorder = (() => {
     if (job === 'waiting' && speech.error) return { text: speech.error, act: ['Try again', ask], other: locate, no: () => invoke('cancel_download') };
     if (!rec.recorded || stickyPath) return null;
     if (speech.installed) return { text: 'No transcript yet.', act: ['Transcribe', ask] };
-    if (store.get('noTranscripts', false)) return null;
+    if (store.get('noTranscriptFor', []).includes(rec.file)) return null; // closed under this one only
     return { text: 'Get a transcript.', act: [`Download speech model, ${megabytes(speech.size)}`, ask], other: locate,
-      no: () => { store.set('noTranscripts', true); updateAll(); } };
+      no: () => { store.set('noTranscriptFor', [...store.get('noTranscriptFor', []).slice(-199), rec.file]); updateAll(); } };
   }
   /** Draws that row after `el`, and keeps it up to date. */
   function transcriptUnder(el, rec, note) {
@@ -126,7 +126,7 @@ const TinyRecorder = (() => {
         if (want.bar != null) { const track = make('rec-track'); track.append(document.createElement('i')); fresh.append(track); }
         if (want.act) fresh.append(button('rec-button', '', M.esc(want.act[0]), () => act()));
         if (want.other) fresh.append(button('rec-button', '', M.esc(want.other[0]), () => other()));
-        if (no) fresh.append(button('rec-icon', 'Not now', icon('M7 7l10 10M17 7L7 17'), () => no()));
+        if (no) fresh.append(button('rec-icon', 'Close', icon('M7 7l10 10M17 7L7 17'), () => no()));
         if (row) row.replaceWith(fresh); else el.after(fresh);
         row = fresh;
       }

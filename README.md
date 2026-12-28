@@ -131,8 +131,8 @@ sticky notes moves into a OneNote page in one paste.
   the sidebar over the list, and below that the window shows the list or the note.
 - **Voice notes**: the microphone at the top of a note records into it, where the caret is. Pause for as
   long as you like, keep typing, or open other notes meanwhile. When you stop, the recording plays right
-  there, and it's an ordinary MP3 (about 30 MB an hour) in the `attachments/` folder next to the note.
-  If TinyNotes or the computer stops while recording, what was said until then is in the note the next
+  there, and it's an ordinary MP3 (about 30 MB an hour) in the `Recordings/` folder of
+  your notes folder. If TinyNotes or the computer stops while recording, what was said until then is in the note the next
   time you open it.
 - **Screenshots while recording**: when another app is in front, a small bar floats over it with the time,
   Pause, Screenshot and Stop, and never takes the keyboard from it. Screenshot lets you mark an area, or
@@ -143,8 +143,8 @@ sticky notes moves into a OneNote page in one paste.
 - **Transcripts**: under a recording, TinyNotes offers to write down what was said. That needs a speech
   model, a 660 MB download you do once, and then it all happens on your computer: the recording is never
   sent anywhere. If you have Parakeet v3 already, from Handy for example, **Locate…** uses that folder. The text goes into the note in paragraphs, with a link to a transcript that has a time
-  on every sentence. Click a time to listen from there. Those transcripts are notes in `Transcripts/`:
-  search finds them and notes can link to them, but they stay out of All Notes. The microphone and the
+  on every sentence. Click a time to listen from there. Those transcripts are notes in `Recordings/`,
+  under the topic Recordings: search finds them and notes can link to them, but they stay out of All Notes. The microphone and the
   model are in **Settings › Recording**. Not available on Intel Macs, or before macOS 13.4.
 - **Images** in your notes show inline, both `![[photo.png]]` and `![alt](photo.png)`, found the way
   Obsidian finds them. Paste or drop an image into a note to save it in an `attachments/` folder next to
