@@ -1,0 +1,37 @@
+# Tasks: Voice notes
+
+## Step 1: Record and play (US1)
+
+- [ ] T001 `src/recorder.rs`: microphone to WAV with pause, lost-microphone recovery and failed-write retry; tests with a simulated microphone
+- [ ] T002 `src/recorder.rs`: finish into one checked MP3 plus waveform peaks
+- [ ] T003 `src/recorder.rs`, `src/main.rs`: `tinynotes record`, its loopback connection and the ten-minute limit
+- [ ] T004 `src/recording.rs`: start, control, reconnect, save what a crash left; ask before quitting or updating
+- [ ] T005 `ui/recorder.js`, `ui/cm-editor.js`, `ui/markdown.js`: recorder bar and playbar for audio links
+- [ ] T006 `ui/app.js`, `ui/index.html`, `ui/style.css`: microphone button, All commands entry
+- [ ] T007 `Info.plist`, entitlements, `scripts/release-macos.sh`, content security policy
+- [ ] T008 Checks: `cargo test`, `scripts/recording-smoke.cjs`; README and Basics
+- [ ] T009 Manual pass on macOS and Windows: permission prompt, unplugging, 45 minutes, killing the app
+
+## Step 2: Transcripts (US2)
+
+- [ ] T010 `speech/`: the `tinynotes-speech` helper with Parakeet v3; packaging it in both installers
+- [ ] T011 Model download: resume, check, size, cancel
+- [ ] T012 Paragraphs and placing captures; tests on recorded timings
+- [ ] T013 `Transcripts/` left out of All Notes and counts, kept in search, links and MCP
+- [ ] T014 Clickable times and the spoken line
+- [ ] T015 Settings: Recording page (microphone, model, hotkey)
+
+## Step 3: Floating bar and screenshots (US3)
+
+- [ ] T016 Floating bar that takes no focus and stays out of captures
+- [ ] T017 Area picker on every screen and display scale
+- [ ] T018 Screenshots into the transcript
+- [ ] T019 Hotkey
+- [ ] T020 Manual pass, then release
+
+## Step 4: Clips (US4)
+
+- [ ] T021 Record an area to MP4
+- [ ] T022 Outline and Stop clip
+- [ ] T023 Playing a clip with its narration
+- [ ] T024 Manual pass, then release
