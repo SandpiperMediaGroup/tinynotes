@@ -155,11 +155,11 @@ const files = {
     assert.equal(await page.locator('#commands-list button').textContent(), 'Record in this note');
     await page.context().close();
 
-    // ---- after a restart ----
+    // ---- after the window reloads, and after a restart ----
     page = await open('', () => { testState.recording = { note: 'Home.md', library: '/Users/you/Notes', file: 'attachments/Recording A.mp3', state: 'recording', t: 61, level: 0, silent: false, error: '' }; });
     await row(page, 'Home').click();
     await page.locator('.rec-live').waitFor();
-    assert.equal(await page.locator('.rec-live .rec-time').textContent(), '1:01', 'still running: picked up again');
+    assert.equal(await page.locator('.rec-live .rec-time').textContent(), '1:01', 'still running: shown again');
     await say(page, { state: 'done', rescued: true, t: 252 });
     await page.locator('#notice').getByText('cut short. What was recorded, 4:12, is saved in this note.').waitFor();
     await page.locator('.rec-play').waitFor();

@@ -2,9 +2,10 @@
 //! happens to the window can end a recording.
 //!
 //! The sound goes to WAV files in the session folder, forced to disk every second. On Stop they
-//! become one MP3 beside the note, and only once that file has been checked are they deleted. A
-//! session folder whose recorder is gone still holds everything up to its last second;
-//! `tinynotes record <folder> --finish` turns that into the MP3 (see `recording`).
+//! become one MP3 beside the note, and only once that file has been checked are they deleted. If
+//! TinyNotes itself goes away, recording stops and the session folder stays as it is; so does one
+//! whose recorder was killed. `tinynotes record <folder> --finish` turns what's there into the MP3
+//! the next time TinyNotes starts (see `recording`).
 //!
 //! A recording's time counts the samples kept. Pauses and a lost microphone take up none.
 use crate::library::Res;
@@ -27,9 +28,9 @@ const STALL: Duration = Duration::from_millis(2500);
 /// A muted microphone still sends samples, just nothing above about -66 dB.
 const SILENCE: f32 = 0.0005;
 const SILENT_AFTER: Duration = Duration::from_secs(10);
-/// With no TinyNotes connected for this long, the recorder stops and saves, so that a microphone
-/// is never left on unnoticed.
-const ALONE: Duration = Duration::from_secs(600);
+/// With no TinyNotes connected for this long, it crashed or was killed, and recording stops. Long
+/// enough for it to connect at the start, and again if only the connection broke.
+const ALONE: Duration = Duration::from_secs(3);
 const BITRATE: u64 = 64_000;
 const PEAKS: usize = 160;
 
@@ -89,6 +90,8 @@ pub struct Session {
     origin: Instant,
     stage: Mutex<Stage>,
     paused: AtomicBool,
+    /// Stopped because TinyNotes went away.
+    left: AtomicBool,
     live: Mutex<Option<Arc<Live>>>,
     problem: Mutex<String>,
     /// The finished file's length.
@@ -109,7 +112,7 @@ impl Session {
     fn new(dir: &Path) -> (Arc<Self>, Receiver<bool>) {
         let (ctl, rx) = channel();
         (Arc::new(Session {
-            dir: dir.to_path_buf(), origin: Instant::now(), stage: Mutex::new(Stage::Starting), paused: AtomicBool::new(false),
+            dir: dir.to_path_buf(), origin: Instant::now(), stage: Mutex::new(Stage::Starting), paused: AtomicBool::new(false), left: AtomicBool::new(false),
             live: Mutex::default(), problem: Mutex::default(), made: Mutex::default(), ctl,
         }), rx)
     }
@@ -450,6 +453,11 @@ pub fn run(args: &[String]) {
         alone(&s, &clients, ALONE);
         record(&s, &ctl, MAX_BYTES, |s| open_mic(s, plan.mic.as_deref()))
     };
+    if s.left.load(SeqCst) && heard(&dir) {
+        let _ = s.event(json!({ "type": "left", "t": s.time() }));
+        let _ = fs::remove_file(dir.join("live.json"));
+        return;
+    }
     let end = if !recorded || !heard(&dir) {
         if s.problem.lock().unwrap().is_empty() { *s.problem.lock().unwrap() = "Nothing was recorded.".into(); }
         Stage::Failed
@@ -473,9 +481,9 @@ fn alone(s: &Arc<Session>, clients: &Arc<AtomicUsize>, limit: Duration) {
     std::thread::spawn(move || {
         let mut since = Instant::now();
         loop {
-            std::thread::sleep(limit.min(Duration::from_secs(1)));
+            std::thread::sleep(limit / 10);
             if clients.load(SeqCst) > 0 { since = Instant::now(); }
-            if since.elapsed() >= limit { return s.stop(); }
+            if since.elapsed() >= limit { s.left.store(true, SeqCst); return s.stop(); }
         }
     });
 }
@@ -691,10 +699,12 @@ mod tests {
         c.write_all(b"pause\n").unwrap();
         let mut lines = BufReader::new(c.try_clone().unwrap()).lines();
         assert!((0..20).any(|_| lines.next().unwrap().unwrap().contains("\"paused\"")));
+        c.write_all(b"resume\n").unwrap();
         alone(&s, &clients, Duration::from_millis(700));
         std::thread::sleep(Duration::from_millis(1500));
         assert!(!h.is_finished(), "someone is listening");
         c.shutdown(std::net::Shutdown::Both).unwrap();
         assert!(h.join().unwrap(), "stops by itself");
+        assert!(s.left.load(SeqCst) && heard(&s.dir), "and keeps the sound");
     }
 }

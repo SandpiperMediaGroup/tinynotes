@@ -4,8 +4,8 @@
 
 - [x] T001 `src/recorder.rs`: microphone to WAV with pause, lost-microphone recovery and failed-write retry; tests with a simulated microphone
 - [x] T002 `src/recorder.rs`: finish into one checked MP3 plus waveform peaks
-- [x] T003 `src/recorder.rs`, `src/main.rs`: `tinynotes record`, its loopback connection and the ten-minute limit
-- [x] T004 `src/recording.rs`: start, control, reconnect, save what a crash left; ask before quitting or updating
+- [x] T003 `src/recorder.rs`, `src/main.rs`: `tinynotes record`, its loopback connection and stopping when TinyNotes is gone
+- [x] T004 `src/recording.rs`: start, control, save what a crash left; ask before quitting or updating
 - [x] T005 `ui/recorder.js`, `ui/cm-editor.js`, `ui/markdown.js`: recorder bar and playbar for audio links
 - [x] T006 `ui/app.js`, `ui/index.html`, `ui/style.css`: microphone button, All commands entry
 - [x] T007 `Info.plist`, entitlements, `scripts/release-macos.sh`, content security policy

@@ -1,8 +1,8 @@
 //! The window's side of a recording: starts the recorder (see `recorder`), passes on Pause, Resume and
 //! Stop, and tells the windows how it's going with a `recording` event ten times a second.
 //!
-//! The recorder outlives this process. On the next start a recording still running is picked up
-//! again, and one whose recorder is gone is finished into its note.
+//! A recording ends with TinyNotes. If TinyNotes or the recorder was killed, what was recorded until
+//! then is finished into its note on the next start.
 use crate::library::{self, Res};
 use crate::recorder::{hold, Address, Plan, Stage};
 use serde::Deserialize;
@@ -176,24 +176,18 @@ fn rescue(app: &AppHandle, dir: &Path, plan: &Plan) {
     let _ = app.emit("recording", described(plan, &json!({ "state": state, "t": secs.unwrap_or(0.0), "level": 0, "silent": false, "error": error, "rescued": true })));
 }
 
-/// On start: picks up a recording that's still running, and finishes ones that were cut short.
+/// On start: finishes recordings that were cut short.
 pub fn init(app: &AppHandle) {
     let found: Vec<(PathBuf, Plan)> = fs::read_dir(sessions()).into_iter().flatten().flatten()
         .filter_map(|e| Some((e.path(), Plan::read(&e.path()).ok()?))).collect();
     if found.is_empty() { return; }
     let app = app.clone();
     std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2)); // the window is there to hear about it
         for (dir, plan) in found {
-            if hold(&dir).is_none() {
-                // Set before connecting, so that the window can't start a second one meanwhile.
-                let last = json!({ "state": Stage::Recording, "t": 0, "level": 0, "silent": false, "error": "" });
-                with(|a| *a = Some(Active { dir: dir.clone(), plan, out: None, last }));
-                let app = app.clone();
-                std::thread::spawn(move || follow(&app, std::iter::empty()));
-            } else {
-                std::thread::sleep(Duration::from_secs(2)); // the window is there to hear about it
-                rescue(&app, &dir, &plan);
-            }
+            // After a quick restart its recorder may still be stopping, or saving a finished one.
+            while dir.exists() && hold(&dir).is_none() { std::thread::sleep(Duration::from_millis(200)); }
+            if dir.exists() { rescue(&app, &dir, &plan); }
         }
     });
 }

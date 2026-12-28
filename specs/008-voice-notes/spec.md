@@ -34,9 +34,9 @@ the note. No speech model is needed.
    and changes speed.
 4. **Given** a recording, **When** another note is opened or the window is closed, **Then** the recording
    goes on, and the red microphone in the header leads back to its note.
-5. **Given** a recording, **When** TinyNotes crashes, **Then** the recording goes on, and opening
-   TinyNotes again shows it still running.
-6. **Given** a recording cut short (power loss, a killed process), **When** TinyNotes opens, **Then** what
+5. **Given** a recording, **When** TinyNotes crashes or is killed, **Then** the recording stops within a
+   few seconds (owner, 2026-12-28).
+6. **Given** a recording cut short (a crash, power loss, a killed process), **When** TinyNotes opens, **Then** what
    was recorded is saved into its note and a message says so.
 
 ### User Story 2 - Read what was said (Priority: P1)
@@ -103,8 +103,8 @@ Someone marks an area and records a short interaction in it while narrating.
   into the note the next time TinyNotes opens with that folder.
 - Quitting or updating while recording asks to stop first.
 - The recorder's line was deleted while recording: the audio file is still saved beside the note.
-- A recording left with no TinyNotes window for ten minutes stops and is saved, so a microphone is never
-  left on unnoticed.
+- Hiding the main window doesn't stop a recording; quitting asks first. A microphone is never left on
+  without TinyNotes running.
 - Only one recording runs at a time. The microphone isn't offered in a read-only note.
 - Intel Macs record and play, but don't transcribe.
 

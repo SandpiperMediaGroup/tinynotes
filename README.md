@@ -128,8 +128,8 @@ sticky notes moves into a OneNote page in one paste.
 - **Voice notes**: the microphone at the top of a note records into it, where the caret is. Pause for as
   long as you like, keep typing, or open other notes meanwhile. When you stop, the recording plays right
   there, and it's an ordinary MP3 (about 30 MB an hour) in the `attachments/` folder next to the note.
-  Recording runs apart from the window, so if TinyNotes or the computer stops, what was said is still
-  there the next time you open it.
+  If TinyNotes or the computer stops while recording, what was said until then is in the note the next
+  time you open it.
 - **Images** in your notes show inline, both `![[photo.png]]` and `![alt](photo.png)`, found the way
   Obsidian finds them. Paste or drop an image into a note to save it in an `attachments/` folder next to
   the note. An image from the web shows as a button until you click it, so opening a note never

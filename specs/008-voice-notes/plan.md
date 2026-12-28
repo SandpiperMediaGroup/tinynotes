@@ -14,7 +14,7 @@
 
 ## Structure
 
-Two processes besides the window, so neither a crash nor the memory of speech recognition touches it:
+Two processes besides the window, so neither a crash nor the memory of speech recognition loses what was said:
 
 - **`tinynotes record <session folder>`**: the same program in another mode, like `tinynotes mcp`. It
   writes the microphone to WAV files once a second, and on Stop turns them into one MP3.
@@ -38,8 +38,8 @@ Two processes besides the window, so neither a crash nor the memory of speech re
 The recorder listens on `127.0.0.1` on a free port. The first line of a connection is the token from
 `live.json`; a wrong one closes it. After that the window sends `pause`, `resume` or `stop`, and the
 recorder sends a line of JSON ten times a second: `{state, t, level, silent, error}`, where `state` is
-`recording`, `paused`, `saving` or `done`. A window that starts again finds `live.json` and reconnects.
-With nobody connected for ten minutes the recorder stops and saves.
+`recording`, `paused`, `saving` or `done`. With nobody connected for three seconds, TinyNotes has
+gone: the recorder stops and leaves the session folder, and the next start finishes it into the note.
 
 ### Speech engines
 
@@ -87,7 +87,7 @@ being recorded, and as a playbar afterwards.
 | Decision | Why | Instead of |
 | --- | --- | --- |
 | MP3, 64 kbit/s, one channel | Plays in both web views, on phones and in Obsidian; the same code on every system | System AAC encoders (different code per system), FLAC (four times the size) |
-| A loopback connection | Works again after either side restarts | Pipes, which die with the window |
+| A loopback connection | Tells each side at once when the other is gone, on every system | Pipes, which a killed process can leave half open |
 | WAV first, MP3 on Stop | A WAV cut off anywhere is still readable | Encoding live |
 | Paragraphs from pauses and sentence ends | No second model of 400 MB | Segment any Text |
 
