@@ -20,7 +20,7 @@ const old = 'Kitchen.\n\n![Recording A](attachments/Recording%20A.mp3)\n\nAfter 
 const files = {
   'Work/Plan.md': { ago: 60e3, raw: '---\ntopics: [Work]\n---\nFirst line.\nSecond line.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nLast line.\n' },
   'Home.md': { ago: 90e3, raw: old },
-  'Transcripts/Recording A transcript.md': { ago: 95e3, raw: '---\ntranscript: true\n---\nFrom [[Home]]\n\n![Recording A](../attachments/Recording%20A.mp3)\n\n**0:00** Okay, second pass on the harbor level.  \n**0:02** The crane reads better now, but the rope still blends into the water when the camera is low.\n\n**0:03** 3.5 meters is right.\n' },
+  'Transcripts/Recording A transcript.md': { ago: 95e3, raw: '---\ntranscript: true\n---\nFrom [[Home]]\n\n![Recording A](../attachments/Recording%20A.mp3)\n\n**0:00** Okay, second pass on the harbor level.  \n**0:02** The crane reads better now, but the rope still blends into the water when the camera is low.\n\n**0:02** ![](../attachments/Shot.png)\n\n**0:03** 3.5 meters is right.\n' },
 };
 (async () => {
   const out = path.resolve(__dirname, '../artifacts/recording-smoke');
@@ -166,6 +166,19 @@ const files = {
     await page.locator('.rec-play').waitFor();
     await page.context().close();
 
+    // ---- the hotkey, and a screenshot ----
+    page = await open();
+    await row(page, 'Home').click();
+    await page.locator('.rec-play').waitFor();
+    await page.evaluate(() => testState.fire('record-hotkey'));
+    await page.locator('.rec-live').waitFor();
+    await page.evaluate(() => testState.fire('record-hotkey')); // stopping isn't the window's to do
+    assert.equal(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'start_recording').length), 1);
+    await page.evaluate(() => { testState.shotError = 'No screen.'; });
+    await page.locator('.rec-live').getByRole('button', { name: 'Screenshot' }).click();
+    await page.locator('#notice').getByText('No screen.').waitFor();
+    await page.context().close();
+
     // ---- transcripts ----
     page = await open('', () => {
       Object.assign(testState.audio['Recording A.mp3'], { recorded: true, hasTranscript: false, file: 'attachments/Recording A.mp3', transcript: null });
@@ -234,7 +247,9 @@ const files = {
     await page.locator('#editor').getByText('After it.').click();
     await page.evaluate(() => selectNote('Transcripts/Recording A transcript.md'));
     await page.locator('.cm-tsec').first().waitFor();
-    assert.deepEqual(await page.locator('.cm-tsec').allTextContents(), ['0:00', '0:02', '0:03']);
+    assert.deepEqual(await page.locator('.cm-tsec').allTextContents(), ['0:00', '0:02', '0:02', '0:03']);
+    const image = await page.locator('.cm-tline .cm-img').boundingBox();
+    assert.ok(image.width > 100 && image.width <= 300, 'a screenshot beside its time');
     assert.equal(await page.locator('.cm-spoken').count(), 0);
     await page.locator('.cm-tsec').nth(1).click();
     await until(page, () => /^The crane/.test(document.querySelector('.cm-spoken')?.textContent.replace(/^[\d: ]+/, '') || ''));

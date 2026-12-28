@@ -16,6 +16,8 @@ This is a separate test copy of TinyNotes. Its notes are in the "TinyNotes Test 
 - [ ] Click the microphone at the top of a note and allow the microphone if asked
 - [ ] Talk, pause, go on, stop, then play it back
 - [ ] Get a transcript: click Locate… to use a speech model you already have, or download it (660 MB)
+- [ ] While recording, switch to another app: a small bar shows at the top, and Pause on it leaves that app in front
+- [ ] Click the camera on the bar, drag an area and take it: the picture lands in the note
 - [ ] Unplug the microphone while recording
 - [ ] Record something long, up to 45 minutes
 

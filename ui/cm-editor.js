@@ -1562,10 +1562,10 @@
     const lines = [];
     if (on) for (let n = 1; n <= doc.lines; n++) {
       const l = doc.line(n), m = l.text.match(TIME);
-      if (m) lines.push({ from: l.from, end: l.from + m[0].length - 3, secs: (+m[1] || 0) * 3600 + +m[2] * 60 + +m[3] });
+      if (m) lines.push({ from: l.from, end: l.from + m[0].length - 3, secs: (+m[1] || 0) * 3600 + +m[2] * 60 + +m[3], shot: l.text.startsWith('![', m[0].length) });
     }
-    // The last line that has started by now; none before playing.
-    const now = at == null ? -1 : lines.findLastIndex(l => l.secs <= at);
+    // The last sentence that has started by now; none before playing.
+    const now = at == null ? -1 : lines.findLastIndex(l => l.secs <= at && !l.shot);
     return { on, at, now, lines, deco: Decoration.set(lines.flatMap((l, i) => [
       Decoration.line({ class: i === now ? 'cm-tline cm-spoken' : 'cm-tline' }).range(l.from),
       Decoration.mark({ class: 'cm-tsec', attributes: { 'data-secs': String(l.secs) } }).range(l.from + 2, l.end),

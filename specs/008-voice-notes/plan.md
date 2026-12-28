@@ -106,13 +106,29 @@ being recorded, and as a playbar afterwards.
 | Sound is read a stretch at a time, parted at pauses of a second | Gives real pause lengths, which paragraphs need, and pauses cost no time | 30 seconds at a time |
 | Paragraphs from pauses and sentence ends | No second model of 400 MB | Segment any Text |
 
+## Screenshots
+
+- **The bar** (`capture.rs`, `bar.html`) is a window that shows while recording and the main window isn't in
+  front. It takes no focus: `WS_EX_NOACTIVATE` on Windows; on macOS the window becomes an `NSPanel`, the
+  only kind that can be clicked without its app coming forward.
+- **The picker** reads every screen when Screenshot is clicked, then shows those pictures dimmed, one window
+  per screen. So menus and tooltips stay in the picture, the bar never is, and no see-through window is
+  needed. The pictures stay in memory and reach the page over `screen://`.
+- **Reading the screen** (`screen.rs`): GDI on Windows, `screencapture` on macOS, GDK on Linux with X11. The
+  `xcap` crate does the same but needs PipeWire to build on Linux.
+- **The note**: a screenshot goes under the recorder bar at once, so nothing depends on a transcript. Its
+  time goes into `events.jsonl`, and from there beside the recording's shape in `.tinynotes/waveforms/`.
+  When the transcript is written, the screenshots still standing there move to the sentence break nearest
+  their time. One the user moved or deleted is left alone.
+
 ## Settings and permissions
 
 - `Info.plist`: `NSMicrophoneUsageDescription`. Entitlement `com.apple.security.device.audio-input`, which
   the release script must sign with.
 - `media-src` in the content security policy, for audio from the notes folder.
 - New dependencies: `cpal` (microphone), `hound` (WAV), `mp3lame-encoder` (LAME, LGPL). Step 2 adds the
-  speech engine to its helper only. Step 3 adds `xcap`.
+  speech engine to its helper only. Step 3 adds `png` and
+  `tauri-plugin-global-shortcut`.
 
 ## Order of work
 

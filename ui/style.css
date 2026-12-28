@@ -671,6 +671,36 @@ body.no-folder #onboard { background: var(--bg); }
 .cm-tsec { display: inline-block; width: 52px; margin-left: -56px; color: var(--link); font-weight: 400; font-size: .88em; font-variant-numeric: tabular-nums; cursor: pointer; }
 .cm-tsec * { font-weight: 400; }
 .cm-editor .cm-line.cm-spoken { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+/* A screenshot beside its time. */
+.cm-editor .cm-tline .cm-img { max-width: min(300px, 100%); }
+/* The bar over other apps fills its window; the system rounds it and draws its shadow. */
+.bar-window { margin: 0; overflow: hidden; background: var(--bg); }
+.bar-window #bar { box-sizing: border-box; width: 100vw; height: 100vh; border-radius: 0; border: 0; background: var(--bg); animation: none; }
+.bar-window .rec-message { font-size: 12px; line-height: 1.2; }
+/* The screenshot picker covers a screen with its picture. */
+.pick-window { margin: 0; overflow: hidden; background: #000; cursor: crosshair; user-select: none; -webkit-user-select: none; touch-action: none; }
+.pick-window #screen { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+#shade { position: fixed; inset: 0; background: #0009; }
+#area { position: fixed; box-shadow: 0 0 0 200vmax #0009; cursor: move; }
+#area::before { content: ""; position: absolute; inset: -2px; border: 2px solid #fff; pointer-events: none; }
+#area i { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #0008; transform: translate(-50%, -50%); }
+#area i::before { content: ""; position: absolute; inset: -7px; }
+#area i[data-edge*="n"] { top: -1px; } #area i[data-edge*="s"] { top: calc(100% + 1px); }
+#area i[data-edge*="w"] { left: -1px; } #area i[data-edge*="e"] { left: calc(100% + 1px); }
+#area i:is([data-edge="n"], [data-edge="s"]) { left: 50%; cursor: ns-resize; }
+#area i:is([data-edge="w"], [data-edge="e"]) { top: 50%; cursor: ew-resize; }
+#area i:is([data-edge="nw"], [data-edge="se"]) { cursor: nwse-resize; }
+#area i:is([data-edge="ne"], [data-edge="sw"]) { cursor: nesw-resize; }
+#area-size { position: absolute; left: 0; top: -26px; color: #fff; font: 12px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; text-shadow: 0 1px 2px #000a; }
+#area-size.inside { top: 8px; left: 10px; }
+#pick-actions { position: fixed; display: flex; gap: 8px; padding: 7px; border-radius: 10px; background: var(--bg); box-shadow: 0 8px 28px #0006; cursor: default; }
+#pick-actions[hidden], #area[hidden], #shade[hidden] { display: none; }
+#pick-actions button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--ink); font: 12.5px/1 system-ui, -apple-system, "Segoe UI", sans-serif; white-space: nowrap; }
+#pick-actions button:hover { background: var(--bg-hover); }
+#pick-actions #take { border-color: transparent; background: var(--accent); color: #fff; color: oklch(from var(--accent) clamp(0, (.75 - l) * 1000, 1) 0 0); }
+#pick-actions #take:hover { filter: brightness(1.05); }
+#pick-actions svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
 @media (prefers-reduced-motion: reduce) { .rec-live, .rec-play, .rec-more { animation: none; } .rec-track i, .cm-editor .cm-line.cm-tline { transition: none; } }
 
 /* ---- The open note has no bar of its own: Star and ⋯ sit top right, and text fades under the top edge ---- */

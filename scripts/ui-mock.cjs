@@ -98,7 +98,7 @@ function installMock(sample) {
   window.testState = { files, saved, calls: [], emit: () => listeners['notes-changed']?.(), menu: id => listeners.menu?.({ payload: id }), fire: (e, payload) => listeners[e]?.({ payload }) };
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { window.testClipboard = t; } } });
   window.__TAURI__ = {
-    event: { listen: async (e, cb) => { listeners[e] = cb; } },
+    event: { listen: async (e, cb) => { listeners[e] = cb; }, emit: async (e, payload) => listeners[e]?.({ payload }) },
     core: { invoke: async (cmd, a = {}) => {
       testState.calls.push({ cmd, a });
       switch (cmd) {
@@ -117,7 +117,10 @@ function installMock(sample) {
         case 'control_recording': testState.controls = (testState.controls || []).concat(a.action); return null;
         case 'resolve_audio': return testState.audio?.[decodeURIComponent(a.target).split('/').pop()] || null;
         case 'speech_state': return testState.speech || null;
-        case 'download_model': case 'cancel_download': case 'remove_model': case 'transcribe': case 'set_microphone': return null;
+        case 'record_hotkey': return testState.hotkey || null;
+        case 'set_record_hotkey': if (testState.hotkeyError) throw testState.hotkeyError; testState.hotkey = a.keys; return null;
+        case 'take_screenshot': if (testState.shotError) throw testState.shotError; return null;
+        case 'pick_ready': case 'cancel_screenshot': case 'finish_screenshot': case 'show_main': case 'download_model': case 'cancel_download': case 'remove_model': case 'transcribe': case 'set_microphone': return null;
         case 'locate_model': if (testState.locateError) throw testState.locateError; testState.fire('speech', Object.assign(testState.speech, { installed: true, located: 'parakeet-v3-int8' })); return true;
         case 'microphones': return { chosen: null, all: [{ id: 'a', name: 'Studio microphone' }] };
         case 'copy_rich': testState.rich = { html: a.html, text: a.text }; return null;

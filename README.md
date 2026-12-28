@@ -134,6 +134,12 @@ sticky notes moves into a OneNote page in one paste.
   there, and it's an ordinary MP3 (about 30 MB an hour) in the `attachments/` folder next to the note.
   If TinyNotes or the computer stops while recording, what was said until then is in the note the next
   time you open it.
+- **Screenshots while recording**: when another app is in front, a small bar floats over it with the time,
+  Pause, Screenshot and Stop, and never takes the keyboard from it. Screenshot lets you mark an area, or
+  click for the whole screen. The picture goes into the note, and once there's a transcript it moves to
+  where you were talking about it. To start and stop a recording from any app, choose keys under
+  **Settings › Recording**. macOS asks for Screen Recording permission the first time. On Linux,
+  screenshots and the keys need X11.
 - **Transcripts**: under a recording, TinyNotes offers to write down what was said. That needs a speech
   model, a 660 MB download you do once, and then it all happens on your computer: the recording is never
   sent anywhere. If you have Parakeet v3 already, from Handy for example, **Locate…** uses that folder. The text goes into the note in paragraphs, with a link to a transcript that has a time

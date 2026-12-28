@@ -56,6 +56,28 @@ const sample = { topics: [], icons: {}, files: { 'A.md': { ago: 1000, raw: 'Hell
     await page.selectOption('#microphone', { label: 'Studio microphone' });
     assert.deepEqual(await page.evaluate(() => testState.calls.find(c => c.cmd === 'set_microphone').a), { id: 'a' });
     assert.equal(await page.textContent('#speech-status'), 'Parakeet v3, 660 MB');
+    // The hotkey: off, chosen, refused, turned off.
+    const hotkey = async want => { await page.waitForFunction(w => document.querySelector('#hotkey').textContent === w, want); };
+    await hotkey('Off');
+    await page.click('#hotkey-set');
+    await hotkey('Press the keys');
+    await page.keyboard.press('r');
+    await hotkey('Add Ctrl or Alt');
+    await page.keyboard.press('Control+Alt+r');
+    await hotkey('Ctrl + Alt + R');
+    assert.equal(await page.evaluate(() => testState.hotkey), 'Control+Alt+KeyR');
+    await page.evaluate(() => { testState.hotkeyError = 'Those keys can’t be used. Another app may have them.'; });
+    await page.click('#hotkey-set');
+    await page.keyboard.press('F9');
+    await page.getByText('Another app may have them.').waitFor();
+    await hotkey('Ctrl + Alt + R');
+    await page.evaluate(() => { testState.hotkeyError = null; });
+    await page.click('#hotkey-set');
+    await page.keyboard.press('Escape');
+    await hotkey('Ctrl + Alt + R');
+    assert.equal(await page.evaluate(() => testState.calls.some(c => c.cmd === 'close_settings')), false, 'Escape only ends the choosing');
+    await page.click('#hotkey-off');
+    await hotkey('Off');
     await page.click('#speech-locate');
     await page.getByText('Parakeet v3, from “parakeet-v3-int8”').waitFor();
     assert.equal(await page.textContent('#speech-action'), 'Stop using');

@@ -4,28 +4,16 @@
 // by accident: this file only shows `recording` events and sends Pause, Resume and Stop.
 // Under a playbar without a transcript it offers one, and shows how it's coming along.
 const TinyRecorder = (() => {
-  const icon = (d, solid) => `<svg viewBox="0 0 24 24" aria-hidden="true"${solid ? ' class="solid"' : ''}><path d="${d}"/></svg>`;
+  const { icon, clock, make, button, levels, hear } = TinyRecorderBar;
   const PLAY = icon('M8 5v14l11-7z', true), PAUSE = icon('M7 5h3.6v14H7zM13.4 5H17v14h-3.6z', true);
-  const LEVELS = 72, SHAPE = 96, SPEEDS = [1, 1.25, 1.5, 2];
+  const SHAPE = 96, SPEEDS = [1, 1.25, 1.5, 2];
   const mic = $('mic'), M = window.TinyMarkdown;
-  let live = null, starting = false, levels = [];
+  let live = null, starting = false;
 
-  const clock = secs => {
-    const s = Math.max(0, Math.floor(secs || 0)), two = n => String(n).padStart(2, '0');
-    return s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
-  };
   const fileName = ref => { try { return decodeURIComponent(ref).split(/[\\/]/).pop(); } catch { return ref.split('/').pop(); } };
   const here = (r = live) => !!r && state.note?.path === r.note && state.note?.library === r.library;
-  const make = (cls, tag = 'span') => { const e = document.createElement(tag); e.className = cls; return e; };
-  function button(cls, label, html, run) {
-    const b = make(cls, 'button');
-    b.type = 'button';
-    b.innerHTML = html;
-    if (label) b.setAttribute('aria-label', label);
-    b.onclick = run;
-    return b;
-  }
   const send = action => invoke('control_recording', { action }).catch(err => notice(String(err), true));
+  const shoot = () => invoke('take_screenshot').catch(err => notice(String(err), true));
 
   // ---- bars in the note ----
 
@@ -45,27 +33,8 @@ const TinyRecorder = (() => {
   const redraw = () => { for (const el of $('note').querySelectorAll('.note-rec')) draw(el); };
 
   function recorderBar(el) {
-    el.className = 'note-rec rec-live';
-    const time = make('rec-time'), text = document.createTextNode(''), wave = make('rec-wave'), message = make('rec-message');
-    time.append(text);
-    for (let i = 0; i < LEVELS; i++) wave.append(document.createElement('i'));
-    const pause = button('rec-icon', 'Pause', icon('M9 6v12M15 6v12'), () => send('pause'));
-    const resume = button('rec-button', '', icon('M8 5v14l11-7z') + 'Resume', () => send('resume'));
-    const stop = button('rec-button', '', '<b></b>Stop', () => { stop.disabled = true; send('stop'); });
-    message.setAttribute('role', 'status');
-    el.replaceChildren(make('rec-dot'), time, wave, message, pause, resume, stop);
-    const update = () => {
-      const r = live, paused = r.state === 'paused', saving = r.state === 'saving';
-      const problem = saving ? '' : r.error || (r.silent ? 'Can’t hear anything. Is the microphone muted?' : '');
-      const t = saving ? 'Saving' : (paused ? 'Paused at ' : '') + clock(r.t);
-      if (text.data !== t) text.data = t;
-      el.classList.toggle('paused', paused || saving);
-      el.classList.toggle('bad', !!r.error && !saving);
-      if (message.textContent !== problem) message.textContent = problem;
-      message.hidden = !problem; wave.hidden = !!problem;
-      pause.hidden = paused || saving || !!r.error; resume.hidden = !paused; stop.hidden = saving;
-      for (let i = 0; i < LEVELS; i++) wave.children[i].style.height = `${Math.max(3, Math.round((levels[levels.length - LEVELS + i] || 0) * 26))}px`;
-    };
+    el.className = '';
+    const show = TinyRecorderBar.draw(el, send, shoot), update = () => { if (live) show(live); };
     bars.set(el, update);
     update();
   }
@@ -286,6 +255,7 @@ const TinyRecorder = (() => {
 
   async function start() {
     const note = state.note;
+    let ok = true;
     if (starting || live || !note || note.readOnly) return;
     starting = true;
     mic.disabled = true;
@@ -294,13 +264,14 @@ const TinyRecorder = (() => {
     const name = `Recording ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}`;
     try {
       const r = await invoke('start_recording', { note: note.path, name, library: note.library });
-      levels = [];
+      levels.length = 0;
       if (!live) live = r;
       await write(r, `![${fileName(r.file).replace(/\.mp3$/, '')}](${r.link})`);
-    } catch (err) { notice(String(err), true); }
+    } catch (err) { ok = false; notice(String(err), true); }
     starting = false;
     mic.disabled = false;
     header();
+    return ok;
   }
   /** Puts the recording's line in the note it was started in, even if another one is open by now. */
   async function write(r, md) {
@@ -342,7 +313,7 @@ const TinyRecorder = (() => {
     }
     const known = live && live.file === r.file;
     live = r;
-    if (r.state === 'recording') { levels.push(Math.min(1, Math.sqrt(r.level || 0))); if (levels.length > LEVELS) levels.shift(); }
+    hear(r);
     if (!known) redraw();
     updateAll(); header();
   }
@@ -358,6 +329,13 @@ const TinyRecorder = (() => {
         here(r) || r.library !== state.lib?.root ? null : { label: 'Open', run: () => selectNote(r.note) });
     }
   }
+  listen('screenshot-failed', e => { if (!stickyPath) notice(e.payload, true); });
+  // The hotkey was pressed, maybe with TinyNotes out of sight: it records in the open note, or a new one.
+  listen('record-hotkey', async () => {
+    if (stickyPath || live || starting || !state.lib?.chosen || state.lib.missing) return;
+    if (!state.note || state.note.readOnly) await createNote('Untitled', true);
+    if (await start() === false) invoke('show_main');
+  });
   listen('recording', e => heard(e.payload));
   invoke('recording_state').then(r => { if (r && !live) heard(r); }).catch(() => {});
   new MutationObserver(() => scan($('note'))).observe($('note'), { childList: true, subtree: true });
