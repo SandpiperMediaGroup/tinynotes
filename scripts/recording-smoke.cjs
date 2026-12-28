@@ -169,7 +169,7 @@ const files = {
     // ---- transcripts ----
     page = await open('', () => {
       Object.assign(testState.audio['Recording A.mp3'], { recorded: true, hasTranscript: false, file: 'attachments/Recording A.mp3', transcript: null });
-      testState.speech = { available: true, installed: false, name: 'Parakeet v3', size: 670594061, downloading: false, progress: 0, error: '' };
+      testState.speech = { available: true, installed: false, name: 'Parakeet v3', size: 660163211, downloading: false, progress: 0, error: '' };
     });
     const more = page.locator('.rec-more');
     const speech = s => page.evaluate(s => { Object.assign(testState.speech, s); testState.fire('speech', { ...testState.speech }); }, s);
@@ -181,7 +181,7 @@ const files = {
     await more.getByText('Get a transcript, written on this computer.').waitFor();
     await page.waitForTimeout(300); // faded in
     await page.screenshot({ path: path.join(out, 'transcript-offer.png') });
-    await more.getByRole('button', { name: 'Download speech model, 670 MB' }).click();
+    await more.getByRole('button', { name: 'Download speech model, 660 MB' }).click();
     assert.deepEqual([await calls('transcribe'), await calls('download_model')], [1, 1]);
     await job('waiting');
     await speech({ downloading: true, progress: .342 });

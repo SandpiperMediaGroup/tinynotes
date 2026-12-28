@@ -131,7 +131,7 @@ sticky notes moves into a OneNote page in one paste.
   If TinyNotes or the computer stops while recording, what was said until then is in the note the next
   time you open it.
 - **Transcripts**: under a recording, TinyNotes offers to write down what was said. That needs a speech
-  model, a 670 MB download you do once, and then it all happens on your computer: the recording is never
+  model, a 660 MB download you do once, and then it all happens on your computer: the recording is never
   sent anywhere. The text goes into the note in paragraphs, with a link to a transcript that has a time
   on every sentence. Click a time to listen from there. Those transcripts are notes in `Transcripts/`:
   search finds them and notes can link to them, but they stay out of All Notes. The microphone and the

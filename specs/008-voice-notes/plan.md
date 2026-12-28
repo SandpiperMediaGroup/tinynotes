@@ -101,6 +101,9 @@ being recorded, and as a playbar afterwards.
 | MP3, 64 kbit/s, one channel | Plays in both web views, on phones and in Obsidian; the same code on every system | System AAC encoders (different code per system), FLAC (four times the size) |
 | A loopback connection | Tells each side at once when the other is gone, on every system | Pipes, which a killed process can leave half open |
 | WAV first, MP3 on Stop | A WAV cut off anywhere is still readable | Encoding live |
+| Our own decoder for Parakeet (`speech/src/parakeet.rs`) | `transcribe-rs` ignores how far the model says to move on after each word. On 8 minutes of read speech with pauses and room noise, 19% of the words were wrong with it and 4% are now | `transcribe-rs` |
+| The model files of December 23, 2026 | The older ones repeat words when there is noise, and are less accurate on processors without VNNI | The files of August 2025 |
+| Sound is read a stretch at a time, parted at pauses of a second | Gives real pause lengths, which paragraphs need, and pauses cost no time | 30 seconds at a time |
 | Paragraphs from pauses and sentence ends | No second model of 400 MB | Segment any Text |
 
 ## Settings and permissions
