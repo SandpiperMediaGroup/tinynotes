@@ -126,6 +126,11 @@ pub fn stack_front(window: WebviewWindow, path: String) -> Res<()> {
 /// Windows.
 #[tauri::command]
 pub async fn unstack(app: AppHandle, window: WebviewWindow, path: String, title: String, x: Option<f64>, y: Option<f64>) -> Res<()> {
+    unstack_from(app, window, path, title, x, y, true).await
+}
+
+/// `unstack`, with `focus` false for an agent's request: the new sticky note doesn't take focus.
+pub async fn unstack_from(app: AppHandle, window: WebviewWindow, path: String, title: String, x: Option<f64>, y: Option<f64>, focus: bool) -> Res<()> {
     sticky(&window)?;
     let Some(mut front) = path_of(&window) else { return Ok(()) };
     let mut behind = stickies::behind(window.label());
@@ -145,7 +150,7 @@ pub async fn unstack(app: AppHandle, window: WebviewWindow, path: String, title:
         // Not Beside: that opens it as a new note, with its title cleared for typing.
         _ => Place::Next(window.clone()),
     };
-    stickies::open(&app, &path, &title, place)
+    if focus { stickies::open(&app, &path, &title, place) } else { stickies::open_quietly(&app, &path, &title, place) }
 }
 
 /// A note in a stack went to the trash: the stack lets it go (the nearest note comes forward if

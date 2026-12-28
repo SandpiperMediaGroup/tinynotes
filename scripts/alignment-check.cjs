@@ -33,7 +33,6 @@ const theme = process.argv[2] || 'midnight', mode = process.argv[3] || 'dark';
     const add = (label, el, parts) => { const c = box(el); const cs = getComputedStyle(el); c.y += parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth); c.h -= parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth); jobs.push({ label, c, parts: parts.filter(p => p[1]) }); };
     pick('#primary-nav .nav-row').forEach((r, i) => add('nav' + i, r, [['icon', box(r.querySelector('.nav-icon'))], ['label', text(r.querySelector('.label'))], ['n', text(r.querySelector('.n'))]]));
     pick('.topic-row').forEach((r, i) => add('topic' + i, r, [['badge', box(r.querySelector('.topic-icon'))], ['label', text(r.querySelector('.label'))], ['n', text(r.querySelector('.n'))]]));
-    pick('.topic-dot').forEach((d, i) => add('dot' + i, d, [['letter', text(d)]]));
     pick('.chip').forEach((c, i) => add('chip' + i, c, [['text', text(c)]]));
     pick('.add-chip', 1).forEach(c => add('addchip', c, [['text', text(c)]]));
     pick('.row-top').forEach((r, i) => add('rowtop' + i, r, [['title', text(r.querySelector('.row-title'))], ['star', r.querySelector('.row-star') && box(r.querySelector('.row-star'))], ['time', text(r.querySelector('.row-time'))]]));

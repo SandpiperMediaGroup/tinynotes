@@ -24,8 +24,12 @@ editing files directly) can rely on it.
 ## App folder `.tinynotes/`
 
 - `library.json`: `{"organize": "agent" | "folders" | "flat"}`.
-- `topics.json`: `{"topics": [{"name": "...", "color": "#rrggbb"}]}`.
+- `topics.json`: `{"topics": [{"name": "...", "icon": "rocket"}]}`. Topics have no colors; an older
+  `color` field is ignored and dropped on the next write.
 - `conflicts/`: copies of versions that collided with a save.
+- `AGENTS.md`: a short guide to this format for agents that edit the files without MCP (source:
+  `src/agent-guide.md`). Written when missing; replaced only when it matches an earlier generated
+  version word for word, so a user's edits stay.
 
 ## Trash
 

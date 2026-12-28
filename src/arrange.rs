@@ -43,8 +43,7 @@ pub fn arrange_stickies(app: AppHandle) -> Res<()> {
         let p = w.outer_position().ok()?;
         // A window that was never moved can report no outer size yet (seen on X11); its inner size is close.
         let s = w.outer_size().ok().filter(|s| s.width > 0).or_else(|| w.inner_size().ok())?;
-        let _ = w.unminimize();
-        let _ = w.show();
+        crate::stickies::show_quietly(&w);
         Some((p.y, p.x, w, (s.width as i32, s.height as i32)))
     }).collect();
     items.sort_by_key(|(y, x, _, _)| (*y, *x));
@@ -95,7 +94,7 @@ fn grid(left: i32, top: i32, width: i32, height: i32, gap: i32, sizes: &[(i32, i
 #[tauri::command]
 pub fn set_stickies_visible(app: AppHandle, visible: bool) -> Res<()> {
     for w in stickies(&app) {
-        if visible { let _ = w.unminimize(); w.show().map_err(|e| e.to_string())?; }
+        if visible { crate::stickies::show_quietly(&w); }
         else { w.hide().map_err(|e| e.to_string())?; }
     }
     crate::startup::set_stickies_hidden(!visible)?;

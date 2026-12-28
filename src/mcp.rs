@@ -72,13 +72,16 @@ fn tools() -> Value {
             "path":path.clone(),"title":{"type":"string"}}}},
         {"name":"create_note","description":"Create a new note at the library root. Search first: this fails if a note with the same title exists. Body is Markdown; [[Wikilinks]] to other notes are fine.","inputSchema":{"type":"object","properties":{
             "title":{"type":"string"},"body":{"type":"string"},"topics":topics.clone()},"required":["title"]}},
-        {"name":"update_note","description":"Change a note: replace its body, or append a paragraph, retitle it, or add/remove topics. Front matter properties you don't change are kept.","inputSchema":{"type":"object","properties":{
+        {"name":"update_note","description":"Change a note: replace its body, or append a paragraph, retitle it, add/remove topics, or set its sticky note color. Front matter properties you don't change are kept.","inputSchema":{"type":"object","properties":{
             "path":path.clone(),"body":{"type":"string","description":"Replaces the whole body (front matter is kept). Needs revision."},
             "revision":{"type":"string","description":"The revision read_note gave. Required with body: if the note changed since (someone typing in it, say), nothing is replaced and you're asked to read it again."},
             "append":{"type":"string","description":"Markdown added at the end of the note."},
-            "title":{"type":"string"},"add_topics":topics.clone(),"remove_topics":topics},"required":["path"]}},
+            "title":{"type":"string"},"add_topics":topics.clone(),"remove_topics":topics,
+            "color":{"type":"string","enum":["yellow","green","pink","purple","blue","gray","theme"],"description":"The note's sticky note color; theme goes back to the theme's."}},"required":["path"]}},
         {"name":"star_note","description":"Star or unstar a note.","inputSchema":{"type":"object","properties":{
             "path":path.clone(),"starred":{"type":"boolean"}},"required":["path","starred"]}},
+        {"name":"trash_note","description":"Move a note to the trash (.trash in the notes folder, where the user can get it back). Its sticky note closes. Only when the user asks to delete a note.","annotations":{"destructiveHint":true},"inputSchema":{"type":"object","properties":{
+            "path":path.clone()},"required":["path"]}},
         {"name":"list_stickies","description":"See the user's sticky notes: each sticky note window on their desktop, top to bottom, with its front note, the notes stacked behind it (furthest first), where it is and its size, and the screens' usable areas. Positions and sizes are logical pixels. Read a note's text with read_note. Use the sticky note tools only when the user asks about their sticky notes.","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{}}},
         {"name":"open_sticky","description":"Put a note on the user's desktop as a sticky note, or bring its sticky note forward (to the front of its stack). For \"put that on a sticky note\", find the note with search_notes (or make it with create_note) and then open it here. Without x and y it goes beside the other sticky notes. Only when the user asks.","inputSchema":{"type":"object","properties":{
             "path":path.clone(),"title":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number","minimum":240},"height":{"type":"number","minimum":180}}}},
@@ -257,6 +260,12 @@ fn run_tool(client: &str, lib: &mut Library, name: &str, args: &Value) -> Res<Va
             };
             // Replacing the whole body from an older read would wipe whatever was saved since
             // (a person typing in the note), so it needs the revision that read gave.
+            let color = match str_arg(args, "color").map(|c| c.trim().to_lowercase()) {
+                None => None,
+                Some(c) if c == "theme" || c.is_empty() => Some(None),
+                Some(c) if library::STICKY_COLORS.contains(&c.as_str()) => Some(Some(c)),
+                Some(_) => return Err(format!("color must be one of {}, or theme.", library::STICKY_COLORS.join(", "))),
+            };
             let revision = str_arg(args, "revision");
             if body.is_some() && revision.is_none() {
                 return Err("Replacing the body needs the revision from read_note. Read the note, then send its revision with the new body.".into());
@@ -269,7 +278,14 @@ fn run_tool(client: &str, lib: &mut Library, name: &str, args: &Value) -> Res<Va
                         return Err("This note changed since you read it (someone may be editing it). Read it again and redo your change, keeping theirs.".into());
                     }
                 }
-                update_text(raw, &rel, body, append, &add, &remove, title, client)
+                let text = update_text(raw, &rel, body, append, &add, &remove, title, client)?;
+                Ok(match &color {
+                    Some(c) => {
+                        let new = crate::frontmatter::set(&text, "color", c.as_deref());
+                        if new != text && !client.is_empty() { crate::frontmatter::set(&new, "agent", Some(&crate::frontmatter::scalar(client))) } else { new }
+                    }
+                    None => text,
+                })
             })?;
             Ok(json!({"path": rel}))
         }
@@ -278,6 +294,13 @@ fn run_tool(client: &str, lib: &mut Library, name: &str, args: &Value) -> Res<Va
             let on = args["starred"].as_bool().ok_or("starred must be true or false")?;
             lib.set_starred(&rel, on, Some(client))?;
             Ok(json!({"path": rel}))
+        }
+        "trash_note" => {
+            let rel = note_path(lib, args)?;
+            // Its sticky note closes first (saving anything typed in it), when the app is running.
+            if crate::launch::app_alive() { let _ = crate::agent_stickies::ask("close", json!({"path": rel})); }
+            lib.trash(&rel)?;
+            Ok(json!({"trashed": rel}))
         }
         "list_stickies" | "open_sticky" | "move_sticky" | "arrange_stickies" | "stack_stickies" | "unstack_sticky" | "close_sticky" | "show_stickies" => stickies(lib, name, args),
         _ => Err(format!("Unknown tool {name}.")),

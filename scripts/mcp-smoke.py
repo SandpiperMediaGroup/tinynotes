@@ -43,7 +43,7 @@ def tool(name, **args):
 init = rpc("initialize", {"protocolVersion": "2025-06-18", "clientInfo": {"name": "smoke-agent"}})
 assert init["result"]["serverInfo"]["name"] == "tinynotes", init
 names = [t["name"] for t in rpc("tools/list")["result"]["tools"]]
-assert names == ["list_topics", "list_notes", "search_notes", "read_note", "create_note", "update_note", "star_note",
+assert names == ["list_topics", "list_notes", "search_notes", "read_note", "create_note", "update_note", "star_note", "trash_note",
                  "list_stickies", "open_sticky", "move_sticky", "arrange_stickies", "stack_stickies", "unstack_sticky",
                  "close_sticky", "show_stickies"], names
 
@@ -77,6 +77,19 @@ launch = (lib / "Projects" / "Launch day notes.md").read_text()
 assert launch == "---\nstatus: final\ntopics: [Launches]\nstarred: true\nagent: smoke-agent\n---\nThe [[Redirect map]] is final.\n", launch
 assert [x["title"] for x in tool("list_notes", starred=True)] == ["Launch day notes"]
 assert [x["title"] for x in tool("list_notes", topic="Projects")] == ["Redirect map"]
+
+tool("update_note", path=path, color="Green")
+text = (lib / path).read_text()
+assert "color: green" in text, text
+assert tool("update_note", path=path, color="chartreuse")[0] == "error"
+tool("update_note", path=path, color="theme")
+text = (lib / path).read_text()
+assert "color:" not in text, text
+
+scratch = tool("create_note", title="Scratch to trash")["path"]
+assert tool("trash_note", path=scratch) == {"trashed": scratch}
+assert not (lib / scratch).exists() and (lib / ".trash" / scratch).exists()
+assert tool("trash_note", path=scratch)[0] == "error"
 
 bad = tool("read_note", path="../etc/passwd.md")
 assert bad[0] == "error", bad
