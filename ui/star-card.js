@@ -9,10 +9,10 @@ window.starCard = (() => {
     const card = document.createElement("section");
     card.id = "star-card";
     card.setAttribute("aria-label", `Star ${name} on GitHub`);
-    card.innerHTML = `<h2><span class="star-mark">${STAR}</span>Enjoying ${name}?</h2>
+    card.innerHTML = `<h2><span class="star-mark">${STAR}</span><span class="star-text">Enjoying ${name}?</span></h2>
       <button class="icon star-close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
       <p>${name} is free and open source. If it helps you, a star on GitHub helps other people find it.</p>
-      <div class="star-actions"><button class="star-go">${STAR}Star on GitHub</button><button class="star-later">Later</button></div>`;
+      <div class="star-actions"><button class="star-go">${STAR}<span class="star-text">Star on GitHub</span></button><button class="star-later"><span class="star-text">Later</span></button></div>`;
     const leave = () => {
       card.inert = true;
       card.classList.add("leaving");

@@ -1066,6 +1066,10 @@ body.sticky-note[data-color="gray"] { --color-bg: var(--sticky-gray); }
 #star-card h2 { display: flex; align-items: center; gap: 8px; margin: 0 24px 6px 0; font-size: 14px; line-height: 20px; font-weight: 650; }
 #star-card .star-mark { color: var(--accent); }
 #star-card .star-mark svg { display: block; width: 18px; height: 18px; fill: currentColor; }
+/* Center on the capitals themselves, since each system font leaves different space around them.
+   The star is drawn half a unit high in its box, so bring it level too. */
+#star-card .star-text { text-box: trim-both cap alphabetic; }
+#star-card :is(.star-mark, .star-go) svg { transform: translateY(2.1%); }
 #star-card p { margin: 0; color: var(--soft); }
 #star-card .star-close { position: absolute; top: 12px; right: 12px; width: 26px; height: 26px; }
 #star-card .star-close svg { width: 16px; height: 16px; }
