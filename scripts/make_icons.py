@@ -87,19 +87,69 @@ def sticky(spec, edge=False):
     return img
 
 
+def dock_art(spec):
+    """The macOS icon: the sticky filling the whole square, its corner folded. macOS 26
+    rounds an opaque icon into its own shape at full size; one with see-through edges
+    gets shrunk onto a gray tile, so this one has none."""
+    color, ink = parts(spec)
+    gradient = not isinstance(color[0], int)
+    end = color[1] if gradient else color
+    start = color[0] if gradient else color
+    img = Image.new("RGBA", (S, S), start + (255,))
+    if gradient:
+        ramp = Image.linear_gradient("L").rotate(45, expand=True).resize((S, S))
+        img = Image.composite(Image.new("RGBA", (S, S), end + (255,)), img, ramp)
+    d = ImageDraw.Draw(img)
+    # The fold is bigger than on the free-standing note so the rounded corner doesn't hide it.
+    f = round(S * 0.3)
+    d.polygon([(S - f, S), (S, S - f), (S, S)], fill=tuple(round(c * 0.72) for c in end) + (255,))
+    d.polygon([(S - f, S), (S - f, S - f), (S, S - f)], fill=tuple(round(c * 0.88) for c in end) + (255,))
+
+    def n(v):  # the glyph sits where it does on the note, which here fills the square
+        return round((v - 6) * S / 88)
+    if GLYPH == "check":
+        pts = [(n(28), n(50)), (n(42), n(64)), (n(68), n(36))]
+        w = n(16)
+        d.line(pts, fill=ink, width=w, joint="curve")
+        for x, y in (pts[0], pts[-1]):
+            d.ellipse([x - w // 2, y - w // 2, x + w // 2, y + w // 2], fill=ink)
+    else:
+        w = n(14)
+        for y, right in [(32, 74), (48, 68), (64, 52)]:
+            d.line([(n(26), n(y)), (n(right), n(y))], fill=ink, width=w)
+            for x in (n(26), n(right)):
+                d.ellipse([x - w // 2, n(y) - w // 2, x + w // 2, n(y) + w // 2], fill=ink)
+    return img
+
+
+def dock_shape(art):
+    """The macOS icon as the Dock draws it: rounded on Apple's icon grid (an 824 px body on
+    a 1024 px canvas). The running app sets this image, so it matches the closed app."""
+    body, off, k = 824, 100, 4
+    mask = Image.new("L", (S * k, S * k), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([off * k, off * k, (off + body) * k - 1, (off + body) * k - 1], radius=round(185.4 * k), fill=255)
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    out.paste(art.resize((body, body), Image.LANCZOS), (off, off))
+    out.putalpha(mask.resize((S, S), Image.LANCZOS))
+    return out
+
+
 out = ROOT / "icons"
 themed = out / "themes"
+docked = out / "dock"  # the macOS Dock icon per theme (src/appicon.rs)
 small = ROOT / "ui" / "app-icons"
-for p in (out, themed, small):
+for p in (out, themed, docked, small):
     p.mkdir(parents=True, exist_ok=True)
 for name, spec in THEMES.items():
     img = sticky(spec, name in EDGE)
     img.resize((256, 256), Image.LANCZOS).save(themed / f"{name}.png", optimize=True)
     img.resize((64, 64), Image.LANCZOS).save(small / f"{name}.png", optimize=True)
+    dock_shape(dock_art(spec)).resize((256, 256), Image.LANCZOS).save(docked / f"{name}.png", optimize=True)
 img = sticky(THEMES["parchment"])
 for size, name in [(32, "32x32.png"), (128, "128x128.png"), (256, "128x128@2x.png"), (512, "icon.png")]:
     img.resize((size, size), Image.LANCZOS).save(out / name)
 img.resize((64, 64), Image.LANCZOS).save(ROOT / "ui" / "app-icon.png")
 img.resize((256, 256), Image.LANCZOS).save(out / "icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)])
-img.resize((1024, 1024), Image.LANCZOS).save(out / "icon.icns")
+# macOS gets the square, opaque art; see dock_art.
+dock_art(THEMES["parchment"]).convert("RGB").save(out / "icon.icns")
 print("icons written to", out)
