@@ -15,7 +15,10 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
+/// Everything is saved: the next quit goes through.
 static QUIT_FLUSHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A quit is saving, or asking what to do. Quitting again meanwhile changes nothing.
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 // ---- saving before windows go away ----
 // Quitting, closing a sticky note, stacking one onto another and switching folders all first ask
@@ -235,7 +238,7 @@ pub fn run(background: bool) {
             Ok(())
         })
         .on_window_event(|window, event| {
-            let quitting = QUIT_FLUSHED.load(std::sync::atomic::Ordering::SeqCst);
+            let quitting = QUITTING.load(std::sync::atomic::Ordering::SeqCst) || QUIT_FLUSHED.load(std::sync::atomic::Ordering::SeqCst);
             if window.label() == "main" && matches!(event, WindowEvent::Focused(_)) { crate::capture::refresh(window.app_handle()); }
             match event {
                 // Closing the main window tucks it away: the Dock (macOS) or the tray brings it back.
@@ -275,22 +278,24 @@ pub fn run(background: bool) {
         .run(|_app, event| match event {
             // Before quitting (tray, Cmd+Q), every window saves what was typed and says so. If one
             // can't, TinyNotes stays open unless the user chooses to quit anyway.
-            tauri::RunEvent::ExitRequested { api, .. } if !QUIT_FLUSHED.swap(true, std::sync::atomic::Ordering::SeqCst) => {
+            tauri::RunEvent::ExitRequested { api, .. } if !QUIT_FLUSHED.load(std::sync::atomic::Ordering::SeqCst) => {
                 api.prevent_exit();
+                if QUITTING.swap(true, std::sync::atomic::Ordering::SeqCst) { return; }
                 let app = _app.clone();
                 std::thread::spawn(move || {
                     if crate::recording::active() {
                         if !confirm(&app, "TinyNotes is recording", "Stop the recording, save it and quit?", "Stop and quit") {
-                            QUIT_FLUSHED.store(false, std::sync::atomic::Ordering::SeqCst);
+                            QUITTING.store(false, std::sync::atomic::Ordering::SeqCst);
                             return;
                         }
                         crate::recording::stop_and_wait();
                     }
                     let failed = flush_windows(&app, &editing_windows(&app));
                     if failed.is_empty() || confirm_unsaved(&app, "Some edits couldn't be saved. Quit anyway and lose them?", "Quit anyway") {
+                        QUIT_FLUSHED.store(true, std::sync::atomic::Ordering::SeqCst);
                         app.exit(0);
                     } else {
-                        QUIT_FLUSHED.store(false, std::sync::atomic::Ordering::SeqCst);
+                        QUITTING.store(false, std::sync::atomic::Ordering::SeqCst);
                     }
                 });
             }

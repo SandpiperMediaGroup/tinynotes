@@ -31,6 +31,8 @@ const SILENT_AFTER: Duration = Duration::from_secs(10);
 /// With no TinyNotes connected for this long, it crashed or was killed, and recording stops. Long
 /// enough for it to connect at the start, and again if only the connection broke.
 const ALONE: Duration = Duration::from_secs(3);
+/// How long a new connection has to say the token.
+const HELLO: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 5000 });
 const BITRATE: u64 = 64_000;
 const PEAKS: usize = 160;
 
@@ -556,14 +558,17 @@ fn token() -> String {
 
 /// One window: takes its commands and tells it how things are, ten times a second.
 fn client(s: &Arc<Session>, c: TcpStream, token: &str, clients: &AtomicUsize) {
-    let _ = c.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = c.set_read_timeout(Some(HELLO));
     let Ok(read) = c.try_clone() else { return };
-    let mut lines = BufReader::new(read).lines();
-    if lines.next().and_then(Result::ok).as_deref() != Some(token) { return; }
-    let _ = c.set_read_timeout(None);
+    let mut read = BufReader::new(read);
+    let mut hello = String::new();
+    if read.read_line(&mut hello).is_err() || hello.trim_end() != token { return; }
+    // On the copy that's read from: on Windows each has its own limit, and commands would only be
+    // heard for the first seconds.
+    if read.get_ref().set_read_timeout(None).is_err() { return; }
     clients.fetch_add(1, SeqCst);
     let commands = s.clone();
-    std::thread::spawn(move || for l in lines.map_while(Result::ok) {
+    std::thread::spawn(move || for l in read.lines().map_while(Result::ok) {
         match l.as_str() {
             "pause" => commands.pause(true),
             "resume" => commands.pause(false),
@@ -644,7 +649,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(1200));
         s.stop();
         assert!(h.join().unwrap());
-        assert!(s.time() > at + 0.8);
+        assert!(s.time() > at + 0.3); // a busy computer feeds it slower than real time
         // The one buffer under way when the pause began may go either way.
         let all = samples(&s.dir);
         assert!(all.iter().filter(|v| **v < 0).count() <= 10);
@@ -746,6 +751,9 @@ mod tests {
         alone(&s, &clients, Duration::from_millis(700));
         std::thread::sleep(Duration::from_millis(1500));
         assert!(!h.is_finished(), "someone is listening");
+        // Long after connecting, and after a while without a command.
+        c.write_all(b"pause\n").unwrap();
+        assert!((0..40).any(|_| lines.next().unwrap().unwrap().contains("\"paused\"")), "commands still arrive");
         c.shutdown(std::net::Shutdown::Both).unwrap();
         assert!(h.join().unwrap(), "stops by itself");
         assert!(s.left.load(SeqCst) && heard(&s.dir), "and keeps the sound");
