@@ -435,7 +435,7 @@ mod system {
         }
     }
 
-    pub struct Writer { writer: Retained<AnyObject>, input: Retained<AnyObject>, adaptor: Retained<AnyObject>, last: *mut CVBuffer, at: f64 }
+    pub struct Writer { writer: Retained<AnyObject>, input: Retained<AnyObject>, adaptor: Retained<AnyObject>, last: Option<Frame>, at: f64 }
 
     impl Writer {
         pub fn open(file: &Path, size: (u32, u32)) -> Res<Writer> {
@@ -466,18 +466,18 @@ mod system {
                 let ok: Bool = msg_send![&*writer, startWriting];
                 if !ok.as_bool() { return Err(format!("The clip couldn’t be recorded: {}", reason(msg_send![&*writer, error]))); }
                 let _: () = msg_send![&*writer, startSessionAtSourceTime: at(0.0)];
-                Ok(Writer { writer, input, adaptor, last: null_mut(), at: -1.0 })
+                Ok(Writer { writer, input, adaptor, last: None, at: -1.0 })
             })
         }
         pub fn push(&mut self, f: &Frame, t: f64) -> Res<()> {
             // The same picture again only now and then: it shows until the next one anyway.
-            if f.0 == self.last && t - self.at < 0.5 { return Ok(()); }
+            if self.last.as_ref().is_some_and(|l| l.0 == f.0) && t - self.at < 0.5 { return Ok(()); }
             autoreleasepool(|_| unsafe {
                 let ready: Bool = msg_send![&*self.input, isReadyForMoreMediaData];
                 if !ready.as_bool() { return Ok(()); } // this one is left out
                 let ok: Bool = msg_send![&*self.adaptor, appendPixelBuffer: f.0, withPresentationTime: at(t)];
                 if !ok.as_bool() { return Err(format!("The clip couldn’t be recorded: {}", reason(msg_send![&*self.writer, error]))); }
-                (self.last, self.at) = (f.0, t);
+                (self.last, self.at) = (Some(f.clone()), t); // kept, so its memory can't come back as another picture
                 Ok(())
             })
         }
@@ -616,7 +616,7 @@ mod tests {
         let time = move || match start.elapsed().as_secs_f64() {
             t if t < 2.0 => Some((10.0 + t, true)),
             t if t < 3.0 => Some((12.0, false)),
-            t if t < 4.5 => Some((11.0 + t, true)),
+            t if t < 4.5 => Some((9.0 + t, true)),
             _ => None,
         };
         let place = Place { x: 0, y: 0, width: 1024, height: 768, scale: 1.0, area: Area { x: 100, y: 100, width: 501, height: 301 } };
@@ -625,6 +625,6 @@ mod tests {
         result.unwrap();
         let made = made.unwrap();
         println!("{made:?}");
-        assert!((10.0..12.0).contains(&made.t) && (made.t + made.secs - 15.5).abs() < 0.4, "{made:?}");
+        assert!((10.0..12.0).contains(&made.t) && (made.t + made.secs - 13.5).abs() < 0.4, "{made:?}");
     }
 }

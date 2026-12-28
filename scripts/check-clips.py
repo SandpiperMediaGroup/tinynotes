@@ -25,4 +25,15 @@ if "--screen" in sys.argv:
     secs, w, h, frame = look("screen")
     print("screen", secs, w, h, "average", sum(frame) / len(frame))
     assert 2.5 < secs < 4 and (w, h) == (500, 300), (secs, w, h)
+    # The same place as the system's own screenshot shows it. A black clip would mean nothing was recorded.
+    if sys.platform == "darwin":
+        shot = os.path.join(os.environ["TINYNOTES_CLIPS"], "shot.png")
+        subprocess.run(["screencapture", "-x", "-R100,100,500,300", shot], check=True)
+        still = subprocess.run([ffmpeg, "-loglevel", "error", "-i", shot, "-vf", "scale=500:300", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+        for name, f in ("clip", frame), ("screenshot", still):
+            print(name, "average", sum(f) / len(f))
+            for y in range(10, 300, 40):
+                print("  ", *("%02x%02x%02x" % tuple(f[(y * 500 + x) * 3:][:3]) for x in range(20, 500, 60)))
+        off = sum(abs(a - b) for a, b in zip(frame, still)) / len(still)
+        assert off < 12, f"the clip is {off} away from the screenshot"
 print("clips: ok")
