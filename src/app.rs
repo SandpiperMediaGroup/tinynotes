@@ -131,6 +131,14 @@ pub fn in_library<R>(app: &AppHandle, root: &std::path::Path, f: impl FnOnce(&mu
 }
 
 pub fn run(background: bool) {
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    // On Windows a new web view takes the keyboard even while its window is hidden. When nothing
+    // is going to show (an agent started TinyNotes), leave it where the user is typing.
+    #[cfg(windows)]
+    if background || crate::startup::start_hidden() {
+        for w in &mut context.config_mut().app.windows { w.focus = false; }
+    }
     notify::init_process();
     let builder = tauri::Builder::default()
         // Must be first: a second launch just focuses the running app (or does nothing
@@ -273,7 +281,7 @@ pub fn run(background: bool) {
                 _ => {}
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building TinyNotes")
         .run(|_app, event| match event {
             // Before quitting (tray, Cmd+Q), every window saves what was typed and says so. If one
