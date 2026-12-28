@@ -14,12 +14,13 @@
 
 ## Step 2: Transcripts (US2)
 
-- [ ] T010 `speech/`: the `tinynotes-speech` helper: the engine interface, the model table and Parakeet v3 (plan, Speech engines), tested with a fake realtime engine too; packaging it in both installers
-- [ ] T011 Model download: resume, check, size, cancel
-- [ ] T012 Paragraphs and placing captures; tests on recorded timings
-- [ ] T013 `Transcripts/` left out of All Notes and counts, kept in search, links and MCP
-- [ ] T014 Clickable times and the spoken line
-- [ ] T015 Settings: Recording page (microphone, model, hotkey)
+- [x] T010 `speech/`: the `tinynotes-speech` helper: the engine interface, the model table and Parakeet v3 (plan, Speech engines), tested with a fake realtime engine too; packaging it in both installers
+- [x] T011 Model download: resume, check, size, cancel
+- [x] T012 Paragraphs from pauses and sentence ends, under the recording (captures are placed in T018)
+- [x] T013 `Transcripts/` left out of All Notes and counts, kept in search, links and MCP
+- [x] T014 Clickable times and the spoken line
+- [x] T015 Settings: Recording page (microphone, model; the hotkey is T019)
+- [ ] T015a Manual pass on macOS and Windows with the packaged helper
 
 ## Step 3: Floating bar and screenshots (US3)
 

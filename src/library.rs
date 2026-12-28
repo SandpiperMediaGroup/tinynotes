@@ -176,6 +176,8 @@ pub struct Note {
     /// Sticky note color from the `color` property: one of [`STICKY_COLORS`], or empty for the theme's.
     pub color: String,
     pub agent: String,
+    /// A recording's timecoded transcript, by its `transcript` property: left out of All Notes.
+    pub transcript: bool,
     pub modified: i64,
     /// `[[wikilink]]` targets.
     #[serde(skip)]
@@ -296,6 +298,7 @@ pub fn parse(rel: &str, text: &str, modified: i64) -> Note {
         starred,
         color,
         agent,
+        transcript: crate::transcripts::is_transcript(&props),
         modified,
         links: crate::links::extract(sp.body),
         md_links: crate::links::extract_md(sp.body),
@@ -571,7 +574,7 @@ impl Library {
     /// A note's topics as shown: its own, plus its folder in "Use my folders" mode.
     pub fn effective_topics(&self, n: &Note) -> Vec<String> {
         let mut t = n.topics.clone();
-        if self.organize == Some(Organize::Folders) {
+        if self.organize == Some(Organize::Folders) && !n.transcript {
             let f = folder(&n.path);
             if !f.is_empty() && !t.iter().any(|x| x.eq_ignore_ascii_case(f)) {
                 t.push(f.to_string());
@@ -724,6 +727,13 @@ impl Library {
         for (k, v) in &edits { text = fm::set(&text, k, v.as_deref()); }
         self.write_file(&rel, &text)?;
         Ok(rel)
+    }
+
+    /// Writes a note TinyNotes makes itself at a path of its choosing, in a folder it may have to make.
+    pub fn write_new(&mut self, rel: &str, text: &str) -> Res<()> {
+        let _l = lock()?;
+        if let Some(d) = abs(&self.root, rel)?.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+        self.write_file(rel, text)
     }
 
     /// Saves the full text of a note from the editor. `expected` is the revision the editor loaded

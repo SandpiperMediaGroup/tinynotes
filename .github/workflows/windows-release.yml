@@ -51,10 +51,16 @@ jobs:
         run: |
           cargo test --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build the speech helper
+        run: |
+          cargo build --release --locked --manifest-path speech/Cargo.toml --target x86_64-pc-windows-msvc --target-dir speech/target
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path speech/bin | Out-Null
+          Copy-Item speech/target/x86_64-pc-windows-msvc/release/tinynotes-speech.exe speech/bin/tinynotes-speech-x86_64-pc-windows-msvc.exe
       - name: Build the NSIS installer
         run: |
           $env:CARGO_TARGET_DIR = Join-Path $PWD 'target'
-          npx --yes @tauri-apps/cli@2.12.4 build --ci --bundles nsis --target x86_64-pc-windows-msvc -- --locked
+          npx --yes @tauri-apps/cli@2.12.4 build --ci --config tauri.speech.conf.json --bundles nsis --target x86_64-pc-windows-msvc -- --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Package and verify Windows downloads
         run: |
@@ -77,6 +83,7 @@ jobs:
           Copy-Item $installers[0].FullName "release-output/$installerName"
           New-Item -ItemType Directory -Path portable | Out-Null
           Copy-Item $binary portable/tinynotes.exe
+          Copy-Item speech/bin/tinynotes-speech-x86_64-pc-windows-msvc.exe portable/tinynotes-speech.exe
           Copy-Item LICENSE portable/LICENSE.txt
           @'
           TinyNotes for Windows x64
@@ -94,6 +101,8 @@ jobs:
           Expand-Archive "release-output/$zipName" -DestinationPath portable-check
           $extracted = Join-Path $PWD 'portable-check/tinynotes.exe'
           if ((Get-FileHash $binary).Hash -ne (Get-FileHash $extracted).Hash) { throw 'Portable executable differs from the release build.' }
+          & ./portable-check/tinynotes-speech.exe --check
+          if ($LASTEXITCODE) { throw 'The speech helper does not start.' }
           python scripts/mcp-smoke.py $extracted
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           @($installerName, $zipName) | ForEach-Object {

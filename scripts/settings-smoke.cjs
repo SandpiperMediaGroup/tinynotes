@@ -49,6 +49,25 @@ const sample = { topics: [], icons: {}, files: { 'A.md': { ago: 1000, raw: 'Hell
     await page.reload();
     assert.equal(await current(), 'appearance');
 
+    // Recording: the microphone, and the speech model's download.
+    await page.addInitScript(() => { testState.speech = { available: true, installed: false, name: 'Parakeet v3', size: 670594061, downloading: false, progress: 0, error: '' }; });
+    await page.reload();
+    await page.click('.settings-nav [data-section="recording"]');
+    await page.selectOption('#microphone', { label: 'Studio microphone' });
+    assert.deepEqual(await page.evaluate(() => testState.calls.find(c => c.cmd === 'set_microphone').a), { id: 'a' });
+    assert.equal(await page.textContent('#speech-status'), 'Parakeet v3, 670 MB');
+    await page.click('#speech-action');
+    const speech = s => page.evaluate(s => testState.fire('speech', Object.assign(testState.speech, s)), s);
+    await speech({ downloading: true, progress: .5 });
+    assert.equal(await page.textContent('#speech-status'), 'Downloading, 50%');
+    assert.equal(await page.textContent('#speech-action'), 'Cancel');
+    await speech({ downloading: false, installed: true });
+    assert.equal(await page.textContent('#speech-action'), 'Remove');
+    await page.screenshot({ path: path.join(out, 'recording.png') });
+    await speech({ available: false });
+    assert.equal(await page.isVisible('#speech-action'), false);
+    await page.click('.settings-nav [data-section="appearance"]');
+
     // The menus open Settings at a section; updates opens About.
     await page.goto('about:blank');
     await page.goto(url + '#updates');

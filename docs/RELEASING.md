@@ -104,12 +104,15 @@ Run the checks described in the README. Build the committed version with the pin
 ```powershell
 $env:CARGO_BUILD_JOBS = '2'
 $env:CARGO_TARGET_DIR = Join-Path $PWD 'target'
-npx --yes @tauri-apps/cli@2.12.4 build --ci --bundles nsis --target x86_64-pc-windows-msvc -- --locked
+cargo build --release --locked --manifest-path speech/Cargo.toml --target x86_64-pc-windows-msvc --target-dir speech/target
+mkdir -Force speech/bin
+copy speech/target/x86_64-pc-windows-msvc/release/tinynotes-speech.exe speech/bin/tinynotes-speech-x86_64-pc-windows-msvc.exe
+npx --yes @tauri-apps/cli@2.12.4 build --ci --config tauri.speech.conf.json --bundles nsis --target x86_64-pc-windows-msvc -- --locked
 ```
 
 Use a separate target directory if the development app is running. The NSIS installer is under
 `target/x86_64-pc-windows-msvc/release/bundle/nsis`. Also offer a portable ZIP containing the
-release `tinynotes.exe`, the license, and brief installation/MCP instructions. The installer
+release `tinynotes.exe`, `tinynotes-speech.exe` (transcripts; it must sit beside the app), the license, and brief installation/MCP instructions. The installer
 downloads WebView2 when needed; portable users need the WebView2 runtime already installed.
 
 Inspect executable architecture and version, exercise MCP against the exact packaged binary
@@ -150,6 +153,9 @@ Set `VERSION` to the app version and use a new `dist/$VERSION` directory for eac
 ```sh
 mkdir -p "dist/$VERSION"
 ditto target/universal-apple-darwin/release/bundle/macos/TinyNotes.app "dist/$VERSION/TinyNotes.app"
+cargo build --release --locked --manifest-path speech/Cargo.toml --target aarch64-apple-darwin
+cp speech/target/aarch64-apple-darwin/release/tinynotes-speech "dist/$VERSION/TinyNotes.app/Contents/MacOS/"
+codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "dist/$VERSION/TinyNotes.app/Contents/MacOS/tinynotes-speech"
 codesign --force --options runtime --timestamp --entitlements entitlements.plist --sign "$SIGNING_IDENTITY" "dist/$VERSION/TinyNotes.app"
 codesign --verify --deep --strict "dist/$VERSION/TinyNotes.app"
 codesign -dv --verbose=4 "dist/$VERSION/TinyNotes.app"

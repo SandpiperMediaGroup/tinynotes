@@ -2,11 +2,12 @@
 // that file is being recorded the bar shows the time and has Pause and Stop; afterwards it plays.
 // The recording itself runs in a process of its own (src/recorder.rs), so nothing here can end it
 // by accident: this file only shows `recording` events and sends Pause, Resume and Stop.
+// Under a playbar without a transcript it offers one, and shows how it's coming along.
 const TinyRecorder = (() => {
   const icon = (d, solid) => `<svg viewBox="0 0 24 24" aria-hidden="true"${solid ? ' class="solid"' : ''}><path d="${d}"/></svg>`;
   const PLAY = icon('M8 5v14l11-7z', true), PAUSE = icon('M7 5h3.6v14H7zM13.4 5H17v14h-3.6z', true);
   const LEVELS = 72, SHAPE = 96, SPEEDS = [1, 1.25, 1.5, 2];
-  const mic = $('mic');
+  const mic = $('mic'), M = window.TinyMarkdown;
   let live = null, starting = false, levels = [];
 
   const clock = secs => {
@@ -35,6 +36,7 @@ const TinyRecorder = (() => {
   }
   function draw(el) {
     el.dataset.drawn = '1';
+    if (el.nextElementSibling?.matches('.rec-more')) el.nextElementSibling.remove();
     // A press on the bar isn't a press in the text.
     el.onmousedown = e => { e.stopPropagation(); e.preventDefault(); };
     if (here() && fileName(el.dataset.ref) === fileName(live.file)) recorderBar(el);
@@ -104,6 +106,82 @@ const TinyRecorder = (() => {
   });
   const toSrc = p => /^(data|blob|https?):/.test(p) ? p : window.__TAURI__?.core?.convertFileSrc?.(p) || p;
 
+  // ---- transcripts ----
+
+  let speech = null; // whether this computer can make them, and the speech model's download
+  const percent = n => `${Math.floor((n || 0) * 100)}%`;
+  const megabytes = n => `${Math.round(n / 1e7) * 10} MB`;
+  /** What to say under a playbar: { text, bar, act: [label, run], no }, or null for nothing. */
+  function transcriptRow(rec, note) {
+    if (!speech?.available || state.note?.readOnly) return null;
+    const job = rec.transcript?.state, target = rec.target;
+    const ask = async () => {
+      try {
+        await invoke('transcribe', { note, target });
+        if (!speech.installed) await invoke('download_model');
+      } catch (err) { notice(String(err), true); }
+    };
+    if (job === 'working') return { text: `Transcribing, ${percent(rec.transcript.progress)}`, bar: rec.transcript.progress };
+    if (job === 'waiting' && speech.installed) return { text: live ? 'Transcribing after this recording' : 'Transcribing…', bar: 0 };
+    if (rec.hasTranscript) return null;
+    if (job === 'failed') return { text: rec.transcript.error, act: ['Try again', ask] };
+    if (speech.downloading) return job !== 'waiting' ? null
+      : { text: `Downloading speech model, ${percent(speech.progress)}`, bar: speech.progress, act: ['Cancel', () => invoke('cancel_download')] };
+    if (job === 'waiting' && speech.error) return { text: speech.error, act: ['Try again', ask], no: () => invoke('cancel_download') };
+    if (!rec.recorded || stickyPath) return null;
+    if (speech.installed) return { text: 'No transcript yet.', act: ['Transcribe', ask] };
+    if (store.get('noTranscripts', false)) return null;
+    return { text: 'Get a transcript, written on this computer.', act: [`Download speech model, ${megabytes(speech.size)}`, ask],
+      no: () => { store.set('noTranscripts', true); updateAll(); } };
+  }
+  /** Draws that row after `el`, and keeps it up to date. */
+  function transcriptUnder(el, rec, note) {
+    let row = null, shown = '', act = null, no = null;
+    return () => {
+      const want = transcriptRow(rec, note);
+      if (!want) { row?.remove(); row = null; shown = ''; return; }
+      act = want.act?.[1]; no = want.no;
+      const kind = JSON.stringify([want.act?.[0], want.bar != null, !!no]);
+      if (!row || shown !== kind) {
+        shown = kind;
+        const fresh = make('rec-more');
+        fresh.onmousedown = e => { e.stopPropagation(); e.preventDefault(); };
+        fresh.onkeydown = e => e.stopPropagation();
+        const text = make('rec-more-text');
+        text.setAttribute('role', 'status');
+        fresh.append(text);
+        if (want.bar != null) { const track = make('rec-track'); track.append(document.createElement('i')); fresh.append(track); }
+        if (want.act) fresh.append(button('rec-button', '', M.esc(want.act[0]), () => act()));
+        if (no) fresh.append(button('rec-icon', 'Not now', icon('M7 7l10 10M17 7L7 17'), () => no()));
+        if (row) row.replaceWith(fresh); else el.after(fresh);
+        row = fresh;
+      }
+      const text = row.firstChild;
+      if (text.textContent !== want.text) text.textContent = want.text;
+      if (want.bar != null) row.querySelector('.rec-track i').style.width = percent(want.bar);
+    };
+  }
+  listen('speech', e => { speech = e.payload; updateAll(); });
+  invoke('speech_state').then(s => { speech = s; updateAll(); }).catch(() => {});
+  listen('transcript', e => {
+    const t = e.payload;
+    if (t.library !== state.lib?.root) return;
+    for (const rec of recordings.values()) {
+      if (rec.file !== t.file) continue;
+      rec.transcript = t;
+      if (t.state === 'done') rec.hasTranscript = true;
+    }
+    updateAll();
+  });
+  const recordings = new Map(); // element -> what `resolve_audio` found
+
+  /** In a transcript's own note: play its recording from `secs`. */
+  function playFrom(secs) {
+    const el = $('note').querySelector('.rec-play');
+    if (!el) return;
+    el.dispatchEvent(new CustomEvent('rec-from', { detail: secs }));
+  }
+
   async function playbar(el) {
     bars.delete(el);
     const note = state.note?.path, name = fileName(el.dataset.ref);
@@ -116,6 +194,10 @@ const TinyRecorder = (() => {
       return;
     }
     el.className = 'note-rec rec-play';
+    found.target = el.dataset.ref;
+    recordings.set(el, found);
+    for (const old of recordings.keys()) if (!old.isConnected) recordings.delete(old);
+    const more = transcriptUnder(el, found, note);
     const mine = () => playing?.path === found.path;
     const length = () => (mine() && isFinite(player.duration) && player.duration) || found.secs || 0;
     const load = () => {
@@ -144,6 +226,7 @@ const TinyRecorder = (() => {
     wave.setAttribute('aria-label', 'Position');
     wave.setAttribute('aria-valuemin', '0');
     const seek = t => { load(); player.currentTime = playing.from = Math.max(0, Math.min(length() || Infinity, t)); updateAll(); };
+    el.addEventListener('rec-from', e => { seek(e.detail); playing.wanted = true; player.play().catch(() => {}); });
     wave.onpointerdown = e => {
       if (e.button) return;
       const to = ev => { const r = wave.getBoundingClientRect(); seek((ev.clientX - r.left) / r.width * length()); };
@@ -175,6 +258,8 @@ const TinyRecorder = (() => {
       if (rate.textContent !== s) { rate.textContent = s; rate.setAttribute('aria-label', `Speed ${s}`); }
       const done = all ? at / all * SHAPE : 0;
       [...wave.children].forEach((b, i) => b.classList.toggle('on', i < done));
+      if (mine()) editor.spoken?.(at || on ? at : null);
+      more();
     };
     bars.set(el, update);
     update();
@@ -273,6 +358,6 @@ const TinyRecorder = (() => {
   new MutationObserver(() => scan($('note'))).observe($('note'), { childList: true, subtree: true });
   scan($('note')); header();
 
-  return { get live() { return !!live; }, header, toggle: () => live ? send('stop') : start() };
+  return { get live() { return !!live; }, header, playFrom, toggle: () => live ? send('stop') : start() };
 })();
 window.TinyRecorder = TinyRecorder;

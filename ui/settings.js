@@ -16,6 +16,29 @@ for (const [id, get, set] of [["show-tray", "get_show_tray", "set_show_tray"], [
     catch { input.checked = !input.checked; }
   };
 }
+// Recording: which microphone, and the speech model transcripts need.
+{
+  const mic = $("microphone"), status = $("speech-status"), action = $("speech-action"), problem = $("recording-error");
+  const failed = err => { problem.textContent = String(err || ""); problem.hidden = !err; };
+  invoke("microphones").then(({ chosen, all }) => {
+    for (const m of all) mic.add(new Option(m.name, m.id));
+    if (chosen && !all.some(m => m.id === chosen)) mic.add(new Option("Not connected", chosen));
+    mic.value = chosen || "";
+  }).catch(() => {});
+  let before = "";
+  mic.onfocus = () => { before = mic.value; };
+  mic.onchange = () => invoke("set_microphone", { id: mic.value || null }).then(() => { before = mic.value; failed(""); }, err => { mic.value = before; failed(err); });
+  const showSpeech = s => {
+    const name = `${s.name}, ${Math.round(s.size / 1e7) * 10} MB`;
+    status.textContent = !s.available ? "Not available on this computer" : s.downloading ? `Downloading, ${Math.floor(s.progress * 100)}%` : name;
+    action.hidden = !s.available;
+    action.textContent = s.downloading ? "Cancel" : s.installed ? "Remove" : "Download";
+    action.onclick = () => invoke(s.downloading ? "cancel_download" : s.installed ? "remove_model" : "download_model").then(() => failed(""), failed);
+    if (!s.downloading) failed(s.error);
+  };
+  invoke("speech_state").then(showSpeech).catch(() => {});
+  window.__TAURI__.event.listen("speech", e => showSpeech(e.payload));
+}
 for (const link of settings.querySelectorAll("[data-about-link]")) {
   link.onclick = async e => {
     e.preventDefault();

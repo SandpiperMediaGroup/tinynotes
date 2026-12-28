@@ -29,6 +29,26 @@ jobs:
       - name: MCP smoke test
         run: python3 scripts/mcp-smoke.py target/debug/tinynotes
 
+  # The speech helper, on the systems it ships on: its engine is a prebuilt library for each.
+  speech:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: speech
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: speech
+      - run: cargo test --locked
+      - run: cargo run --locked -- --check
+
   ui:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

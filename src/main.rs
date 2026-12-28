@@ -23,9 +23,11 @@ mod recorder;
 mod recording;
 mod search;
 mod selfupdate;
+mod speech;
 mod stacks;
 mod startup;
 mod stickies;
+mod transcripts;
 mod updates;
 
 fn main() {

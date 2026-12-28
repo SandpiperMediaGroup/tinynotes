@@ -46,11 +46,10 @@ gone: the recorder stops and leaves the session folder, and the next start finis
 Parakeet v3 is the only engine for now. A realtime one, such as Nemotron streaming, must fit later without
 touching the rest, so everything outside `tinynotes-speech` knows only this:
 
-- **In**: the helper is given a session folder and an engine's name. It reads the sound itself, from the WAV
-  files, as one stream of 16 kHz mono samples. The files grow by whole seconds during a recording and
-  `live.json` says whether one is still running, so the same reader can follow a recording or read a
-  finished one. An engine that needs less delay can later ask the recorder for the samples over its
-  connection; nothing else changes.
+- **In**: the helper is given an audio file, an engine's name and its model's folder. It reads the finished
+  MP3 itself and hands the engine one stream of 16 kHz mono samples, in pieces of any size. For a realtime
+  engine that reader can follow the session's WAV files instead, which grow by whole seconds during a
+  recording, or ask the recorder for the samples over its connection; nothing else changes.
 - **Out**: one line of JSON per piece of text, `{id, start, end, text, final}`, with times in the recording's
   time. A piece with `final: false` may be sent again under the same `id`. An engine that works after Stop
   sends only final ones.
@@ -58,11 +57,24 @@ touching the rest, so everything outside `tinynotes-speech` knows only this:
   which returns the rest. Each engine brings its own runtime, since a realtime model may not run on
   Parakeet's.
 - **Models**: a table with each model's name, files, checksums, size, license and whether it is realtime.
-  Settings and the download read that table.
+  Settings and the download read that table (`speech/models.json`). Each file is fetched from a fixed
+  revision and used only if its checksum matches; a download that breaks off goes on where it stopped.
 
 Paragraphs, timecodes and placing screenshots work on the pieces, never on an engine's own output. Only
 final pieces are written to the note or the transcript. With a realtime engine, a live preview could be
 shown from the others, and Parakeet could still write the saved transcript.
+
+### Transcripts
+
+What's still to transcribe is a small file per recording in `~/.tinynotes/transcripts/`, so it survives a
+restart and a model that's still downloading. One at a time, below normal priority, and not while
+recording. The transcript's own note is written first, then the link and paragraphs go under the
+recording's line through the same merging save as everything else, once: if the link is there already,
+nothing is added. If the line has moved to another note, they go there.
+
+The transcript's note has `transcript: true` in its front matter. That property, not the folder, keeps it out
+of All Notes, so a folder someone already calls Transcripts stays as it is. It has no topics unless the user
+adds some; it then shows under them.
 
 ### Time
 

@@ -20,6 +20,7 @@ const old = 'Kitchen.\n\n![Recording A](attachments/Recording%20A.mp3)\n\nAfter 
 const files = {
   'Work/Plan.md': { ago: 60e3, raw: '---\ntopics: [Work]\n---\nFirst line.\nSecond line.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nLast line.\n' },
   'Home.md': { ago: 90e3, raw: old },
+  'Transcripts/Recording A transcript.md': { ago: 95e3, raw: '---\ntranscript: true\n---\nFrom [[Home]]\n\n![Recording A](../attachments/Recording%20A.mp3)\n\n**0:00** Okay, second pass on the harbor level.  \n**0:02** The crane reads better now, but the rope still blends into the water when the camera is low.\n\n**0:03** 3.5 meters is right.\n' },
 };
 (async () => {
   const out = path.resolve(__dirname, '../artifacts/recording-smoke');
@@ -163,6 +164,74 @@ const files = {
     await say(page, { state: 'done', rescued: true, t: 252 });
     await page.locator('#notice').getByText('cut short. What was recorded, 4:12, is saved in this note.').waitFor();
     await page.locator('.rec-play').waitFor();
+    await page.context().close();
+
+    // ---- transcripts ----
+    page = await open('', () => {
+      Object.assign(testState.audio['Recording A.mp3'], { recorded: true, hasTranscript: false, file: 'attachments/Recording A.mp3', transcript: null });
+      testState.speech = { available: true, installed: false, name: 'Parakeet v3', size: 670594061, downloading: false, progress: 0, error: '' };
+    });
+    const more = page.locator('.rec-more');
+    const speech = s => page.evaluate(s => { Object.assign(testState.speech, s); testState.fire('speech', { ...testState.speech }); }, s);
+    const job = (state, progress = 0, error = '') => page.evaluate(t => testState.fire('transcript', { library: '/Users/you/Notes', note: 'Home.md', file: 'attachments/Recording A.mp3', ...t }), { state, progress, error });
+    const calls = name => page.evaluate(n => testState.calls.filter(c => c.cmd === n).length, name);
+    assert.equal(await page.locator('.row', { hasText: 'transcript' }).count(), 0, 'transcripts stay out of All Notes');
+    assert.equal(await page.locator('.nav-row[data-view="recent"] .n').textContent(), '2');
+    await row(page, 'Home').click();
+    await more.getByText('Get a transcript, written on this computer.').waitFor();
+    await page.waitForTimeout(300); // faded in
+    await page.screenshot({ path: path.join(out, 'transcript-offer.png') });
+    await more.getByRole('button', { name: 'Download speech model, 670 MB' }).click();
+    assert.deepEqual([await calls('transcribe'), await calls('download_model')], [1, 1]);
+    await job('waiting');
+    await speech({ downloading: true, progress: .342 });
+    await more.getByText('Downloading speech model, 34%').waitFor();
+    await page.waitForTimeout(300); // faded in
+    await page.screenshot({ path: path.join(out, 'transcript-download.png') });
+    await speech({ downloading: false, error: 'The download was cut off. Try again to go on from there.' });
+    await more.getByRole('button', { name: 'Try again' }).click();
+    assert.equal(await calls('download_model'), 2);
+    await speech({ downloading: true, error: '' });
+    await more.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(await calls('cancel_download'), 1);
+    await speech({ downloading: false, installed: true });
+    await job('working', .5);
+    await more.getByText('Transcribing, 50%').waitFor();
+    await job('failed', 0, 'No words were heard in this recording.');
+    await more.getByText('No words were heard').waitFor();
+    await job('done', 1);
+    await until(page, () => !document.querySelector('.rec-more'));
+    assert.equal(await raw(page, 'Home.md'), old, 'none of it is in the note');
+    // Below the row a click still lands on the line clicked.
+    await page.evaluate(() => { testState.audio['Recording A.mp3'].hasTranscript = false; });
+    await row(page, 'Plan').click();
+    await row(page, 'Home').click();
+    await more.getByRole('button', { name: 'Transcribe' }).waitFor();
+    await page.locator('#editor').getByText('After it.').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Yes');
+    await until(page, () => testState.files['Home.md'].raw.includes('After it. Yes\n'));
+    // "Not now" is for good; Settings still has the download.
+    await speech({ installed: false });
+    await more.getByRole('button', { name: 'Not now' }).click();
+    await row(page, 'Plan').click();
+    await row(page, 'Home').click();
+    await page.locator('.rec-play').waitFor();
+    assert.equal(await more.count(), 0);
+
+    // The transcript's own note: search finds it, a time plays from there, the sentence is marked.
+    await page.evaluate(() => { testState.audio['Recording A.mp3'].hasTranscript = true; });
+    await page.locator('#editor').getByText('After it.').click();
+    await page.evaluate(() => selectNote('Transcripts/Recording A transcript.md'));
+    await page.locator('.cm-tsec').first().waitFor();
+    assert.deepEqual(await page.locator('.cm-tsec').allTextContents(), ['0:00', '0:02', '0:03']);
+    assert.equal(await page.locator('.cm-spoken').count(), 0);
+    await page.locator('.cm-tsec').nth(1).click();
+    await until(page, () => /^The crane/.test(document.querySelector('.cm-spoken')?.textContent.replace(/^[\d: ]+/, '') || ''));
+    await page.waitForTimeout(300); // faded in
+    await page.screenshot({ path: path.join(out, 'transcript.png') });
+    await until(page, () => /3\.5 meters/.test(document.querySelector('.cm-spoken')?.textContent || ''));
+    assert.equal(await raw(page, 'Transcripts/Recording A transcript.md'), files['Transcripts/Recording A transcript.md'].raw);
     await page.context().close();
 
     // A sticky note shows the playbar, and has no microphone.

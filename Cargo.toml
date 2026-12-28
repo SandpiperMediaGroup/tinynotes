@@ -31,6 +31,8 @@ diffy = "0.4"
 cpal = "0.18"
 hound = "3.5"
 mp3lame-encoder = "0.3"
+# Checks the speech model's download.
+sha2 = "0.11"
 # Search that ignores accents.
 unicode-normalization = "0.1"
 

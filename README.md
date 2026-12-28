@@ -130,6 +130,12 @@ sticky notes moves into a OneNote page in one paste.
   there, and it's an ordinary MP3 (about 30 MB an hour) in the `attachments/` folder next to the note.
   If TinyNotes or the computer stops while recording, what was said until then is in the note the next
   time you open it.
+- **Transcripts**: under a recording, TinyNotes offers to write down what was said. That needs a speech
+  model, a 670 MB download you do once, and then it all happens on your computer: the recording is never
+  sent anywhere. The text goes into the note in paragraphs, with a link to a transcript that has a time
+  on every sentence. Click a time to listen from there. Those transcripts are notes in `Transcripts/`:
+  search finds them and notes can link to them, but they stay out of All Notes. The microphone and the
+  model are in **Settings › Recording**. Not available on Intel Macs, or before macOS 13.4.
 - **Images** in your notes show inline, both `![[photo.png]]` and `![alt](photo.png)`, found the way
   Obsidian finds them. Paste or drop an image into a note to save it in an `attachments/` folder next to
   the note. An image from the web shows as a button until you click it, so opening a note never
@@ -297,5 +303,7 @@ Copyright (c) 2026 Sandpiper Media Group.
 TinyNotes is licensed under the [GNU Affero General Public License v3.0](LICENSE)
 (AGPL-3.0-only). If you distribute TinyNotes, or a modified version, or run a modified version
 as a network service, you must make your source available under the same license.
+
+Transcripts are made with [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in the [ONNX version](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) by Ilya Stupakov. TinyNotes downloads it when you ask; it isn't part of this repository.
 
 `ui/vendor/codemirror.js` bundles [CodeMirror 6](https://codemirror.net) and [Lezer](https://lezer.codemirror.net), © Marijn Haverbeke and others, under the MIT license.

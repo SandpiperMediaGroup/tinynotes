@@ -72,7 +72,7 @@ function installMock(sample) {
     const folder = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
     const topics = saved.organize === 'folders' && folder && !t.some(x => x.toLowerCase() === folder.toLowerCase()) ? [...t, folder] : t;
     return { path: p, title: prop(f.raw, 'title') || stem(p), preview: body.split('\n').find(l => l.trim() && !l.startsWith('#'))?.replace(/\[\[|\]\]/g, '') || '',
-      topics, ownTopics: t, tags: [], starred: prop(f.raw, 'starred') === 'true', color: ['yellow', 'green', 'pink', 'purple', 'blue', 'gray'].includes(prop(f.raw, 'color')) ? prop(f.raw, 'color') : '', agent: prop(f.raw, 'agent') || '', modified: f.m };
+      topics, ownTopics: t, tags: [], starred: prop(f.raw, 'starred') === 'true', color: ['yellow', 'green', 'pink', 'purple', 'blue', 'gray'].includes(prop(f.raw, 'color')) ? prop(f.raw, 'color') : '', agent: prop(f.raw, 'agent') || '', transcript: prop(f.raw, 'transcript') === 'true', modified: f.m };
   };
   const rev = raw => { let h = 0; for (const c of raw) h = (Math.imul(h, 31) + c.codePointAt(0)) >>> 0; return `${h}-${raw.length}`; };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -116,6 +116,9 @@ function installMock(sample) {
         case 'recording_state': return testState.recording || null;
         case 'control_recording': testState.controls = (testState.controls || []).concat(a.action); return null;
         case 'resolve_audio': return testState.audio?.[decodeURIComponent(a.target).split('/').pop()] || null;
+        case 'speech_state': return testState.speech || null;
+        case 'download_model': case 'cancel_download': case 'remove_model': case 'transcribe': case 'set_microphone': return null;
+        case 'microphones': return { chosen: null, all: [{ id: 'a', name: 'Studio microphone' }] };
         case 'copy_rich': testState.rich = { html: a.html, text: a.text }; return null;
         case 'image_data': return /missing/.test(a.target) ? null : 'data:image/png;base64,iVBORw0KGgo=';
         case 'get_open_at_start': return testState.openAtStart ?? true;

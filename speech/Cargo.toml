@@ -1,0 +1,20 @@
+[package]
+name = "tinynotes-speech"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+# Its own workspace: TinyNotes itself builds without a speech engine.
+[workspace]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "wav", "pcm"] }
+transcribe-rs = { version = "0.3.12", features = ["onnx"] }
+ort = { version = "=2.0.0-rc.12", default-features = false } # only pinned: transcribe-rs 0.3.12 does not compile against newer ones
+
+[profile.release]
+opt-level = 3
+strip = true

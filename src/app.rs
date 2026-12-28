@@ -120,6 +120,13 @@ impl Shared {
     }
 }
 
+/// Runs `f` on the library at `root`, also when another notes folder is open by now.
+pub fn in_library<R>(app: &AppHandle, root: &std::path::Path, f: impl FnOnce(&mut Library) -> Res<R>) -> Res<R> {
+    if library::root().is_some_and(|r| r == root) { return app.state::<Shared>().with(f); }
+    if !root.is_dir() { return Err("The notes folder can’t be found.".into()); }
+    f(&mut Library::load(root))
+}
+
 pub fn run(background: bool) {
     notify::init_process();
     let builder = tauri::Builder::default()
@@ -145,7 +152,8 @@ pub fn run(background: bool) {
             flush_done, library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
             resolve_link, create_note, save_note, merge_text, set_title, set_note_topics, set_starred, set_color, trash_note, untrash_note, discard_note,
             create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image, resolve_audio,
-            crate::recording::start_recording, crate::recording::control_recording, crate::recording::recording_state,
+            crate::recording::start_recording, crate::recording::control_recording, crate::recording::recording_state, crate::recording::microphones, crate::recording::set_microphone,
+            transcribe, crate::speech::speech_state, crate::speech::download_model, crate::speech::cancel_download, crate::speech::remove_model,
             open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::selfupdate::install_update, crate::otherapps::other_apps, crate::otherapps::open_other_app, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
             crate::clipboard::copy_rich, crate::clipboard::image_data, crate::assistants::ai_access, crate::assistants::set_ai_access, crate::assistants::set_assistant,
             crate::arrange::sticky_paths, crate::arrange::arrange_stickies, crate::arrange::set_stickies_visible, crate::arrange::stickies_hidden, crate::arrange::collapse_note,
@@ -212,6 +220,7 @@ pub fn run(background: bool) {
             }
             watch(app.handle().clone(), identity_just_registered, restored);
             crate::agent_stickies::serve(app.handle().clone());
+            crate::transcripts::init(app.handle());
             crate::recording::init(app.handle());
             Ok(())
         })
@@ -382,6 +391,7 @@ fn watch(app: AppHandle, identity_just_registered: bool, mut restored: bool) {
             for (old, new) in &changes.renamed {
                 stickies::renamed(old, new);
                 crate::recording::renamed(old, new);
+                crate::transcripts::renamed(old, new);
                 let _ = app.emit("notes-changed", json!({ "paths": [old, new], "renamed": [old, new] }));
             }
             if changes.any() { changed_notes(&app, &changes.paths, changes.settings); }
@@ -422,7 +432,7 @@ fn changed(app: &AppHandle) {
 /// Tells every window which notes changed, so a sticky note showing another note can skip it,
 /// and the main window can update without re-reading everything. `all` means more than these
 /// notes changed (topic colors, the organize mode), so everything is read again.
-fn changed_notes(app: &AppHandle, paths: &[String], all: bool) {
+pub fn changed_notes(app: &AppHandle, paths: &[String], all: bool) {
     let _ = app.emit("notes-changed", json!({ "paths": if all { Value::Null } else { json!(paths) } }));
 }
 
@@ -438,7 +448,7 @@ fn library_state(state: State<Shared>) -> Value {
     if !root.is_dir() {
         return json!({"chosen": true, "missing": true, "root": root, "short": short});
     }
-    let (count, organize) = state.with(|l| Ok((l.notes.len(), l.organize))).unwrap_or((0, None));
+    let (count, organize) = state.with(|l| Ok((l.notes.iter().filter(|n| !n.transcript).count(), l.organize))).unwrap_or((0, None));
     json!({
         "chosen": true, "missing": false, "root": root, "short": short, "noteCount": count,
         "organize": organize, "isVault": root.join(".obsidian").is_dir(),
@@ -490,7 +500,7 @@ fn agent_prompt() -> Res<String> {
 fn list_notes(state: State<Shared>) -> Res<Vec<Value>> {
     state.with(|l| Ok(l.notes.iter().map(|n| json!({
         "path": n.path, "title": n.title, "preview": n.preview, "topics": l.effective_topics(n),
-        "ownTopics": n.topics, "tags": n.tags, "starred": n.starred, "color": n.color, "agent": n.agent, "modified": n.modified,
+        "ownTopics": n.topics, "tags": n.tags, "starred": n.starred, "color": n.color, "agent": n.agent, "transcript": n.transcript, "modified": n.modified,
     })).collect()))
 }
 
@@ -515,7 +525,7 @@ fn read_note(state: State<Shared>, path: String) -> Res<Value> {
         Ok(json!({
             "path": n.path, "title": n.title, "raw": raw, "props": props, "topics": l.effective_topics(n),
             "revision": revision, "readOnly": !editable, "library": l.root.to_string_lossy(),
-            "ownTopics": n.topics, "starred": n.starred, "color": n.color, "agent": n.agent, "modified": n.modified,
+            "ownTopics": n.topics, "starred": n.starred, "color": n.color, "agent": n.agent, "transcript": n.transcript, "modified": n.modified,
             "backlinks": links::backlinks(l, &path),
         }))
     })
@@ -569,6 +579,7 @@ fn set_title(app: AppHandle, state: State<Shared>, path: String, title: String, 
     })?;
     stickies::renamed(&old, &path);
     crate::recording::renamed(&old, &path);
+    crate::transcripts::renamed(&old, &path);
     // Other windows showing the note (a sticky note, the main window) follow it to its new path.
     let _ = app.emit("notes-changed", json!({ "paths": [&old, &path], "renamed": [&old, &path] }));
     Ok(json!({"path": path, "modified": modified}))
@@ -733,14 +744,31 @@ fn resolve_image(app: AppHandle, note: String, target: String) -> Res<Option<Str
 /// What a playbar needs: the recording's file, its length and its shape if they're known.
 /// None if the file isn't there.
 #[tauri::command]
-fn resolve_audio(app: AppHandle, note: String, target: String) -> Res<Option<Value>> {
+fn resolve_audio(app: AppHandle, state: State<Shared>, note: String, target: String) -> Res<Option<Value>> {
     let root = library::require_root()?;
     library::check_rel(&note)?;
     let Some(path) = crate::images::resolve_audio(&root, &note, target.trim()) else { return Ok(None) };
     let _ = app.asset_protocol_scope().allow_file(&path);
+    let file = rel_path(&root, &path);
+    let transcript = state.with(|l| Ok(links::resolve(l, &crate::transcripts::name_for(&file), &note).is_some()))?;
     let wave = std::fs::read(crate::recorder::waveform_file(&root, &path.file_name().unwrap_or_default().to_string_lossy())).ok();
     let wave = wave.and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or_default();
-    Ok(Some(json!({ "path": path.to_string_lossy(), "secs": wave["secs"], "peaks": wave["peaks"] })))
+    // `recorded`: made here, so a transcript is worth offering. Any other sound just plays.
+    Ok(Some(json!({ "path": path.to_string_lossy(), "file": file, "secs": wave["secs"], "peaks": wave["peaks"],
+        "recorded": wave.is_object(), "hasTranscript": transcript, "transcript": crate::transcripts::state_of(&file) })))
+}
+
+fn rel_path(root: &std::path::Path, path: &std::path::Path) -> String {
+    path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/")
+}
+
+/// Makes a recording's transcript when asked: after the first model download, or to try again.
+#[tauri::command]
+fn transcribe(app: AppHandle, note: String, target: String) -> Res<()> {
+    let root = library::require_root()?;
+    library::check_rel(&note)?;
+    let path = crate::images::resolve_audio(&root, &note, target.trim()).ok_or("The recording can’t be found.")?;
+    crate::transcripts::add(&app, &crate::transcripts::Job { file: rel_path(&root, &path), library: root, note })
 }
 
 /// Saves a pasted or dropped image beside the note and returns the link to insert.

@@ -1555,6 +1555,32 @@
     provide: f => EditorView.decorations.from(f),
   });
 
+  // ---- a recording's transcript: `**0:04** Sentence` lines, with the time in its own column ----
+  const setTimed = StateEffect.define(), setSpoken = StateEffect.define();
+  const TIME = /^\*\*(?:(\d+):)?(\d+):(\d\d)\*\* /;
+  function timeLines(doc, on, at) {
+    const lines = [];
+    if (on) for (let n = 1; n <= doc.lines; n++) {
+      const l = doc.line(n), m = l.text.match(TIME);
+      if (m) lines.push({ from: l.from, end: l.from + m[0].length - 3, secs: (+m[1] || 0) * 3600 + +m[2] * 60 + +m[3] });
+    }
+    // The last line that has started by now; none before playing.
+    const now = at == null ? -1 : lines.findLastIndex(l => l.secs <= at);
+    return { on, at, now, lines, deco: Decoration.set(lines.flatMap((l, i) => [
+      Decoration.line({ class: i === now ? 'cm-tline cm-spoken' : 'cm-tline' }).range(l.from),
+      Decoration.mark({ class: 'cm-tsec', attributes: { 'data-secs': String(l.secs) } }).range(l.from + 2, l.end),
+    ])) };
+  }
+  const timed = StateField.define({
+    create: () => timeLines(null, false, null),
+    update(v, tr) {
+      let { on, at } = v;
+      for (const e of tr.effects) { if (e.is(setTimed)) on = e.value; if (e.is(setSpoken)) at = e.value; }
+      return on === v.on && at === v.at && !(on && tr.docChanged) ? v : timeLines(tr.state.doc, on, at);
+    },
+    provide: f => EditorView.decorations.from(f, v => v.deco),
+  });
+
   /** The changes that turn `a` into `b`: one per stretch of changed lines (a line diff, Myers'
    * algorithm), each trimmed to the characters that differ. Falls back to one change when the
    * texts are too different to be worth it. */
@@ -1879,6 +1905,7 @@
           EditorView.mouseSelectionStyle.of(lineClick),
           EditorView.focusChangeEffect.of((_, on) => setFocus.of(on)),
           preview,
+          timed,
         ],
       });
     }
@@ -1899,6 +1926,17 @@
       this.closeSuggest();
       this.find = null;
       this.opts.onText?.();
+    }
+
+    /** Whether this note is a recording's transcript, so its times are drawn as such. */
+    setTimed(on) { if (this.view.state.field(timed).on !== !!on) this.view.dispatch({ effects: setTimed.of(!!on) }); }
+
+    /** The recording is at `secs` (null: not playing): marks the sentence being spoken. */
+    spoken(secs) {
+      const t = this.view.state.field(timed);
+      if (!t.on) return;
+      const now = secs == null ? -1 : t.lines.findLastIndex(l => l.secs <= secs);
+      if (now !== t.now) this.view.dispatch({ effects: setSpoken.of(secs) });
     }
 
     /** What `restore` needs to bring this note back as it was left: caret and undo history. */
@@ -2025,6 +2063,8 @@
         this.flush();
         return;
       }
+      const time = e.target.closest('.cm-tsec');
+      if (time && e.button === 0) { e.preventDefault(); e.stopPropagation(); this.opts.onTime?.(+time.dataset.secs); return; }
       const wiki = e.target.closest('.cm-wikilink');
       const link = e.target.closest('.cm-link');
       this.linkPress = null;

@@ -35,7 +35,7 @@ pub fn active() -> bool { with(|a| a.is_some()) }
 
 /// The last status, with the note and file it belongs to.
 fn described(plan: &Plan, status: &Value) -> Value {
-    let mut v = status.clone();
+    let mut v = if status.is_null() { json!({}) } else { status.clone() };
     v["library"] = json!(plan.library);
     v["note"] = json!(plan.note);
     v["file"] = json!(plan.file);
@@ -63,7 +63,7 @@ pub fn start_recording(app: AppHandle, note: String, name: String, library: Opti
     let (file, link) = free_name(&root, &note, &name)?;
     let dir = sessions().join(library::now_ms().to_string());
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let plan = Plan { library: root, note, file, mic: None };
+    let plan = Plan { library: root, note, file, mic: chosen_mic() };
     let begun = begin(&app, &dir, plan);
     if begun.is_err() && hold(&dir).is_some() { let _ = fs::remove_dir_all(&dir); }
     begun.map(|v| { let mut v = v; v["link"] = json!(link); v })
@@ -118,6 +118,26 @@ pub fn stop_and_wait() {
     while active() && Instant::now() < until { std::thread::sleep(Duration::from_millis(100)); }
 }
 
+// ---- which microphone ----
+
+fn mic_file() -> PathBuf { library::data_dir().join("microphone") }
+/// None is the system's default one.
+fn chosen_mic() -> Option<String> { fs::read_to_string(mic_file()).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) }
+
+#[tauri::command(async)]
+pub fn microphones() -> Value {
+    json!({ "chosen": chosen_mic(), "all": crate::recorder::mics().into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>() })
+}
+
+#[tauri::command]
+pub fn set_microphone(id: Option<String>) -> Res<()> {
+    match id.filter(|i| !i.is_empty()) {
+        Some(id) => library::atomic_write(&mic_file(), &id),
+        None if mic_file().exists() => fs::remove_file(mic_file()).map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
 /// The note got a new path while recording into it.
 pub fn renamed(old: &str, new: &str) {
     with(|a| if let Some(a) = a.as_mut().filter(|a| a.plan.note == old) {
@@ -138,6 +158,7 @@ fn follow(app: &AppHandle, mut lines: impl Iterator<Item = std::io::Result<Strin
                 if ended { *a = None; }
                 told
             });
+            if s.state == Stage::Done { if let Some(t) = &told { transcribe(app, t); } }
             if let Some(t) = told { let _ = app.emit("recording", t); }
             if ended { return; }
         }
@@ -173,6 +194,7 @@ fn rescue(app: &AppHandle, dir: &Path, plan: &Plan) {
     let state = if saved { Stage::Done } else if kept { Stage::Kept } else { Stage::Failed };
     if kept && !plan.library.is_dir() { return; }
     let error = if kept { "Your last recording couldn’t be saved into its note yet. It’s kept on this computer, and TinyNotes will try again." } else { "" };
+    if saved { transcribe(app, &described(plan, &Value::Null)); }
     let _ = app.emit("recording", described(plan, &json!({ "state": state, "t": secs.unwrap_or(0.0), "level": 0, "silent": false, "error": error, "rescued": true })));
 }
 
@@ -190,6 +212,12 @@ pub fn init(app: &AppHandle) {
             if dir.exists() { rescue(&app, &dir, &plan); }
         }
     });
+}
+
+/// A finished recording gets its transcript without asking, once there's a speech model.
+fn transcribe(app: &AppHandle, told: &Value) {
+    if !crate::speech::ready() { return; }
+    if let Ok(job) = serde_json::from_value(told.clone()) { let _ = crate::transcripts::add(app, &job); }
 }
 
 fn write_plan(dir: &Path, plan: &Plan) -> Res<()> {

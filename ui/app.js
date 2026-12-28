@@ -231,7 +231,7 @@ function viewNotes() {
   const v = state.view;
   return state.notes.filter(n => v.kind === 'starred' ? n.starred : v.kind === 'agents' ? !!n.agent
     : v.kind === 'stickies' ? state.stickies.has(n.path)
-    : v.kind === 'topic' ? n.topics.some(t => under(t, v.topic)) : true);
+    : v.kind === 'topic' ? n.topics.some(t => under(t, v.topic)) : !n.transcript);
 }
 
 function viewTitle() {
@@ -269,7 +269,7 @@ function renderSidebarNow() {
   // A name being typed stays put; the sidebar is drawn again once it's done.
   if ($('topic-nav').querySelector('.rename-input:not([data-done])')) return;
   const refocus = keepFocus($('sidebar'), '[data-topic], [data-view]', el => el.dataset.topic != null ? `[data-topic="${CSS.escape(el.dataset.topic)}"]` : `[data-view="${el.dataset.view}"]`);
-  const counts = { recent: state.notes.length, stickies: state.notes.filter(n => state.stickies.has(n.path)).length, starred: state.notes.filter(n => n.starred).length, agents: state.notes.filter(n => n.agent).length };
+  const counts = { recent: state.notes.filter(n => !n.transcript).length, stickies: state.notes.filter(n => state.stickies.has(n.path)).length, starred: state.notes.filter(n => n.starred).length, agents: state.notes.filter(n => n.agent).length };
   // Stickies, Starred and From Agents only show once they have notes (or are the open view).
   const shown = id => id === 'recent' || counts[id] > 0 || state.view.kind === id;
   $('primary-nav').innerHTML = Object.entries(VIEWS).filter(([id]) => shown(id)).map(([id, label]) =>
@@ -588,6 +588,7 @@ const editor = new Engine($('editor'), {
   onChange: body => save(body),
   onDirty: () => { editGen++; },
   onWikilink: target => openLink(target),
+  onTime: secs => TinyRecorder.playFrom(secs),
   // A Markdown link to a note (`[B](B.md)`, no scheme) opens that note; other links open outside.
   onLink: url => isNoteLink(url) ? openLink(decodeURI(url), true) : call('open_link', { url }).catch(() => {}),
   askLink: url => askLink(url),
@@ -714,6 +715,7 @@ function showNote(data, opts = {}) {
     drawRaw(); refreshFind();
   } else if (place) editor.restore(place, body, data.title);
   else editor.load(body, data.title, { readOnly: !!data.readOnly });
+  editor.setTimed(data.transcript);
   if (data.readOnly) notice('This note isn’t saved as UTF-8 text, so it’s read-only here.');
   $('editor').hidden = state.rawMode;
   $('raw').hidden = $('raw-box').hidden = !state.rawMode;

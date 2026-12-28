@@ -179,6 +179,12 @@ fn source(s: &Arc<Session>, rate: u32, channels: u16) -> (Source, impl FnMut(Vec
     (src, callback)
 }
 
+/// Every microphone as (id, name).
+pub fn mics() -> Vec<(String, String)> {
+    let found = cpal::default_host().input_devices().map(|d| d.collect::<Vec<_>>()).unwrap_or_default();
+    found.iter().filter_map(|d| Some((d.id().ok()?.to_string(), d.description().ok()?.name().to_string()))).collect()
+}
+
 pub const NOT_ALLOWED: &str = if cfg!(target_os = "macos") {
     "TinyNotes can’t use the microphone. Allow it in System Settings under Privacy & Security, Microphone."
 } else {

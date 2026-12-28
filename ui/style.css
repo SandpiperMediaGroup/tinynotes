@@ -629,7 +629,7 @@ body.no-folder #onboard { background: var(--bg); }
 .rec-missing { height: auto; padding: 10px 12px; border-style: dashed; background: none; white-space: normal; line-height: 1.4; }
 .rec-live, .rec-play { animation: rec-in .18s ease-out; }
 @keyframes rec-in { from { opacity: 0; } }
-.note-rec svg { display: block; width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+:is(.note-rec, .rec-more) svg { display: block; width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .note-rec svg.solid { width: 15px; height: 15px; fill: currentColor; stroke: none; }
 .rec-time { flex: none; font-variant-numeric: tabular-nums; }
 .rec-play .rec-time { color: var(--soft); }
@@ -658,7 +658,20 @@ body.no-folder #onboard { background: var(--bg); }
 #mic.away { display: flex; align-items: center; gap: 6px; width: auto; padding: 0 9px 0 6px; background: color-mix(in srgb, #d8392b 11%, transparent); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 #mic-time { line-height: 1; }
 #mic:disabled { opacity: .5; }
-@media (prefers-reduced-motion: reduce) { .rec-live, .rec-play { animation: none; } }
+/* Under a playbar: the offer of a transcript, or how far it is. */
+.rec-more { display: flex; align-items: center; gap: 10px; min-height: 28px; margin-top: 8px; color: var(--soft); font: 12.5px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; -webkit-user-select: none; cursor: default; animation: rec-in .18s ease-out; }
+.rec-more-text { flex: 1 1 0; min-width: 0; white-space: normal; font-variant-numeric: tabular-nums; }
+.rec-track { flex: 1 1 90px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--muted) 25%, transparent); overflow: hidden; }
+.rec-track i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--accent); transition: width .25s linear; }
+.rec-more:has(.rec-track) .rec-more-text { flex: 0 1 auto; }
+.rec-more .rec-icon { width: 28px; height: 28px; margin-left: -4px; color: var(--muted); }
+.rec-more .rec-button { white-space: nowrap; color: var(--ink); }
+/* A timecoded transcript: the time beside each sentence, the one being spoken marked. */
+.cm-editor .cm-line.cm-tline { padding-left: 58px; border-radius: 6px; transition: background-color .15s ease; }
+.cm-tsec { display: inline-block; width: 52px; margin-left: -56px; color: var(--link); font-weight: 400; font-size: .88em; font-variant-numeric: tabular-nums; cursor: pointer; }
+.cm-tsec * { font-weight: 400; }
+.cm-editor .cm-line.cm-spoken { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+@media (prefers-reduced-motion: reduce) { .rec-live, .rec-play, .rec-more { animation: none; } .rec-track i, .cm-editor .cm-line.cm-tline { transition: none; } }
 
 /* ---- The open note has no bar of its own: Star and ⋯ sit top right, and text fades under the top edge ---- */
 #title-label { min-width: 0; flex: 1; display: flex; }
@@ -896,6 +909,11 @@ html:has(> body:not(.basics-window)), body:not(.basics-window) { overflow: hidde
 .settings-page h3 { font-size: 14px; font-weight: 650; margin: 28px 0 4px; }
 .settings-page h2 + h3 { margin-top: 0; }
 .sidebar-setting { display: flex; align-items: center; gap: 6px; margin: 10px 0; font-size: 14px; }
+/* A name on the left, its value and button on the right. */
+.setting-row { flex-wrap: nowrap; min-height: 56px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.setting-row > :first-child { flex: 1; }
+.setting-value { color: var(--soft); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.setting-row select { max-width: 60%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; }
 .sidebar-setting input { accent-color: var(--accent); }
 .settings-page .shortcut-content h3 { font-size: 12px; color: var(--soft); margin: 24px 0 6px; }
 .settings-page .shortcut-content h3:first-child { margin-top: 0; }
