@@ -1,3 +1,7 @@
+---
+topics: [Testing]
+---
+
 # What to try
 
 This is a separate test copy of TinyNotes. Its notes are in the "TinyNotes Test Notes" folder in your home folder, and your real notes are not touched.
