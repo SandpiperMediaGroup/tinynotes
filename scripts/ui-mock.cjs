@@ -118,6 +118,7 @@ function installMock(sample) {
         case 'resolve_audio': return testState.audio?.[decodeURIComponent(a.target).split('/').pop()] || null;
         case 'speech_state': return testState.speech || null;
         case 'download_model': case 'cancel_download': case 'remove_model': case 'transcribe': case 'set_microphone': return null;
+        case 'locate_model': if (testState.locateError) throw testState.locateError; testState.fire('speech', Object.assign(testState.speech, { installed: true, located: 'parakeet-v3-int8' })); return true;
         case 'microphones': return { chosen: null, all: [{ id: 'a', name: 'Studio microphone' }] };
         case 'copy_rich': testState.rich = { html: a.html, text: a.text }; return null;
         case 'image_data': return /missing/.test(a.target) ? null : 'data:image/png;base64,iVBORw0KGgo=';

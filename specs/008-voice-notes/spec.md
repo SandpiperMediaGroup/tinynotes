@@ -52,7 +52,8 @@ timecodes, and the linked transcript gets one line per sentence with its time.
 **Acceptance Scenarios**:
 
 1. **Given** no speech model, **When** a recording stops, **Then** the note offers the download with its
-   size, and the recording plays meanwhile.
+   size, or to locate a copy that is on the computer already, and the recording plays meanwhile. A
+   located copy is used where it is, and never changed or deleted.
 2. **Given** the model, **When** a recording stops, **Then** progress shows under the playbar, and typing
    in the note during it is kept.
 3. **Given** a finished transcript, **Then** paragraphs break only at the end of a sentence, where there

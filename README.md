@@ -132,7 +132,7 @@ sticky notes moves into a OneNote page in one paste.
   time you open it.
 - **Transcripts**: under a recording, TinyNotes offers to write down what was said. That needs a speech
   model, a 660 MB download you do once, and then it all happens on your computer: the recording is never
-  sent anywhere. The text goes into the note in paragraphs, with a link to a transcript that has a time
+  sent anywhere. If you have Parakeet v3 already, from Handy for example, **Locate…** uses that folder. The text goes into the note in paragraphs, with a link to a transcript that has a time
   on every sentence. Click a time to listen from there. Those transcripts are notes in `Transcripts/`:
   search finds them and notes can link to them, but they stay out of All Notes. The microphone and the
   model are in **Settings › Recording**. Not available on Intel Macs, or before macOS 13.4.

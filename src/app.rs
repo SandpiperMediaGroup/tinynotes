@@ -153,7 +153,7 @@ pub fn run(background: bool) {
             resolve_link, create_note, save_note, merge_text, set_title, set_note_topics, set_starred, set_color, trash_note, untrash_note, discard_note,
             create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image, resolve_audio,
             crate::recording::start_recording, crate::recording::control_recording, crate::recording::recording_state, crate::recording::microphones, crate::recording::set_microphone,
-            transcribe, crate::speech::speech_state, crate::speech::download_model, crate::speech::cancel_download, crate::speech::remove_model,
+            transcribe, crate::speech::speech_state, crate::speech::download_model, crate::speech::cancel_download, crate::speech::locate_model, crate::speech::remove_model,
             open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::selfupdate::install_update, crate::otherapps::other_apps, crate::otherapps::open_other_app, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
             crate::clipboard::copy_rich, crate::clipboard::image_data, crate::assistants::ai_access, crate::assistants::set_ai_access, crate::assistants::set_assistant,
             crate::arrange::sticky_paths, crate::arrange::arrange_stickies, crate::arrange::set_stickies_visible, crate::arrange::stickies_hidden, crate::arrange::collapse_note,
