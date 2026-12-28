@@ -687,6 +687,18 @@ body.no-folder #onboard { background: var(--bg); }
 .bar-window { margin: 0; overflow: hidden; background: var(--bg); }
 .bar-window #bar { box-sizing: border-box; width: 100vw; height: 100vh; border-radius: 0; border: 0; background: var(--bg); animation: none; }
 .bar-window .rec-message { font-size: 12px; line-height: 1.2; }
+.rec-icon.on { color: var(--rec); background: color-mix(in srgb, var(--rec) 16%, transparent); }
+.clip-bar { justify-content: space-between; gap: 10px; padding: 0 8px 0 14px; }
+.clip-bar .rec-time { flex: 1; }
+/* A clip in a note. */
+.note-clip { position: relative; display: block; width: fit-content; max-width: 100%; margin: 4px 0; border-radius: 6px; overflow: hidden; background: var(--bg-hover); user-select: none; -webkit-user-select: none; }
+.note-clip:not([data-drawn]) { color: var(--muted); }
+.note-clip video { display: block; max-width: 100%; height: auto; cursor: pointer; }
+.clip-play { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; width: 42px; height: 42px; margin: -21px 0 0 -21px; border-radius: 50%; background: #000b; color: #fff; transition: opacity .15s; }
+.clip-play svg { width: 19px; height: 19px; fill: currentColor; }
+.note-clip.playing .clip-play:not(:focus-visible) { opacity: 0; pointer-events: none; }
+.clip-play[hidden], .clip-time[hidden] { display: none; }
+.clip-time { position: absolute; right: 8px; bottom: 8px; padding: 1px 7px; border-radius: 5px; background: #000b; color: #fff; font: 12px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; }
 /* The screenshot picker covers a screen with its picture. */
 .pick-window { margin: 0; overflow: hidden; background: #000; cursor: crosshair; user-select: none; -webkit-user-select: none; touch-action: none; }
 .pick-window #screen { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
@@ -704,11 +716,11 @@ body.no-folder #onboard { background: var(--bg); }
 #area-size { position: absolute; left: 0; top: -26px; color: #fff; font: 12px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; text-shadow: 0 1px 2px #000a; }
 #area-size.inside { top: 8px; left: 10px; }
 #pick-actions { position: fixed; display: flex; gap: 8px; padding: 7px; border-radius: 10px; background: var(--bg); box-shadow: 0 8px 28px #0006; cursor: default; }
-#pick-actions[hidden], #area[hidden], #shade[hidden] { display: none; }
+#pick-actions[hidden], #pick-actions [hidden], #area[hidden], #shade[hidden] { display: none; }
 #pick-actions button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--ink); font: 12.5px/1 system-ui, -apple-system, "Segoe UI", sans-serif; white-space: nowrap; }
 #pick-actions button:hover { background: var(--bg-hover); }
-#pick-actions #take { border-color: transparent; background: var(--accent); color: #fff; color: oklch(from var(--accent) clamp(0, (.75 - l) * 1000, 1) 0 0); }
-#pick-actions #take:hover { filter: brightness(1.05); }
+#pick-actions .primary { border-color: transparent; background: var(--accent); color: #fff; color: oklch(from var(--accent) clamp(0, (.75 - l) * 1000, 1) 0 0); }
+#pick-actions .primary:hover { filter: brightness(1.05); }
 #pick-actions svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
 @media (prefers-reduced-motion: reduce) { .rec-live, .rec-play, .rec-more { animation: none; } .rec-track i, .cm-editor .cm-line.cm-tline { transition: none; } }

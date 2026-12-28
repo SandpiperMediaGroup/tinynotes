@@ -60,6 +60,19 @@ pub fn from_png(file: &[u8]) -> Res<Picture> {
     Ok(Picture { width: made.width, height: made.height, pixels, icc: r.info().icc_profile.as_ref().map(|p| p.to_vec()) })
 }
 
+/// How thick the line around a clip's area is, before the screen's scale.
+const LINE: f64 = 3.0;
+
+/// The line's outer edge (x, y, width, height), as far as the screen goes.
+#[cfg(not(target_os = "linux"))]
+fn around(p: &crate::film::Place) -> (i32, i32, i32, i32) {
+    let line = (LINE * p.scale).round() as i32;
+    let (x, y) = (p.x + p.area.x as i32, p.y + p.area.y as i32);
+    let (l, t) = ((x - line).max(p.x), (y - line).max(p.y));
+    let (r, b) = ((x + p.area.width as i32 + line).min(p.x + p.width as i32), (y + p.area.height as i32 + line).min(p.y + p.height as i32));
+    (l, t, r - l, b - t)
+}
+
 /// Runs `f` on the main thread and waits for it. Not from the main thread.
 fn on_main<R: Send + 'static>(app: &AppHandle, f: impl FnOnce() -> R + Send + 'static) -> Res<R> {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -99,6 +112,15 @@ mod system {
             (Ok(s), Ok(b)) if s.success() => from_png(&b),
             _ => Err("The screen couldn’t be read.".into()),
         }
+    }
+
+    /// x, y, width, height.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Rect(f64, f64, f64, f64);
+    unsafe impl objc2::Encode for Rect {
+        const ENCODING: objc2::Encoding = objc2::Encoding::Struct("CGRect", &[
+            objc2::Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]), objc2::Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING])]);
     }
 
     /// Windows turned into panels, each with the class it had.
@@ -183,6 +205,58 @@ mod system {
         let _ = w.destroy();
     }
 
+    pub struct Outline(usize);
+    /// A frame that clicks go through.
+    pub fn outline(app: &AppHandle, p: &crate::film::Place) -> Res<Outline> {
+        const POPS_UP_EVERYWHERE: usize = 1 << 0 | 1 << 4 | 1 << 6 | 1 << 8;
+        let (r, s) = (around(p), p.scale);
+        on_main(app, move || unsafe {
+            // Points from the bottom of the first screen.
+            let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
+            let first: *mut AnyObject = msg_send![screens, firstObject];
+            let whole: Rect = msg_send![first, frame];
+            let (w, h) = (r.2 as f64 / s, r.3 as f64 / s);
+            let at = Rect(r.0 as f64 / s, whole.3 - r.1 as f64 / s - h, w, h);
+            let win: *mut AnyObject = msg_send![class!(NSWindow), alloc];
+            let win: *mut AnyObject = msg_send![win, initWithContentRect: at, styleMask: 0usize, backing: 2usize, defer: Bool::NO];
+            let _: () = msg_send![win, setReleasedWhenClosed: Bool::NO];
+            let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
+            let _: () = msg_send![win, setOpaque: Bool::NO];
+            let _: () = msg_send![win, setBackgroundColor: clear];
+            let _: () = msg_send![win, setHasShadow: Bool::NO];
+            let _: () = msg_send![win, setIgnoresMouseEvents: Bool::YES];
+            let _: () = msg_send![win, setSharingType: 0usize];
+            let _: () = msg_send![win, setLevel: 25isize];
+            let _: () = msg_send![win, setCollectionBehavior: POPS_UP_EVERYWHERE];
+            // A box draws a border without any view code.
+            let b: *mut AnyObject = msg_send![class!(NSBox), alloc];
+            let b: *mut AnyObject = msg_send![b, initWithFrame: Rect(0.0, 0.0, w, h)];
+            let red: *mut AnyObject = msg_send![class!(NSColor), colorWithSRGBRed: 0.847f64, green: 0.224f64, blue: 0.169f64, alpha: 1.0f64];
+            let _: () = msg_send![b, setBoxType: 4usize]; // custom
+            let _: () = msg_send![b, setTitlePosition: 0usize];
+            let _: () = msg_send![b, setBorderWidth: LINE];
+            let _: () = msg_send![b, setBorderColor: red];
+            let _: () = msg_send![b, setFillColor: clear];
+            let _: () = msg_send![win, setContentView: b];
+            let _: () = msg_send![b, release];
+            let _: () = msg_send![win, orderFrontRegardless];
+            Outline(win as usize)
+        })
+    }
+    pub fn end_outline(app: &AppHandle, o: Outline) {
+        let _ = on_main(app, move || unsafe {
+            let win = o.0 as *mut AnyObject;
+            let _: () = msg_send![win, close];
+            let _: () = msg_send![win, release];
+        });
+    }
+
+    /// The system's numbers of TinyNotes' own windows, by label.
+    pub fn numbers(app: &AppHandle, wanted: impl Fn(&str) -> bool) -> Vec<isize> {
+        let ns: Vec<usize> = tauri::Manager::webview_windows(app).iter().filter(|(l, _)| wanted(l)).filter_map(|(_, w)| Some(w.ns_window().ok()? as usize)).collect();
+        on_main(app, move || ns.into_iter().map(|w| unsafe { msg_send![w as *mut AnyObject, windowNumber] }).collect()).unwrap_or_default()
+    }
+
     /// The other app stays the active one throughout.
     pub fn front() -> isize { 0 }
     pub fn give_back(_app: &AppHandle, _front: isize) {}
@@ -193,7 +267,9 @@ mod system {
     use super::*;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Gdi::*;
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow, ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE};
+    use windows::core::w;
+    use windows::Win32::Foundation::{COLORREF, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::*;
 
     pub fn allowed() -> Res<()> { Ok(()) }
 
@@ -219,6 +295,35 @@ mod system {
         };
         if ok { Ok(Picture { width: z.width, height: z.height, pixels, icc: None }) } else { Err("The screen couldn’t be read.".into()) }
     }
+
+    pub struct Outline(isize);
+    /// A frame that clicks go through and that's never in a picture. 
+    pub fn outline(app: &AppHandle, p: &crate::film::Place) -> Res<Outline> {
+        let r = around(p);
+        let line = (LINE * p.scale).round() as i32;
+        let made = on_main(app, move || unsafe {
+            extern "system" fn plain(w: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESULT { unsafe { DefWindowProcW(w, m, a, b) } }
+            let name = w!("TinyNotesOutline");
+            let class = WNDCLASSW { lpfnWndProc: Some(plain), lpszClassName: name, hbrBackground: CreateSolidBrush(COLORREF(0x002B39D8)), ..Default::default() };
+            RegisterClassW(&class); // fails when it's there already, which is fine
+            let w = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, name, w!(""), WS_POPUP, r.0, r.1, r.2, r.3, None, None, None, None)?;
+            SetLayeredWindowAttributes(w, COLORREF(0), 255, LWA_ALPHA)?;
+            let _ = SetWindowDisplayAffinity(w, WDA_EXCLUDEFROMCAPTURE);
+            let (frame, hole) = (CreateRectRgn(0, 0, r.2, r.3), CreateRectRgn(line, line, r.2 - line, r.3 - line));
+            CombineRgn(Some(frame), Some(frame), Some(hole), RGN_DIFF);
+            let _ = DeleteObject(hole.into());
+            SetWindowRgn(w, Some(frame), false); // keeps the region
+            let _ = ShowWindow(w, SW_SHOWNOACTIVATE);
+            Ok::<isize, windows::core::Error>(w.0 as isize)
+        })?;
+        made.map(Outline).map_err(|e| e.message())
+    }
+    pub fn end_outline(app: &AppHandle, o: Outline) {
+        let _ = on_main(app, move || unsafe { let _ = DestroyWindow(HWND(o.0 as *mut _)); });
+    }
+
+    /// Only macOS needs them.
+    pub fn numbers(_app: &AppHandle, _wanted: impl Fn(&str) -> bool) -> Vec<isize> { Vec::new() }
 
     /// `focusable(false)` does it for the bar, and the picker takes the keyboard as any window does.
     pub fn float(_w: &WebviewWindow, _keyboard: bool) {}
@@ -265,6 +370,53 @@ mod system {
             let pixels = (0..h).flat_map(|y| bytes[y * stride..y * stride + w * n].chunks_exact(n).flat_map(|p| [p[2], p[1], p[0], 255])).collect();
             Some(Picture { width: w as u32, height: h as u32, pixels, icc: None })
         })?.ok_or_else(|| "The screen couldn’t be read.".into())
+    }
+
+    /// The area as it is now, `w` × `h` pixels. Only on GTK's thread.
+    pub fn read_area(p: &crate::film::Place, w: u32, h: u32) -> Option<Vec<u8>> {
+        let at = |v: i32| (v as f64 / p.scale).round() as i32;
+        let a = p.area;
+        let shot = gdk::Window::default_root_window().pixbuf(at(p.x + a.x as i32), at(p.y + a.y as i32), at(a.width as i32).max(1), at(a.height as i32).max(1))?;
+        let shot = if (shot.width() - w as i32).abs() < 2 && (shot.height() - h as i32).abs() < 2 && shot.width() >= w as i32 && shot.height() >= h as i32 { shot }
+            else { shot.scale_simple(w as i32, h as i32, gtk::gdk_pixbuf::InterpType::Bilinear)? };
+        let (n, stride, bytes) = (shot.n_channels() as usize, shot.rowstride() as usize, shot.read_pixel_bytes());
+        Some((0..h as usize).flat_map(|y| bytes[y * stride..y * stride + w as usize * n].chunks_exact(n).flat_map(|p| [p[2], p[1], p[0], 255])).collect())
+    }
+
+    /// Only macOS needs them.
+    pub fn numbers(_app: &AppHandle, _wanted: impl Fn(&str) -> bool) -> Vec<isize> { Vec::new() }
+
+    pub struct Outline(());
+    thread_local! { static OUTLINE: std::cell::RefCell<Option<gtk::Window>> = const { std::cell::RefCell::new(None) }; }
+    /// Around the area, not over it: here it would be in the clip.
+    pub fn outline(app: &AppHandle, p: &crate::film::Place) -> Res<Outline> {
+        use gtk::cairo::{RectangleInt, Region};
+        use gtk::prelude::*;
+        let p = *p;
+        on_main(app, move || {
+            let at = |v: i32| (v as f64 / p.scale).round() as i32;
+            let (x, y, w, h) = (at(p.x + p.area.x as i32), at(p.y + p.area.y as i32), at(p.area.width as i32), at(p.area.height as i32));
+            let line = LINE as i32;
+            let win = gtk::Window::new(gtk::WindowType::Popup);
+            win.set_app_paintable(true);
+            win.connect_draw(|_, c| { c.set_source_rgb(0.847, 0.224, 0.169); let _ = c.paint(); gtk::glib::Propagation::Stop });
+            win.move_(x - line, y - line);
+            win.resize(w + 2 * line, h + 2 * line);
+            win.realize();
+            if let Some(g) = win.window() {
+                let frame = Region::create_rectangle(&RectangleInt::new(0, 0, w + 2 * line, h + 2 * line));
+                let _ = frame.subtract_rectangle(&RectangleInt::new(line, line, w, h));
+                g.shape_combine_region(Some(&frame), 0, 0);
+                g.input_shape_combine_region(&Region::create(), 0, 0);
+            }
+            win.show_all();
+            OUTLINE.with(|o| if let Some(old) = o.replace(Some(win)) { unsafe { old.destroy() } });
+        })?;
+        Ok(Outline(()))
+    }
+    pub fn end_outline(app: &AppHandle, _o: Outline) {
+        use gtk::prelude::*;
+        let _ = on_main(app, || OUTLINE.with(|o| if let Some(w) = o.take() { unsafe { w.destroy() } }));
     }
 
     pub fn float(_w: &WebviewWindow, _keyboard: bool) {}

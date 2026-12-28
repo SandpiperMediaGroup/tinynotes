@@ -9,6 +9,7 @@
     "basics",
     "welcome",
     "recorder-bar",
+    "clip-bar",
     "pick-*"
   ],
   "permissions": [

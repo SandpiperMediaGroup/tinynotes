@@ -3,6 +3,7 @@
 window.TinyRecorderBar = (() => {
   const icon = (d, solid) => `<svg viewBox="0 0 24 24" aria-hidden="true"${solid ? ' class="solid"' : ''}><path d="${d}"/></svg>`;
   const CAMERA = 'M4 8.5A1.5 1.5 0 0 1 5.5 7h2L9 5h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5zM15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0z';
+  const FILM = 'M4 8a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 15 8v8a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 16zM15 10.7l5-2.7v8l-5-2.7';
   const LEVELS = 72;
 
   const clock = secs => {
@@ -25,9 +26,10 @@ window.TinyRecorderBar = (() => {
     if (r.state === 'recording') { levels.push(Math.min(1, Math.sqrt(r.level || 0))); if (levels.length > LEVELS) levels.shift(); }
   }
 
-  /** Fills `el`. `send` passes on pause, resume and stop. Returns a function that shows a recording,
+  /** Fills `el`. `send` passes on pause, resume and stop, `shoot` and `film` are for a screenshot and a
+   * clip (true: stop the one that's running). Returns a function that shows a recording,
    * with `problem` in place of the sound if there is one to tell. */
-  function draw(el, send, shoot) {
+  function draw(el, send, shoot, film) {
     el.classList.add('note-rec', 'rec-live');
     const time = make('rec-time'), text = document.createTextNode(''), wave = make('rec-wave'), message = make('rec-message');
     time.append(text);
@@ -35,9 +37,11 @@ window.TinyRecorderBar = (() => {
     const pause = button('rec-icon', 'Pause', icon('M9 6v12M15 6v12'), () => send('pause'));
     const resume = button('rec-button', '', icon('M8 5v14l11-7z') + 'Resume', () => send('resume'));
     const camera = button('rec-icon', 'Screenshot', icon(CAMERA), shoot);
+    const clip = button('rec-icon', 'Clip', icon(FILM), () => film(filming));
+    let filming = false;
     const stop = button('rec-button', '', '<b></b>Stop', () => { stop.disabled = true; send('stop'); });
     message.setAttribute('role', 'status');
-    el.replaceChildren(make('rec-dot'), time, wave, message, pause, resume, camera, stop);
+    el.replaceChildren(make('rec-dot'), time, wave, message, pause, resume, camera, clip, stop);
     return (r, problem = '') => {
       const paused = r.state === 'paused', saving = r.state === 'saving';
       problem = saving ? '' : problem || r.error || (r.silent ? 'Can’t hear anything. Is the microphone muted?' : '');
@@ -47,9 +51,14 @@ window.TinyRecorderBar = (() => {
       el.classList.toggle('bad', !!r.error && !saving);
       if (message.textContent !== problem) message.textContent = problem;
       message.hidden = !problem; wave.hidden = !!problem;
-      pause.hidden = paused || saving || !!r.error; resume.hidden = !paused; camera.hidden = stop.hidden = saving;
+      pause.hidden = paused || saving || !!r.error; resume.hidden = !paused; camera.hidden = clip.hidden = stop.hidden = saving;
+      if (filming !== (r.clip != null)) {
+        filming = !filming;
+        clip.classList.toggle('on', filming);
+        clip.setAttribute('aria-label', filming ? 'Stop clip' : 'Clip');
+      }
       for (let i = 0; i < LEVELS; i++) wave.children[i].style.height = `${Math.max(3, Math.round((levels[levels.length - LEVELS + i] || 0) * 26))}px`;
     };
   }
-  return { icon, clock, make, button, levels, hear, draw, CAMERA };
+  return { icon, clock, make, button, levels, hear, draw, CAMERA, FILM };
 })();

@@ -1,0 +1,28 @@
+"""Looks into the clips that `cargo test film -- --ignored` made (TINYNOTES_CLIPS is their folder):
+right way up, right colors, right length. Needs ffmpeg, or `pip install imageio-ffmpeg`."""
+import glob, os, re, shutil, subprocess, sys
+
+ffmpeg = shutil.which("ffmpeg")
+if not ffmpeg:
+    import imageio_ffmpeg
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+
+def look(name):
+    file = glob.glob(os.path.join(os.environ["TINYNOTES_CLIPS"], f"{name}-*.mp4"))[0]
+    out = subprocess.run([ffmpeg, "-i", file, "-f", "null", "-"], capture_output=True, text=True).stderr
+    print(file, os.path.getsize(file), "bytes\n", "\n ".join(l.strip() for l in out.splitlines() if "Duration" in l or "Video:" in l or "frame=" in l))
+    h, m, s = re.search(r"Duration: (\d+):(\d+):([\d.]+)", out).groups()
+    w, t = re.search(r"Video: h264.*?(\d{2,5})x(\d{2,5})", out).groups()
+    frame = subprocess.run([ffmpeg, "-loglevel", "error", "-ss", "1", "-i", file, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+    return int(h) * 3600 + int(m) * 60 + float(s), int(w), int(t), frame
+
+secs, w, h, frame = look("encoded")
+assert abs(secs - 2) < .1 and (w, h) == (640, 360), (secs, w, h)
+at = lambda x, y: tuple(frame[(y * w + x) * 3:][:3])
+for (x, y), want in {(60, 60): (255, 0, 0), (600, 60): (0, 255, 0), (60, 300): (0, 0, 255), (600, 300): (255, 255, 255), (30 * 8 + 4, 60): (0, 0, 0)}.items():
+    assert all(abs(a - b) < 40 for a, b in zip(at(x, y), want)), ((x, y), at(x, y), want)
+if "--screen" in sys.argv:
+    secs, w, h, frame = look("screen")
+    print("screen", secs, w, h, "average", sum(frame) / len(frame))
+    assert 2.5 < secs < 4 and (w, h) == (500, 300), (secs, w, h)
+print("clips: ok")

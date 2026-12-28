@@ -91,7 +91,7 @@ pub fn init(app: &AppHandle) {
     std::thread::spawn(move || loop {
         let next = waiting().into_iter().find(|j| j.library.is_dir());
         // Not while recording: the computer may be busy with what's being talked about.
-        if let Some(job) = next.filter(|_| speech::ready() && !crate::recording::active()) {
+        if let Some(job) = next.filter(|_| speech::ready() && !crate::recording::active() && !crate::capture::clipping()) {
             let result = work(&app, &job);
             // Kept only if TinyNotes ends in the middle; a failure is shown, with Try again.
             let now = waiting().into_iter().find(|j| j.file == job.file && j.library == job.library).unwrap_or(job);
@@ -274,7 +274,7 @@ pub fn add_shot(l: &mut Library, note: &str, file: &str, before: &[Shot], link: 
         if !editable { break; }
         if l.save(note, &with_shot(&raw, file, before, link), Some(&revision), Some(&raw), None)?.conflict.is_none() { return Ok(vec![note.to_string()]); }
     }
-    Err("The screenshot is in the attachments folder, but it couldn’t be put in the note.".into())
+    Err("It’s in the attachments folder, but it couldn’t be put in the note.".into())
 }
 
 fn from_transcripts(file: &str) -> String {

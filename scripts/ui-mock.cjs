@@ -116,6 +116,8 @@ function installMock(sample) {
         case 'recording_state': return testState.recording || null;
         case 'control_recording': testState.controls = (testState.controls || []).concat(a.action); return null;
         case 'resolve_audio': return testState.audio?.[decodeURIComponent(a.target).split('/').pop()] || null;
+        case 'resolve_clip': return testState.clips?.[decodeURIComponent(a.target).split('/').pop()] || null;
+        case 'record_clip': case 'stop_clip': return null;
         case 'speech_state': return testState.speech || null;
         case 'record_hotkey': return testState.hotkey || null;
         case 'set_record_hotkey': if (testState.hotkeyError) throw testState.hotkeyError; testState.hotkey = a.keys; return null;
