@@ -8,7 +8,7 @@ the same version and layout TinyTasks uses (`.specify/`, `.agents/skills/speckit
 
 - Reference app: TinyTasks `main` at `e0f8b10` (themes, header menu, sticky-note windows,
   settings window, MCP over stdio, Markdown storage in a user-chosen folder).
-- Design reference: the TinyNotes design canvas (main window and sticky note), with Evan's
+- Design reference: the TinyNotes design canvas (main window and sticky note), with the owner's
   decisions: Slab's object model (flat notes in several nested topics), Outline's speed
   (⌘K, instant search), Apple Notes' simplicity (three columns), one header bar, no links
   to TinyTasks tasks, full support for existing Markdown libraries such as Obsidian vaults.

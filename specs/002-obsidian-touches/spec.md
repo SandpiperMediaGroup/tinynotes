@@ -3,7 +3,7 @@
 **Feature Branch**: `claude/project-thread-4gj0kb`
 **Created**: 2026-12-09
 **Status**: Built
-**Input**: Evan compared TinyNotes with Obsidian 1.15.1 on Windows
+**Input**: The owner compared TinyNotes with Obsidian 1.15.1 on Windows
 (`/mnt/project-files/tinynotes/obsidian-comparison.md`) and approved the mockups on the
 "TinyNotes Obsidian touches" design canvas, with one change: no new keyboard shortcuts, and no
 shortcut labels, for now. The frameless Windows title bar is built separately on `claude/project-thread-ol3dhz`.
