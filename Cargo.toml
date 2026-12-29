@@ -27,10 +27,9 @@ arboard = { version = "3", default-features = false }
 toml_edit = "0.25"
 tauri-plugin-updater = "2"
 diffy = "0.4"
-# Recording: the microphone, WAV files, and LAME (LGPL) for the finished MP3.
+# Recording: the microphone and WAV files. The finished file comes from the system's encoder (src/sound.rs).
 cpal = "0.18"
 hound = "3.5"
-mp3lame-encoder = "0.3"
 # Screenshots are PNG files.
 png = "0.18"
 # A hotkey for recording that works in other apps.

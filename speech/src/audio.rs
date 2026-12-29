@@ -1,4 +1,5 @@
 //! Reads a recording as mono samples at `RATE`, a second or so at a time.
+use crate::resample::Resample;
 use crate::{Res, RATE};
 use std::path::Path;
 use symphonia::core::{audio::SampleBuffer, codecs::DecoderOptions, errors::Error, formats::FormatOptions, io::MediaSourceStream, meta::MetadataOptions, probe::Hint};
@@ -28,7 +29,7 @@ pub fn read(file: &Path, mut f: impl FnMut(&[f32], f64) -> Res<()>) -> Res<()> {
         let mut buffer = SampleBuffer::<f32>::new(sound.capacity() as u64, spec);
         buffer.copy_interleaved_ref(sound);
         mono.extend(buffer.samples().chunks(channels).map(|c| c.iter().sum::<f32>() / channels as f32));
-        let r = resample.get_or_insert_with(|| Resample::new(spec.rate));
+        let r = resample.get_or_insert_with(|| Resample::new(spec.rate, RATE));
         if mono.len() >= spec.rate as usize {
             f(&r.next(&mono, false), (bytes as f64 / size).min(1.0))?;
             mono.clear();
@@ -36,41 +37,6 @@ pub fn read(file: &Path, mut f: impl FnMut(&[f32], f64) -> Res<()>) -> Res<()> {
     }
     if let Some(mut r) = resample { f(&r.next(&mono, true), 1.0)?; }
     Ok(())
-}
-
-/// Windowed-sinc resampling to `RATE`, in pieces.
-struct Resample { up: usize, down: usize, half: usize, kernels: Vec<Vec<f32>>, past: Vec<f32>, at: usize }
-
-impl Resample {
-    fn new(rate: u32) -> Self {
-        let gcd = (1..=RATE.min(rate)).rev().find(|d| RATE % d == 0 && rate % d == 0).unwrap_or(1);
-        let (up, down) = ((RATE / gcd) as usize, (rate / gcd) as usize);
-        let cut = (up as f64 / down as f64).min(1.0);
-        let half = (16.0 / cut) as usize;
-        let pi = std::f64::consts::PI;
-        let kernels = (0..up).map(|phase| (0..=2 * half).map(|k| {
-            let d = k as f64 - half as f64 - phase as f64 / up as f64;
-            let sinc = if d == 0.0 { 1.0 } else { (pi * cut * d).sin() / (pi * cut * d) };
-            (cut * sinc * (0.5 + 0.5 * (pi * d / (half + 1) as f64).cos())) as f32
-        }).collect()).collect();
-        // Starts in silence, so the first sample has something before it.
-        Resample { up, down, half, kernels, past: vec![0.0; half], at: 0 }
-    }
-    fn next(&mut self, x: &[f32], end: bool) -> Vec<f32> {
-        self.past.extend_from_slice(x);
-        if end { self.past.extend(std::iter::repeat_n(0.0, self.half)); }
-        let mut out = Vec::with_capacity(x.len() * self.up / self.down + 1);
-        loop {
-            let from = self.at / self.up; // where the kernel starts in `past`
-            if from + 2 * self.half >= self.past.len() { break; }
-            out.push(self.kernels[self.at % self.up].iter().zip(&self.past[from..]).map(|(k, v)| k * v).sum());
-            self.at += self.down;
-        }
-        let used = (self.at / self.up).min(self.past.len());
-        self.past.drain(..used);
-        self.at -= used * self.up;
-        out
-    }
 }
 
 #[cfg(test)]
@@ -104,6 +70,21 @@ pub mod tests {
             // Compared with the tone itself, so a click between pieces or a shift would show.
             let worst = (400..39600).map(|i| (all[i] - ((i as f64 * 440.0 * std::f64::consts::TAU / 16000.0).sin() * 16000.0 / 32768.0) as f32).abs()).fold(0.0, f32::max);
             assert!(worst < 0.01, "{rate}: off by {worst}");
+        }
+    }
+
+    /// What TinyNotes records on this system. `cargo test recorder` in the folder above makes it.
+    #[test]
+    #[ignore = "needs TINYNOTES_SOUND"]
+    fn a_recording_is_heard_whole() {
+        let file = std::env::var_os("TINYNOTES_SOUND").unwrap();
+        let mut all = vec![];
+        read(Path::new(&file), |s, _| { all.extend_from_slice(s); Ok(()) }).unwrap();
+        assert!((all.len() as f64 / RATE as f64 - 5.0).abs() < 0.2, "{}", all.len());
+        for part in all[4000..76000].chunks(8000) {
+            let loud = (part.iter().map(|v| v * v).sum::<f32>() / part.len() as f32).sqrt();
+            let turns = part.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f64 * RATE as f64 / part.len() as f64;
+            assert!((loud - 0.194).abs() < 0.02 && (turns - 440.0).abs() < 8.0, "{loud} {turns}");
         }
     }
 }

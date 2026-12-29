@@ -13,6 +13,7 @@
 //! realtime engine returns pieces from `accept` as they come, with `last: false` while they may change.
 mod audio;
 mod parakeet;
+mod resample;
 
 use serde::Serialize;
 use std::io::Write;

@@ -133,7 +133,7 @@ sticky notes moves into a OneNote page in one paste.
 - **Voice notes**: the microphone at the top of a note records into it, where the caret is, and so does
   **Record here** in the right-click menu, where you clicked. Pause for as
   long as you like, keep typing, or open other notes meanwhile. When you stop, the recording plays right
-  there, and it's an ordinary MP3 (about 30 MB an hour) in the `Recordings/` folder of
+  there, and it's an ordinary .m4a file (about 30 MB an hour on a Mac, 45 MB on Windows) in the `Recordings/` folder of
   your notes folder. If TinyNotes or the computer stops while recording, what was said until then is in the note the next
   time you open it.
 - **Screenshots and clips while recording**: when another app is in front, a small bar floats over it with the time,
@@ -145,7 +145,8 @@ sticky notes moves into a OneNote page in one paste.
 - **Clips** record the frame while you talk and use the app in it. Only a red line shows around it. Stop clip
   ends it and the recording goes on. The clip goes into the note as an
   MP4 file, and playing it there plays what you said meanwhile. Pausing pauses both. Clips need macOS 12.3
-  or newer, and on Linux `ffmpeg`.
+  or newer, and on Linux `ffmpeg`. Without `ffmpeg` on Linux, or on a Windows N without its Media Feature Pack, recordings
+  are WAV files, about 350 MB an hour.
 - **One block**: a recording, its screenshots, clips and words belong together. Point at them to see a frame
   around them, and drag or remove all of it with the handle beside the playbar.
 - **Transcripts**: under a recording, TinyNotes offers to write down what was said. That needs a speech

@@ -3,7 +3,7 @@
 ## Step 1: Record and play (US1)
 
 - [x] T001 `src/recorder.rs`: microphone to WAV with pause, lost-microphone recovery and failed-write retry; tests with a simulated microphone
-- [x] T002 `src/recorder.rs`: finish into one checked MP3 plus waveform peaks
+- [x] T002 `src/recorder.rs`: finish into one checked file plus waveform peaks
 - [x] T003 `src/recorder.rs`, `src/main.rs`: `tinynotes record`, its loopback connection and stopping when TinyNotes is gone
 - [x] T004 `src/recording.rs`: start, control, save what a crash left; ask before quitting or updating
 - [x] T005 `ui/recorder.js`, `ui/cm-editor.js`, `ui/markdown.js`: recorder bar and playbar for audio links
@@ -11,6 +11,9 @@
 - [x] T007 `Info.plist`, entitlements, `scripts/release-macos.sh`, content security policy
 - [x] T008 Checks: `cargo test`, `scripts/recording-smoke.cjs`; README and Basics
 - [ ] T009 Manual pass on macOS and Windows: permission prompt, unplugging, 45 minutes, killing the app
+
+- [x] T028 `src/sound.rs`: .m4a by the system's encoder instead of MP3 (owner's request, Dec 29 2026)
+- [ ] T029 Manual pass on macOS and Windows: record, play, transcribe, and play an older MP3
 
 ## Step 2: Transcripts (US2)
 

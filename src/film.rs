@@ -160,7 +160,7 @@ mod system {
 
     /// Media Foundation, looked up when it's needed: Windows N comes without it, and an app that
     /// links to it wouldn't even start there.
-    struct Mf { plat: HMODULE, write: HMODULE }
+    pub struct Mf { plat: HMODULE, write: HMODULE }
     const MISSING: &str = "Clips need Windows’ media features. Add the Media Feature Pack in Windows Settings, under Optional features.";
 
     macro_rules! call {
@@ -173,7 +173,7 @@ mod system {
     type Raw = *mut core::ffi::c_void;
 
     impl Mf {
-        unsafe fn open() -> Res<Mf> {
+        pub unsafe fn open() -> Res<Mf> {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let mf = Mf { plat: LoadLibraryW(w!("mfplat.dll")).map_err(|_| MISSING)?, write: LoadLibraryW(w!("mfreadwrite.dll")).map_err(|_| MISSING)? };
             call!(mf.plat, "MFStartup", (u32, u32), MF_VERSION, MFSTARTUP_FULL);
@@ -184,10 +184,13 @@ mod system {
             call!(self.plat, "MFCreateAttributes", (*mut Raw, u32), &mut p, 4);
             Ok(IMFAttributes::from_raw(p))
         }
-        unsafe fn media_type(&self, kind: &GUID, (w, h): (u32, u32)) -> Res<IMFMediaType> {
+        pub unsafe fn empty_type(&self) -> Res<IMFMediaType> {
             let mut p: Raw = std::ptr::null_mut();
             call!(self.plat, "MFCreateMediaType", (*mut Raw,), &mut p);
-            let t = IMFMediaType::from_raw(p);
+            Ok(IMFMediaType::from_raw(p))
+        }
+        unsafe fn media_type(&self, kind: &GUID, (w, h): (u32, u32)) -> Res<IMFMediaType> {
+            let t = self.empty_type()?;
             let pair = |a: u32, b: u32| (a as u64) << 32 | b as u64;
             (|| {
                 t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
@@ -199,7 +202,8 @@ mod system {
             })().map_err(|e: windows::core::Error| e.message())?;
             Ok(t)
         }
-        unsafe fn writer(&self, file: &Path, size: (u32, u32), hardware: bool) -> Res<(IMFSinkWriter, u32)> {
+        /// Writes an MP4 file, whatever `file` is called.
+        pub unsafe fn sink(&self, file: &Path, hardware: bool) -> Res<IMFSinkWriter> {
             let a = self.attributes()?;
             let fail = |e: windows::core::Error| e.message();
             a.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, hardware as u32).map_err(fail)?;
@@ -207,7 +211,29 @@ mod system {
             let name = HSTRING::from(file.as_os_str());
             let mut p: Raw = std::ptr::null_mut();
             call!(self.write, "MFCreateSinkWriterFromURL", (PCWSTR, Raw, Raw, *mut Raw), PCWSTR(name.as_ptr()), std::ptr::null_mut(), a.as_raw(), &mut p);
-            let w = IMFSinkWriter::from_raw(p);
+            Ok(IMFSinkWriter::from_raw(p))
+        }
+        /// `time` and `length` are in 100 nanoseconds.
+        pub unsafe fn sample(&self, data: &[u8], time: i64, length: i64) -> Res<IMFSample> {
+            let (mut b, mut s): (Raw, Raw) = (std::ptr::null_mut(), std::ptr::null_mut());
+            call!(self.plat, "MFCreateMemoryBuffer", (u32, *mut Raw), data.len() as u32, &mut b);
+            let buffer = IMFMediaBuffer::from_raw(b);
+            call!(self.plat, "MFCreateSample", (*mut Raw,), &mut s);
+            let sample = IMFSample::from_raw(s);
+            (|| {
+                let mut to = std::ptr::null_mut();
+                buffer.Lock(&mut to, None, None)?;
+                std::ptr::copy_nonoverlapping(data.as_ptr(), to, data.len());
+                buffer.Unlock()?;
+                buffer.SetCurrentLength(data.len() as u32)?;
+                sample.AddBuffer(&buffer)?;
+                sample.SetSampleTime(time)?;
+                sample.SetSampleDuration(length)
+            })().map_err(|e: windows::core::Error| e.message())?;
+            Ok(sample)
+        }
+        unsafe fn writer(&self, file: &Path, size: (u32, u32), hardware: bool) -> Res<(IMFSinkWriter, u32)> {
+            let w = self.sink(file, hardware)?;
             let out = self.media_type(&MFVideoFormat_H264, size)?;
             let into = self.media_type(&MFVideoFormat_RGB32, size)?;
             (|| {
@@ -217,7 +243,7 @@ mod system {
                 w.SetInputMediaType(stream, &into, None)?;
                 w.BeginWriting()?;
                 Ok(stream)
-            })().map_err(fail).map(|stream| (w, stream))
+            })().map_err(|e: windows::core::Error| e.message()).map(|stream| (w, stream))
         }
     }
 
@@ -234,22 +260,8 @@ mod system {
         }
         pub fn push(&mut self, f: &Frame, t: f64) -> Res<()> {
             unsafe {
-                let (mut b, mut s): (Raw, Raw) = (std::ptr::null_mut(), std::ptr::null_mut());
-                call!(self.mf.plat, "MFCreateMemoryBuffer", (u32, *mut Raw), f.0.len() as u32, &mut b);
-                let buffer = IMFMediaBuffer::from_raw(b);
-                call!(self.mf.plat, "MFCreateSample", (*mut Raw,), &mut s);
-                let sample = IMFSample::from_raw(s);
-                (|| {
-                    let mut to = std::ptr::null_mut();
-                    buffer.Lock(&mut to, None, None)?;
-                    std::ptr::copy_nonoverlapping(f.0.as_ptr(), to, f.0.len());
-                    buffer.Unlock()?;
-                    buffer.SetCurrentLength(f.0.len() as u32)?;
-                    sample.AddBuffer(&buffer)?;
-                    sample.SetSampleTime((t * 1e7) as i64)?;
-                    sample.SetSampleDuration(10_000_000 / FPS as i64)?;
-                    self.writer.WriteSample(self.stream, &sample)
-                })().map_err(|e: windows::core::Error| format!("The clip couldn’t be recorded: {}", e.message()))
+                let sample = self.mf.sample(f.0, (t * 1e7) as i64, 10_000_000 / FPS as i64)?;
+                self.writer.WriteSample(self.stream, &sample).map_err(|e| format!("The clip couldn’t be recorded: {}", e.message()))
             }
         }
         pub fn finish(self, _t: f64) -> Res<()> {
@@ -569,6 +581,8 @@ mod system {
 }
 
 use system::*;
+#[cfg(windows)]
+pub use system::Mf;
 
 #[cfg(test)]
 mod tests {
