@@ -826,6 +826,27 @@
   /** A "---" divider, which would turn text right above it into a heading: the blank line stays. */
   const underlines = (state, n) => n <= state.doc.lines && /^ {0,3}-+\s*$/.test(state.doc.line(n).text) && isDivider(state, state.doc.line(n));
 
+  /** Typing and deleting across the edge of a recording's block leave it a block: its last line stays
+   * on its own as long as the recording is there, and goes when that does. */
+  const Transaction = EditorState.create({}).update({}).constructor;
+  const keepFrames = EditorState.transactionFilter.of(tr => {
+    if (!tr.docChanged || !/^(input|delete)/.test(tr.annotation(Transaction.userEvent) || '')) return tr;
+    const was = tr.startState.doc;
+    let near = false;
+    tr.changes.iterChangedRanges((a, b) => { near ||= /!\[|<!-- \/recording/.test(was.sliceString(was.lineAt(a).from, was.lineAt(b).to)); });
+    if (!near) return tr;
+    const now = tr.newDoc, changes = [], size = M.REC_END.length;
+    for (const f of M.frames(was.toString())) {
+      const kept = now.lineAt(tr.changes.mapPos(f.from, 1)).text.includes(f.line);
+      const end = tr.changes.mapPos(f.end, 1), ln = now.lineAt(end), there = now.sliceString(end, end + size) === M.REC_END;
+      if (!there) { if (kept) changes.push({ from: end, insert: `\n${M.REC_END}${ln.to > end ? '\n' : ''}` }); continue; }
+      if (!kept) { changes.push({ from: ln.from === end && end + size === ln.to ? Math.max(0, end - 1) : end, to: end + size }); continue; }
+      if (ln.from < end) changes.push({ from: end, insert: '\n' });
+      if (ln.to > end + size && ln.text.slice(end + size - ln.from).trim()) changes.push({ from: end + size, insert: '\n' });
+    }
+    return changes.length ? [tr, { changes, sequential: true }] : tr;
+  });
+
   /** Backspace at the start of a line whose line above isn't plain text. */
   function joinBack(view) {
     const { state } = view, { doc } = state, ln = doc.lineAt(state.selection.main.head);
@@ -1091,10 +1112,11 @@
     ['quote', 'Quote', 'blockquote', svg('M6 17h3l2-4V7H5v6h3zM14 17h3l2-4V7h-6v6h3z')],
     ['codeblock', 'Code block', 'fence pre snippet', svg('m8 8-4 4 4 4M16 8l4 4-4 4')],
     ['divider', 'Divider', 'rule line hr separator', svg('M4 12h16')],
+    ['record', 'Record', 'recording voice audio microphone sound', svg('M12 3.5a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0-3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3')],
   ];
   const insertMatches = q => {
     q = q.toLowerCase();
-    const hits = INSERTS.filter(it => `${it[1]} ${it[2]}`.toLowerCase().split(/\s+/).some(w => w.startsWith(q)) || it[1].toLowerCase().includes(q));
+    const hits = INSERTS.filter(it => (it[0] !== 'record' || window.TinyRecorder?.menuItem()?.[0] === 'Record here') && (`${it[1]} ${it[2]}`.toLowerCase().split(/\s+/).some(w => w.startsWith(q)) || it[1].toLowerCase().includes(q)));
     return hits.sort((a, b) => +!a[1].toLowerCase().startsWith(q) - +!b[1].toLowerCase().startsWith(q));
   };
   /** Whether "/" typed at pos should open the insert menu: line start or after a space, outside code. */
@@ -1221,6 +1243,13 @@
       if (b.kind === 'table') {
         if (!isTableSrc(b.src)) continue; // pipes without a delimiter row are just text
         add(b.from, b.to, Decoration.replace({ widget: new TableWidget(b.src), block: true }));
+        covered.push([b.from, b.to]);
+        continue;
+      }
+      if (b.kind === 'recend') {
+        if (showSyntax && caretIn(b.from, b.to)) continue;
+        add(b.from, b.from, line('cm-rec-end'));
+        add(b.from, b.to, hide);
         covered.push([b.from, b.to]);
         continue;
       }
@@ -1909,6 +1938,7 @@
           reveal.init(() => this.revealSyntax),
           pending,
           wholeEdits(reveal),
+          keepFrames,
           EditorView.mouseSelectionStyle.of(lineClick),
           EditorView.focusChangeEffect.of((_, on) => setFocus.of(on)),
           preview,
@@ -2014,7 +2044,8 @@
       this.room = null;
       if (!r || this.view.state.sliceDoc(r.from - 2, r.from + 2) !== '\n\n\n\n') return;
       const Transaction = this.view.state.update({}).constructor;
-      this.view.dispatch({ changes: { from: r.from, to: r.from + 2 }, annotations: Transaction.addToHistory.of(false) });
+      // The two that came with the recording, so undoing that leaves the text's own.
+      this.view.dispatch({ changes: { from: r.from - 2, to: r.from }, annotations: Transaction.addToHistory.of(false) });
     }
     /** Keeps track of that line through an edit. Typing on it makes it the user's. */
     trackRoom(tr) {
@@ -2217,6 +2248,7 @@
       if (!name) return true;
       const head = v.state.selection.main.head;
       v.dispatch({ changes: { from: s.from, to: head }, selection: { anchor: s.from }, userEvent: 'delete' });
+      if (name === 'record') { TinyRecorder.toggle(); return true; }
       if (name === 'codeblock') insertCodeBlock(v);
       else if (name === 'divider') insertDivider(v);
       else if (name === 'numbers') toggleLine(v, /^\s*\d+[.)]\s/, '1. ');
@@ -2276,7 +2308,8 @@
           const table = document.activeElement?.closest?.('.cm-table');
           const { doc } = v.state, ln = doc.lineAt(table && v.dom.contains(table) ? v.posAtDOM(table) : v.state.selection.main.head);
           const inside = fenceAt(v.state, ln.from) || blockAt(v.state, ln);
-          const last = doc.lineAt(inside ? inside.to : ln.to), blank = !last.text.trim();
+          const frame = M.frames(doc.toString()).find(f => ln.from >= f.from && ln.from <= f.end); // not into another recording
+          const last = doc.lineAt(frame ? frame.end : inside ? inside.to : ln.to), blank = !last.text.trim();
           const above = blank && last.number > 1 && doc.line(last.number - 1).text.trim();
           const below = last.number < doc.lines && doc.line(last.number + 1).text.trim();
           const insert = (blank ? (above ? '\n' : '') : '\n\n') + arg + '\n\n';
@@ -2515,6 +2548,7 @@
     /** Plain words and characters, without Markdown symbols. */
     counts() {
       const text = this.view.state.doc.toString()
+        .replaceAll(M.REC_END, ' ')
         .replace(/!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)/g, ' ')
         .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2')
         .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')

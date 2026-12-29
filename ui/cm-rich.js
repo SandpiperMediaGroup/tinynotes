@@ -4,6 +4,7 @@
 // where the hidden symbols are and keeps them whole; cm-editor.js draws the note.
 (() => {
   if (!window.CM) return;
+  const M = window.TinyMarkdown;
   const { EditorState, StateField, StateEffect, EditorSelection, syntaxTree } = window.CM;
   const Transaction = EditorState.create({}).update({}).constructor;
 
@@ -325,9 +326,9 @@
     for (let n = syntaxTree(state).resolveInner(ln.from + /^\s*/.exec(ln.text)[0].length + 1, -1); n; n = n.parent) if (n.name === 'HorizontalRule') return true;
     return false;
   };
-  /** A line with nothing to type on: a divider, or the hidden ``` lines around code. */
+  /** A line with nothing to type on: a divider, the end of a recording's block, or the hidden ``` lines around code. */
   function noText(state, ln) {
-    if (isRule(state, ln)) return true;
+    if (ln.text.trimEnd() === M.REC_END || isRule(state, ln)) return true;
     if (!/^\s*(```|~~~)/.test(ln.text)) return false;
     const f = fenceAt(state, ln.from);
     return !!f && f.closed && f.last > f.first + 1 && (ln.number === f.first || ln.number === f.last);

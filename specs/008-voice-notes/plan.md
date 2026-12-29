@@ -89,11 +89,18 @@ in transcripts match the finished audio exactly.
 
 [[Recording 2026-12-28 10.42 transcript|Transcript with timecodes]]
 
-The transcript, in paragraphs.
+The transcript, in paragraphs, with screenshots and clips between them.
+<!-- /recording -->
 ```
 
 The first line goes in when recording starts. The editor draws it as the recorder bar while that file is
 being recorded, and as a playbar afterwards.
+
+The last line ends the block of what belongs to the recording. It's written with the first one, and screenshots,
+clips and the transcript go between them. The editor keeps it out of sight, on its own line and with its
+recording, and shows a frame around the block under the pointer. The block is ordinary Markdown inside: a
+callout would need `>` on every line, which gets in the way of typing and other apps' editing. A recording
+without that line works too, as only its bar.
 
 ## Decisions
 

@@ -120,9 +120,10 @@ mod system {
             let (x, y) = (p.x + a.x as i32, p.y + a.y as i32);
             let k = if a.width as i32 - w < 2 && a.height as i32 - h < 2 && a.width as i32 >= w { 1.0 } else { w as f64 / a.width as f64 };
             unsafe {
+                // With CAPTUREBLT the pointer would flicker on the screen, and see-through windows are in it anyway.
                 // Fails while the screen is locked or asks for a password: the last picture stays.
-                let _ = if k == 1.0 { BitBlt(self.memory, 0, 0, w, h, Some(self.from), x, y, SRCCOPY | CAPTUREBLT) }
-                    else { StretchBlt(self.memory, 0, 0, w, h, Some(self.from), x, y, a.width as i32, a.height as i32, SRCCOPY | CAPTUREBLT).ok() };
+                let _ = if k == 1.0 { BitBlt(self.memory, 0, 0, w, h, Some(self.from), x, y, SRCCOPY) }
+                    else { StretchBlt(self.memory, 0, 0, w, h, Some(self.from), x, y, a.width as i32, a.height as i32, SRCCOPY).ok() };
                 self.cursor(x, y, k);
                 let _ = GdiFlush();
                 Ok(Some(Frame(std::slice::from_raw_parts(self.pixels, (w * h * 4) as usize))))
@@ -580,6 +581,37 @@ mod tests {
         let dir = std::env::var_os("TINYNOTES_CLIPS").map_or_else(std::env::temp_dir, Into::into);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join(format!("{name}-{}.mp4", std::process::id()))
+    }
+
+    /// Menus, tooltips and app windows can be see-through ones, which Windows once left out of copies.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "reads the screen"]
+    fn see_through_windows_are_in_the_picture() {
+        use windows::core::w;
+        use windows::Win32::Foundation::COLORREF;
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        let area = Area { x: 300, y: 300, width: 40, height: 40 };
+        let place = Place { x: 0, y: 0, width: 1024, height: 768, scale: 1.0, area };
+        unsafe {
+            let win = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, w!("STATIC"), w!(""), WS_POPUP | WS_VISIBLE, 200, 200, 300, 300, None, None, None, None).unwrap();
+            let average = |alpha: u8| {
+                SetLayeredWindowAttributes(win, COLORREF(0), alpha, LWA_ALPHA).unwrap();
+                let end = Instant::now() + Duration::from_millis(700);
+                while Instant::now() < end {
+                    let mut m = MSG::default();
+                    while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let mut s = system::Screen::open(&place, (40, 40), &[]).unwrap();
+                let f = s.frame().unwrap().unwrap();
+                f.0.iter().map(|b| *b as u64).sum::<u64>() / f.0.len() as u64
+            };
+            let (gone, there) = (average(0), average(255));
+            println!("without the window {gone}, with it {there}");
+            assert!(gone.abs_diff(there) > 20);
+            let _ = DestroyWindow(win);
+        }
     }
 
     #[test]

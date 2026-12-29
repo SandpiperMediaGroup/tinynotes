@@ -140,6 +140,9 @@ Someone marks an area and records a short interaction in it while narrating.
 - Parakeet v3 alone writes the words. No other model touches up the text (owner, 2026-12-28).
 - A clip that's running when TinyNotes is killed is lost; the recording isn't. Pausing the recording pauses
   the clip, and stopping the recording saves it.
+- A recording and what was captured during it are one block: moved or removed as one, with a frame around it
+  under the pointer that takes no room. Text typed or pasted outside it stays outside.
+- While a clip runs, the bar has Stop clip instead of Stop, so ending a clip can't end the recording.
 - Clips carry the narration only, not the computer's sound, until the owner asks for it.
 - "Record here" in a note's right-click menu records at the clicked place; while recording it reads
   "Stop recording". The menu stays the system's own, so spelling suggestions stay.

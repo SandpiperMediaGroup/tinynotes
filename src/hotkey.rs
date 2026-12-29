@@ -18,7 +18,8 @@ fn register(app: &AppHandle, keys: &str) -> Res<()> {
 }
 
 fn pressed(app: &AppHandle) {
-    if crate::recording::active() { let _ = crate::recording::control_recording("stop".into()); }
+    if crate::capture::clipping() { crate::capture::stop_clip(); }
+    else if crate::recording::active() { let _ = crate::recording::control_recording("stop".into()); }
     else { let _ = app.emit_to("main", "record-hotkey", ()); }
 }
 

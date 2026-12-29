@@ -165,7 +165,7 @@ html[data-scheme="dark"] .create-new { --paper: var(--bg-menu); }
 .nav-row.has-children:hover .topic-icon, .nav-row.has-children:focus-within .topic-icon { visibility: hidden; }
 .topic-row { position: relative; }
 .topic-row .n { min-width: 20px; text-align: right; }
-.nav-row .more { display: none; position: absolute; right: 8px; width: 20px; height: 20px; place-items: center; border-radius: 5px; color: var(--muted); }
+.nav-row .more { display: none; position: absolute; right: 2px; width: 20px; height: 20px; place-items: center; border-radius: 5px; color: var(--muted); }
 .nav-row .more svg { width: 14px; height: 14px; }
 /* The ⋯ takes the count's place on hover, so counts line up with the counts and + above. */
 .nav-row:hover .more, .nav-row:focus-within .more { display: grid; }
@@ -638,6 +638,10 @@ body.no-folder #onboard { background: var(--bg); }
 :is(.sticky-note, .compact) #block-handle { width: 13px; }
 .block-dragging, .block-dragging * { cursor: grabbing !important; }
 .block-ghost { position: fixed; z-index: 20; max-height: 220px; overflow: hidden; padding: 2px 10px; border-radius: 9px; background: var(--bg); box-shadow: var(--shadow); opacity: .82; pointer-events: none; }
+/* Around a recording and what was captured during it, while the pointer is over them. It takes no room. */
+#rec-frame { position: absolute; left: -12px; right: -12px; border: 1px solid color-mix(in srgb, var(--ink) 16%, var(--line)); border-radius: 16px; opacity: 0; transition: opacity .15s ease; pointer-events: none; }
+#rec-frame.on { opacity: 1; }
+.cm-host .cm-line.cm-rec-end { height: 0; font-size: 0; line-height: 0; overflow: hidden; }
 .block-shade { position: fixed; z-index: 5; background: var(--bg); opacity: .65; pointer-events: none; }
 .block-line { position: fixed; z-index: 21; height: 3px; border-radius: 2px; background: var(--accent); pointer-events: none; }
 /* Voice notes: the bar a recording shows in its note, while it runs and afterwards (recorder.js) */
@@ -695,7 +699,6 @@ body.no-folder #onboard { background: var(--bg); }
 .bar-window { margin: 0; overflow: hidden; background: var(--bg); }
 .bar-window #bar { box-sizing: border-box; width: 100vw; height: 100vh; border-radius: 0; border: 0; background: var(--bg); animation: none; }
 .bar-window .rec-message { font-size: 12px; line-height: 1.2; }
-.rec-icon.on { color: var(--rec); background: color-mix(in srgb, var(--rec) 16%, transparent); }
 .clip-bar { justify-content: space-between; gap: 10px; padding: 0 8px 0 14px; }
 .clip-bar .rec-time { flex: 1; }
 /* A clip in a note. */
@@ -726,7 +729,7 @@ body.no-folder #onboard { background: var(--bg); }
 #pick-actions { position: fixed; display: flex; gap: 8px; padding: 7px; border-radius: 10px; background: var(--bg); box-shadow: 0 8px 28px #0006; cursor: default; }
 #pick-actions[hidden], #pick-actions [hidden], #area[hidden], #shade[hidden] { display: none; }
 #pick-actions button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--ink); font: 12.5px/1 system-ui, -apple-system, "Segoe UI", sans-serif; white-space: nowrap; }
-#pick-actions button:hover { background: var(--bg-hover); }
+#pick-actions button:not(.primary):hover { background: var(--bg-hover); }
 #pick-actions .primary { border-color: transparent; background: var(--accent); color: #fff; color: oklch(from var(--accent) clamp(0, (.75 - l) * 1000, 1) 0 0); }
 #pick-actions .primary:hover { filter: brightness(1.05); }
 #pick-actions svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -835,7 +838,7 @@ body.no-sidebar.no-list.note-title-up :is(.head-right, #win-controls)::before { 
 .cm-host .cm-line { min-width: 0; max-width: 100%; }
 
 /* Topic rows are as tall as the views above them (30px, as in TinyTasks); the ⋯ doesn't add height. */
-.nav-row .more { height: 16px; margin-block: -2px; }
+.nav-row .more { margin-block: -4px; }
 
 /* Display properties (as TinyTasks). */
 #display-menu { width: 220px; padding: 8px; }

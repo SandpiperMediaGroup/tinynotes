@@ -46,7 +46,28 @@
   /** Whichever of the two `md` embeds, as its HTML. */
   const mediaTag = md => { const a = audioOf(md), v = !a && videoOf(md); return a ? audioTag(a) : v ? videoTag(v) : null; };
 
+  // A recording and what was captured during it are one block: it starts at the recording's line and
+  // ends at this one, which every Markdown app leaves out of sight (transcripts.rs writes it too).
+  const REC_END = '<!-- /recording -->';
+  const isRecEnd = line => line.trimEnd() === REC_END;
+  /** Those blocks: where the recording's line starts, its text, and where the line that ends the block does. */
+  function frames(text) {
+    const out = [];
+    if (!text.includes(REC_END)) return out;
+    let at = 0, start = null, fence = '';
+    for (const line of text.split('\n')) {
+      const f = /^(```+|~~~+)/.exec(line)?.[1];
+      if (fence) { if (line.startsWith(fence)) fence = ''; }
+      else if (f) fence = f;
+      else if (isRecEnd(line)) { if (start) out.push({ ...start, end: at }); start = null; }
+      else if (line.startsWith('![') && audioOf(line.trim())) start = { from: at, line: line.trim() };
+      at += line.length + 1;
+    }
+    return out;
+  }
+
   function kindOf(line) {
+    if (isRecEnd(line)) return 'recend';
     if (/^#{1,6}\s/.test(line)) return 'heading';
     if (/^(```|~~~)/.test(line)) return 'fence';
     if (/^\$\$/.test(line)) return 'math';
@@ -84,7 +105,7 @@
         const oneLine = /^\$\$.+\$\$\s*$/.test(lines[i]);
         i++;
         if (!oneLine) { while (i < lines.length && !/\$\$\s*$/.test(lines[i])) i++; if (i < lines.length) i++; }
-      } else if (kind === 'heading' || kind === 'rule' || kind === 'embed') {
+      } else if (kind === 'heading' || kind === 'rule' || kind === 'embed' || kind === 'recend') {
         i++;
       } else if (kind === 'quote' || kind === 'callout') {
         while (i < lines.length && /^>/.test(lines[i])) i++;
@@ -267,6 +288,7 @@
       case 'para': return `<p>${inline(src)}</p>`;
       case 'quote': return `<blockquote>${inline(src.split('\n').map(l => l.replace(/^>\s?/, '')).join('\n'))}</blockquote>`;
       case 'list': return renderList(listItems(src));
+      case 'recend': return '';
       case 'rule': return '<hr contenteditable="false">';
       case 'fence': {
         const lines = src.split('\n');
@@ -332,5 +354,5 @@
     return md.replace(/^(#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/gm, '\\$1');
   }
 
-  window.TinyMarkdown = { split, render, inline, inlineMd, toMd, esc, imageOf, imgTag, audioOf, videoOf, mediaTag };
+  window.TinyMarkdown = { split, render, inline, inlineMd, toMd, esc, imageOf, imgTag, audioOf, videoOf, mediaTag, frames, REC_END };
 })();

@@ -145,6 +145,8 @@ sticky notes moves into a OneNote page in one paste.
   red line shows around it. Stop clip ends it and the recording goes on. The clip goes into the note as an
   MP4 file, and playing it there plays what you said meanwhile. Pausing pauses both. Clips need macOS 12.3
   or newer, and on Linux `ffmpeg`.
+- **One block**: a recording, its screenshots, clips and words belong together. Point at them to see a frame
+  around them, and drag or remove all of it with the handle beside the playbar.
 - **Transcripts**: under a recording, TinyNotes offers to write down what was said. That needs a speech
   model, a 660 MB download you do once, and then it all happens on your computer: the recording is never
   sent anywhere. If you have Parakeet v3 already, from Handy for example, **Locate…** uses that folder. The text goes into the note in paragraphs, with a link to a transcript that has a time
