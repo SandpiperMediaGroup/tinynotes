@@ -121,7 +121,9 @@ function installMock(sample) {
         case 'speech_state': return testState.speech || null;
         case 'record_hotkey': return testState.hotkey || null;
         case 'set_record_hotkey': if (testState.hotkeyError) throw testState.hotkeyError; testState.hotkey = a.keys; return null;
-        case 'take_screenshot': if (testState.shotError) throw testState.shotError; return null;
+        case 'snip_hotkey': return testState.snipKeys || null;
+        case 'set_snip_hotkey': if (testState.hotkeyError) throw testState.hotkeyError; testState.snipKeys = a.keys; return null;
+        case 'snip': if (testState.shotError) throw testState.shotError; return null;
         case 'pick_ready': case 'cancel_screenshot': case 'finish_screenshot': case 'show_main': case 'download_model': case 'cancel_download': case 'remove_model': case 'transcribe': case 'set_microphone': return null;
         case 'locate_model': if (testState.locateError) throw testState.locateError; testState.fire('speech', Object.assign(testState.speech, { installed: true, located: 'parakeet-v3-int8' })); return true;
         case 'microphones': return { chosen: null, all: [{ id: 'a', name: 'Studio microphone' }] };

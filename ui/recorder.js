@@ -13,8 +13,8 @@ const TinyRecorder = (() => {
   const fileName = ref => { try { return decodeURIComponent(ref).split(/[\\/]/).pop(); } catch { return ref.split('/').pop(); } };
   const here = (r = live) => !!r && state.note?.path === r.note && state.note?.library === r.library;
   const send = action => invoke('control_recording', { action }).catch(err => notice(String(err), true));
-  const shoot = () => invoke('take_screenshot').catch(err => notice(String(err), true));
-  const film = on => invoke(on ? 'stop_clip' : 'take_screenshot', on ? {} : { clip: true }).catch(err => notice(String(err), true));
+  const snip = () => invoke('snip').catch(err => notice(String(err), true));
+  const cut = () => invoke('stop_clip').catch(err => notice(String(err), true));
 
   // ---- bars in the note ----
 
@@ -36,7 +36,7 @@ const TinyRecorder = (() => {
 
   function recorderBar(el) {
     el.className = '';
-    const show = TinyRecorderBar.draw(el, send, shoot, film), update = () => { if (live) show(live); };
+    const show = TinyRecorderBar.draw(el, send, snip, cut), update = () => { if (live) show(live); };
     bars.set(el, update);
     update();
   }

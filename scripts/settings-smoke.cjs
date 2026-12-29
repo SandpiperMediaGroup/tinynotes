@@ -76,8 +76,15 @@ const sample = { topics: [], icons: {}, files: { 'A.md': { ago: 1000, raw: 'Hell
     await page.keyboard.press('Escape');
     await hotkey('Ctrl + Alt + R');
     assert.equal(await page.evaluate(() => testState.calls.some(c => c.cmd === 'close_settings')), false, 'Escape only ends the choosing');
+    // The snipper's keys, on their own.
+    await page.click('#snip-hotkey-set');
+    await page.keyboard.press('Control+Alt+s');
+    await page.waitForFunction(() => document.querySelector('#snip-hotkey').textContent === 'Ctrl + Alt + S');
+    assert.deepEqual(await page.evaluate(() => [testState.hotkey, testState.snipKeys]), ['Control+Alt+KeyR', 'Control+Alt+KeyS']);
+    await hotkey('Ctrl + Alt + R');
     await page.click('#hotkey-off');
     await hotkey('Off');
+    assert.equal(await page.textContent('#snip-hotkey'), 'Ctrl + Alt + S');
     await page.click('#speech-locate');
     await page.getByText('Parakeet v3, from “parakeet-v3-int8”').waitFor();
     assert.equal(await page.textContent('#speech-action'), 'Stop using');

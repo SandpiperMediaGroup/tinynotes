@@ -1,5 +1,6 @@
 // Marks what a screenshot or a clip takes, in a picture of the screen from the moment it was asked for: drag
-// an area, or click for the whole screen. An area can be moved and resized before it's taken.
+// an area, or click for the whole screen, choose which of the two it is, then Start. The area can be moved
+// and resized until then.
 (() => {
   const { invoke, convertFileSrc } = window.__TAURI__.core, { emit, listen } = window.__TAURI__.event;
   const $ = id => document.getElementById(id);
@@ -8,14 +9,22 @@
   const SMALL = 5; // a click that slips isn't a drag
   let area = null, drag = null, over = false; // area: { x, y, w, h } in the page
 
-  $('take').innerHTML = TinyRecorderBar.icon(TinyRecorderBar.CAMERA) + 'Take screenshot';
-  $('film').innerHTML = TinyRecorderBar.icon(TinyRecorderBar.FILM) + 'Record clip';
-  // Opened for a clip, a click and Enter record one. While one records there can't be a second.
-  const clip = location.search === '?clip';
-  $(clip ? 'film' : 'take').classList.add('primary');
-  $('film').hidden = location.search === '?still';
+  // What it was the last time.
+  let clip = false;
+  try { clip = localStorage.getItem('snip') === 'clip'; } catch { /* it starts with a screenshot */ }
+  const icon = TinyRecorderBar.icon;
+  $('still').innerHTML = icon(TinyRecorderBar.CAMERA) + 'Screenshot';
+  $('clip').innerHTML = icon(TinyRecorderBar.FILM) + 'Clip';
+  $('cancel').innerHTML = icon('M6 6l12 12M18 6 6 18');
+  function choose(on) {
+    clip = on;
+    for (const [id, is] of [['still', !on], ['clip', on]]) { $(id).setAttribute('aria-checked', is); $(id).tabIndex = is ? 0 : -1; }
+    try { localStorage.setItem('snip', on ? 'clip' : 'still'); } catch { /* only for next time */ }
+  }
+  choose(clip);
   const wide = () => document.documentElement.clientWidth, high = () => document.documentElement.clientHeight;
   const clamp = (v, max) => Math.max(0, Math.min(max, v));
+  const all = () => ({ x: 0, y: 0, w: wide(), h: high() }), whole = a => a.w >= wide() && a.h >= high();
   /** The marked area in the picture's own pixels. */
   const pixels = a => {
     const kx = img.naturalWidth / wide(), ky = img.naturalHeight / high();
@@ -38,22 +47,23 @@
     actions.style.top = `${below + h + 8 <= high() ? below : area.y - h - 34 >= 8 ? area.y - h - 34 : area.y + area.h - h - 14}px`;
   }
 
-  function finish(a, film = clip) {
+  function finish() {
     if (over) return;
     over = true;
     const d = new Date(), two = n => String(n).padStart(2, '0');
-    const name = `${film ? 'Clip' : 'Screenshot'} ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}`;
-    invoke(film ? 'record_clip' : 'finish_screenshot', { area: a && pixels(a), name });
+    const name = `${clip ? 'Clip' : 'Screenshot'} ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}`;
+    invoke(clip ? 'record_clip' : 'finish_screenshot', { area: area && !whole(area) ? pixels(area) : null, name });
   }
   const cancel = () => { if (!over) { over = true; invoke('cancel_screenshot'); } };
-  $('take').onclick = () => finish(area, false);
-  $('film').onclick = () => finish(area, true);
+  $('still').onclick = () => choose(false);
+  $('clip').onclick = () => choose(true);
+  $('start').onclick = finish;
   $('cancel').onclick = cancel;
 
   document.addEventListener('pointerdown', e => {
     if (e.button || over || e.target.closest('#pick-actions')) return;
     e.preventDefault();
-    const edge = e.target.dataset?.edge || (e.target.closest('#area') ? 'move' : '');
+    const edge = e.target.dataset?.edge || (e.target.closest('#area') && !whole(area) ? 'move' : '');
     drag = { x: e.clientX, y: e.clientY, from: area, edge, fresh: !edge };
     document.documentElement.setPointerCapture(e.pointerId);
   });
@@ -80,8 +90,8 @@
     if (!drag) return;
     const click = drag.fresh && !drag.moved, had = drag.from;
     drag = null;
-    if (click && !had) return finish(null);
-    if (click) area = null; // beside an area: start over
+    // The whole screen, or beside an area: start over.
+    if (click) { area = had && !whole(had) ? null : all(); if (area) emit('pick-here', me); }
     draw();
   }
   document.addEventListener('pointerup', end);
@@ -89,7 +99,8 @@
   document.addEventListener('contextmenu', e => e.preventDefault());
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-    else if (e.key === 'Enter' && !e.repeat && !e.target.closest('button')) { e.preventDefault(); finish(area); }
+    else if (e.key === 'Enter' && !e.repeat && !e.target.closest('button')) { e.preventDefault(); finish(); }
+    else if (/^Arrow(Left|Right)$/.test(e.key) && area) { e.preventDefault(); choose(e.key === 'ArrowRight'); if (e.target.closest('#pick-kind')) $(clip ? 'clip' : 'still').focus(); }
   });
   listen('pick-here', e => { if (e.payload !== me) { area = drag = null; draw(); } });
 
