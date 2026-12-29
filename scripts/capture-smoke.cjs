@@ -45,11 +45,16 @@ const { installMock } = require('./ui-mock.cjs');
     await page.getByRole('button', { name: 'Clip', exact: true }).click();
     assert.deepEqual((await calls(page, 'take_screenshot'))[1], { clip: true });
     await say({ clip: 0 });
+    assert.equal(await page.getByRole('button', { name: 'Stop', exact: true }).isVisible(), false, 'only the clip can be stopped now');
+    assert.ok(await fits());
     await page.screenshot({ path: path.join(out, 'bar-clip.png') });
     await page.getByRole('button', { name: 'Stop clip' }).click();
     assert.equal((await calls(page, 'stop_clip')).length, 1);
     await say({ clip: null });
-    assert.equal(await page.locator('.rec-icon.on').count(), 0);
+    assert.ok(await page.getByRole('button', { name: 'Stop', exact: true }).isVisible());
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    assert.equal((await calls(page, 'control_recording')).length, 2, 'and the recording goes on, also after a double click');
+    await page.waitForTimeout(750);
     // What can't be done is said in the bar, and goes again.
     await page.evaluate(() => { testState.shotError = 'Allow Screen Recording in System Settings, then reopen TinyNotes.'; });
     await page.getByRole('button', { name: 'Screenshot' }).click();

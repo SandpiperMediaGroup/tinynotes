@@ -37,11 +37,16 @@ window.TinyRecorderBar = (() => {
     const pause = button('rec-icon', 'Pause', icon('M9 6v12M15 6v12'), () => send('pause'));
     const resume = button('rec-button', '', icon('M8 5v14l11-7z') + 'Resume', () => send('resume'));
     const camera = button('rec-icon', 'Screenshot', icon(CAMERA), shoot);
-    const clip = button('rec-icon', 'Clip', icon(FILM), () => film(filming));
-    let filming = false;
-    const stop = button('rec-button', '', '<b></b>Stop', () => { stop.disabled = true; send('stop'); });
+    const clip = button('rec-icon', 'Clip', icon(FILM), () => film(false));
+    const cut = button('rec-button', '', '<b></b>Stop clip', () => film(true));
+    const stop = button('rec-button', '', '<b></b>Stop', () => {
+      // It comes up right where Stop clip was: the second half of a double click isn't for this one.
+      if (performance.now() - cutAt < 700) return;
+      stop.disabled = true; send('stop');
+    });
+    let cutAt = -1e4; // when a clip was last running
     message.setAttribute('role', 'status');
-    el.replaceChildren(make('rec-dot'), time, wave, message, pause, resume, camera, clip, stop);
+    el.replaceChildren(make('rec-dot'), time, wave, message, pause, resume, camera, clip, cut, stop);
     return (r, problem = '') => {
       const paused = r.state === 'paused', saving = r.state === 'saving';
       problem = saving ? '' : problem || r.error || (r.silent ? 'Can’t hear anything. Is the microphone muted?' : '');
@@ -51,12 +56,11 @@ window.TinyRecorderBar = (() => {
       el.classList.toggle('bad', !!r.error && !saving);
       if (message.textContent !== problem) message.textContent = problem;
       message.hidden = !problem; wave.hidden = !!problem;
-      pause.hidden = paused || saving || !!r.error; resume.hidden = !paused; camera.hidden = clip.hidden = stop.hidden = saving;
-      if (filming !== (r.clip != null)) {
-        filming = !filming;
-        clip.classList.toggle('on', filming);
-        clip.setAttribute('aria-label', filming ? 'Stop clip' : 'Clip');
-      }
+      pause.hidden = paused || saving || !!r.error; resume.hidden = !paused; camera.hidden = stop.hidden = saving;
+      const filming = r.clip != null;
+      // Only the clip can be stopped until it's done, so that doesn't end the recording by mistake.
+      if (filming) { stop.hidden = true; cutAt = performance.now(); }
+      clip.hidden = saving || filming; cut.hidden = saving || !filming;
       for (let i = 0; i < LEVELS; i++) wave.children[i].style.height = `${Math.max(3, Math.round((levels[levels.length - LEVELS + i] || 0) * 26))}px`;
     };
   }

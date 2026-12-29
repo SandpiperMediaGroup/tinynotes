@@ -33,7 +33,8 @@
   const gone = new ResizeObserver(entries => {
     for (const { target } of entries) {
       const b = bars.get(target);
-      if (b && !target.getClientRects().length) { b.y.classList.remove('visible'); b.x.classList.remove('visible'); }
+      if (b && b.y.matches('.visible') | b.x.matches('.visible') && target.getClientRects().length) place(target, b); // the window or pane was resized
+      else if (b && !target.getClientRects().length) { b.y.classList.remove('visible'); b.x.classList.remove('visible'); }
     }
   });
   function bar(el) {

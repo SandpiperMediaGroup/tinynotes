@@ -749,6 +749,8 @@ fn reveal_recording(file: String) -> Res<()> {
 
 fn reveal(root: &std::path::Path, file: &std::path::Path) -> Res<()> {
     // Select the note itself in Finder or File Explorer; elsewhere open its folder.
+    #[cfg(windows)]
+    let _ = root;
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open").arg("-R").arg(file).spawn().map_err(|e| e.to_string())?;
