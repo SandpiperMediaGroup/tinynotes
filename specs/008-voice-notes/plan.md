@@ -18,7 +18,7 @@
 Two processes besides the window, so neither a crash nor the memory of speech recognition loses what was said:
 
 - **`tinynotes record <session folder>`**: the same program in another mode, like `tinynotes mcp`. It
-  writes the microphone to WAV files once a second, and on Stop turns them into one MP3.
+  writes the microphone to WAV files once a second, and on Stop turns them into one .m4a file.
 - **`tinynotes-speech`** (step 2): a helper program holding the speech engine. It is separate because the
   engine has no Intel Mac build and needs macOS 13.4, while TinyNotes runs on both. It exits after each
   transcript, which frees the model's memory.
@@ -48,7 +48,7 @@ Parakeet v3 is the only engine for now. A realtime one, such as Nemotron streami
 touching the rest, so everything outside `tinynotes-speech` knows only this:
 
 - **In**: the helper is given an audio file, an engine's name and its model's folder. It reads the finished
-  MP3 itself and hands the engine one stream of 16 kHz mono samples, in pieces of any size. For a realtime
+  .m4a, MP3 or WAV file itself and hands the engine one stream of 16 kHz mono samples, in pieces of any size. For a realtime
   engine that reader can follow the session's WAV files instead, which grow by whole seconds during a
   recording, or ask the recorder for the samples over its connection; nothing else changes.
 - **Out**: one line of JSON per piece of text, `{id, start, end, text, final}`, with times in the recording's
@@ -85,7 +85,7 @@ in transcripts match the finished audio exactly.
 ### In the note
 
 ```markdown
-![Recording 2026-12-28 10.42](Recordings/Recording%202026-12-28%2010.42.mp3)
+![Recording 2026-12-28 10.42](Recordings/Recording%202026-12-28%2010.42.m4a)
 
 [[Recording 2026-12-28 10.42 transcript|Transcript with timecodes]]
 
@@ -106,9 +106,11 @@ without that line works too, as only its bar.
 
 | Decision | Why | Instead of |
 | --- | --- | --- |
-| MP3, 64 kbit/s, one channel | Plays in both web views, on phones and in Obsidian; the same code on every system | System AAC encoders (different code per system), FLAC (four times the size) |
+| AAC in .m4a, one channel, by the system's encoder (`src/sound.rs`): 64 kbit/s, and 96 on Windows, the least its encoder makes | Plays in both web views, on phones and in Obsidian, and nothing to ship or license. Owner's choice, Dec 29, 2026 | MP3 by LAME, as in 1.4.0 (LGPL, which the commercial license would have to allow for), FLAC (four times the size) |
+| WAV where the system has no encoder: Linux without `ffmpeg`, Windows N | The recording is never lost, and WAV plays everywhere | Refusing to record |
+| An MP3 that 1.4.0 left unfinished is finished as .m4a, and its link in the note changed | There is no MP3 encoder any more | Keeping LAME for that |
 | A loopback connection | Tells each side at once when the other is gone, on every system | Pipes, which a killed process can leave half open |
-| WAV first, MP3 on Stop | A WAV cut off anywhere is still readable | Encoding live |
+| WAV first, .m4a on Stop | A WAV cut off anywhere is still readable | Encoding live |
 | Our own decoder for Parakeet (`speech/src/parakeet.rs`) | `transcribe-rs` ignores how far the model says to move on after each word. On 8 minutes of read speech with pauses and room noise, 19% of the words were wrong with it and 4% are now | `transcribe-rs` |
 | The model files of December 23, 2026 | The older ones repeat words when there is noise, and are less accurate on processors without VNNI | The files of August 2025 |
 | Sound is read a stretch at a time, parted at pauses of a second | Gives real pause lengths, which paragraphs need, and pauses cost no time | 30 seconds at a time |
@@ -147,7 +149,7 @@ without that line works too, as only its bar.
 - `Info.plist`: `NSMicrophoneUsageDescription`. Entitlement `com.apple.security.device.audio-input`, which
   the release script must sign with.
 - `media-src` in the content security policy, for audio from the notes folder.
-- New dependencies: `cpal` (microphone), `hound` (WAV), `mp3lame-encoder` (LAME, LGPL). Step 2 adds the
+- New dependencies: `cpal` (microphone), `hound` (WAV). The encoders are the systems' own. Step 2 adds the
   speech engine to its helper only. Step 3 adds `png` and
   `tauri-plugin-global-shortcut`.
 

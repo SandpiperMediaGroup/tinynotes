@@ -2,18 +2,20 @@
 //! happens to the window can end a recording.
 //!
 //! The sound goes to WAV files in the session folder, forced to disk every second. On Stop they
-//! become one MP3 beside the note, and only once that file has been checked are they deleted. If
+//! become one file beside the note, and only once that file has been checked are they deleted. If
 //! TinyNotes itself goes away, recording stops and the session folder stays as it is; so does one
-//! whose recorder was killed. `tinynotes record <folder> --finish` turns what's there into the MP3
+//! whose recorder was killed. `tinynotes record <folder> --finish` turns what's there into that file
 //! the next time TinyNotes starts (see `recording`).
 //!
 //! A recording's time counts the samples kept. Pauses and a lost microphone take up none.
 use crate::library::Res;
+use crate::resample::Resample;
+use crate::sound::{self, Encoder};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, BufWriter, Read, Write};
+use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::SeqCst};
@@ -33,7 +35,6 @@ const SILENT_AFTER: Duration = Duration::from_secs(10);
 const ALONE: Duration = Duration::from_secs(3);
 /// How long a new connection has to say the token.
 const HELLO: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 5000 });
-const BITRATE: u64 = 64_000;
 const PEAKS: usize = 160;
 
 /// `session.json`: what the window asked for.
@@ -304,7 +305,7 @@ fn record(s: &Arc<Session>, ctl: &Receiver<bool>, max_bytes: u64, mut open: impl
     }
 }
 
-// ---- finishing: WAV files to one MP3 ----
+// ---- finishing: WAV files to one file for the note ----
 
 pub struct Finished { pub secs: f64, pub peaks: Vec<f64> }
 
@@ -324,74 +325,39 @@ fn read_mono(path: &Path, rate: u32, mut f: impl FnMut(&[f32]) -> Res<()>) -> Re
     let mut r = hound::WavReader::open(path).map_err(|e| e.to_string())?;
     let (channels, from) = (r.spec().channels.max(1) as usize, r.spec().sample_rate);
     let mut samples = r.samples::<i16>().map_while(Result::ok);
-    let step = from as f64 / rate as f64;
-    // `at` is where the next output sample falls in `buf`; one input sample is carried over.
-    let (mut buf, mut at) = (Vec::<f32>::new(), 0f64);
+    let mut resample = (from != rate).then(|| Resample::new(from, rate));
     loop {
-        let had = buf.len();
-        while buf.len() < had + from as usize {
+        let mut buf = Vec::with_capacity(from as usize);
+        while buf.len() < from as usize {
             let Some(first) = samples.next() else { break };
             let sum = first as f32 + samples.by_ref().take(channels - 1).map(|v| v as f32).sum::<f32>();
             buf.push(sum / channels as f32 / 32768.0);
         }
-        let end = buf.len() == had;
-        if end { if let Some(l) = buf.last().copied() { buf.push(l); } }
-        let mut out = Vec::with_capacity(rate as usize + 1);
-        while (at as usize) + 1 < buf.len() {
-            let i = at as usize;
-            out.push(buf[i] + (buf[i + 1] - buf[i]) * (at - i as f64) as f32);
-            at += step;
-        }
-        if !out.is_empty() { f(&out)?; }
+        let end = buf.len() < from as usize;
+        if let Some(r) = &mut resample { buf = r.next(&buf, end); }
+        if !buf.is_empty() { f(&buf)?; }
         if end { return Ok(()); }
-        let cut = (at as usize).min(buf.len() - 1);
-        buf.drain(..cut);
-        at -= cut as f64;
     }
 }
 
-/// How long an MP3 of ours is, by walking its frames from first to last. An error if it's damaged.
-fn mp3_secs(path: &Path) -> Res<f64> {
-    let mut b = Vec::new();
-    File::open(path).and_then(|mut f| f.read_to_end(&mut b)).map_err(|e| e.to_string())?;
-    let (mut i, mut secs) = (0usize, 0f64);
-    while i + 4 <= b.len() {
-        let (v, r) = ((b[i + 1] >> 3) & 3, (b[i + 2] >> 2) & 3);
-        if b[i] != 0xFF || b[i + 1] & 0xE0 != 0xE0 || v == 1 || r == 3 { return Err("The audio file is damaged.".into()); }
-        let rate = [44100u64, 48000, 32000][r as usize] >> match v { 3 => 0, 2 => 1, _ => 2 };
-        let (samples, k) = if v == 3 { (1152, 144) } else { (576, 72) };
-        i += (k * BITRATE / rate) as usize + ((b[i + 2] >> 1) & 1) as usize;
-        secs += samples as f64 / rate as f64;
-    }
-    if i != b.len() { return Err("The audio file is cut off.".into()); }
-    Ok(secs)
-}
-
-/// Makes the MP3 from the session's WAV files and checks it. The WAV files are left alone.
+/// Makes the recording's file from the session's WAV files and checks it. The WAV files are left alone.
 pub fn finish(dir: &Path, out: &Path) -> Res<Finished> {
     let files = wavs(dir);
     let specs: Vec<(u32, u32)> = files.iter().filter_map(|p| hound::WavReader::open(p).ok()).map(|r| (r.spec().sample_rate, r.duration())).filter(|s| s.1 > 0).collect();
     let Some(first) = specs.first() else { return Err("Nothing was recorded.".into()) };
-    let rate = if [16000, 22050, 24000, 32000, 44100, 48000].contains(&first.0) { first.0 } else { 48000 };
+    let rate = sound::rate_for(first.0);
     let secs: f64 = specs.iter().map(|(r, n)| *n as f64 / *r as f64).sum();
     let near = |got: f64| (got - secs).abs() < 0.5;
     let bucket = ((secs * rate as f64) as usize / PEAKS).max(1);
 
     let folder = out.parent().ok_or("No folder for the recording.")?;
+    let kind = out.extension().unwrap_or_default().to_string_lossy();
     fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let part = folder.join(format!(".{}.part", out.file_name().unwrap_or_default().to_string_lossy()));
-    let lame = |e: &dyn std::fmt::Display| format!("Couldn’t make the audio file: {e}");
-    use mp3lame_encoder::{Bitrate, Builder, FlushNoGap, Mode, MonoPcm, Quality};
-    let mut mp3 = Builder::new().ok_or("Couldn’t start the audio encoder.")?
-        .with_num_channels(1).map_err(|e| lame(&e))?.with_mode(Mode::Mono).map_err(|e| lame(&e))?
-        .with_sample_rate(rate).map_err(|e| lame(&e))?.with_output_sample_rate(std::num::NonZeroU32::new(rate)).map_err(|e| lame(&e))?
-        .with_brate(Bitrate::Kbps64).map_err(|e| lame(&e))?.with_quality(Quality::Good).map_err(|e| lame(&e))?
-        .with_to_write_vbr_tag(false).map_err(|e| lame(&e))?.build().map_err(|e| lame(&e))?;
 
     let (mut peaks, mut seen, mut top) = (Vec::<f32>::new(), 0usize, 0f32);
     let result = (|| {
-        let mut file = BufWriter::new(File::create(&part).map_err(|e| e.to_string())?);
-        let mut bytes = Vec::new();
+        let mut file = Encoder::open(&part, &kind, rate)?;
         for p in &files {
             if hound::WavReader::open(p).is_err() { continue; } // made just as the power went: no sound in it
             read_mono(p, rate, |x| {
@@ -400,21 +366,16 @@ pub fn finish(dir: &Path, out: &Path) -> Res<Finished> {
                     seen += 1;
                     if seen % bucket == 0 { peaks.push(top); top = 0.0; }
                 }
-                bytes.clear();
-                bytes.reserve(mp3lame_encoder::max_required_buffer_size(x.len()));
-                mp3.encode_to_vec(MonoPcm(x), &mut bytes).map_err(|e| lame(&e))?;
-                file.write_all(&bytes).map_err(|e| e.to_string())
+                file.push(&x.iter().map(|v| (v * 32768.0).round() as i16).collect::<Vec<_>>())
             })?;
         }
-        bytes.clear();
-        bytes.reserve(7200);
-        mp3.flush_to_vec::<FlushNoGap>(&mut bytes).map_err(|e| lame(&e))?;
-        file.write_all(&bytes).map_err(|e| e.to_string())?;
-        file.into_inner().map_err(|e| e.to_string())?.sync_all().map_err(|e| e.to_string())?;
-        if !near(mp3_secs(&part)?) { return Err("The audio file came out at the wrong length.".to_string()); }
+        file.finish()?;
+        // Windows only lets a file that's open for writing be forced to disk.
+        OpenOptions::new().write(true).open(&part).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
+        if !near(sound::secs(&part, &kind)?) { return Err("The audio file came out at the wrong length.".to_string()); }
         // Finished once before, but the recorder ended before it could clean up.
         if out.exists() {
-            return if mp3_secs(out).is_ok_and(near) { fs::remove_file(&part).map_err(|e| e.to_string()) } else { Err(format!("{} is already there.", out.display())) };
+            return if sound::secs(out, &kind).is_ok_and(near) { fs::remove_file(&part).map_err(|e| e.to_string()) } else { Err(format!("{} is already there.", out.display())) };
         }
         fs::rename(&part, out).map_err(|e| e.to_string())
     })();
@@ -717,31 +678,42 @@ mod tests {
     #[test]
     fn finishing_joins_the_files_and_checks_the_result() {
         let d = temp("finish");
-        // Different microphones, one of them at a rate MP3 doesn't have, and one file cut off at once.
+        // Different microphones, one of them at a rate the encoders don't take, and one file cut off at once.
         tone(&d.join("audio-001.wav"), 44100, 2, 3.0);
         fs::write(d.join("audio-002.wav"), b"RIFF").unwrap();
         tone(&d.join("audio-003.wav"), 96000, 1, 2.0);
-        let out = d.join("notes/attachments/Recording.mp3");
+        let out = d.join("notes/attachments/Recording.m4a");
         let made = finish(&d, &out).unwrap();
         assert!((made.secs - 5.0).abs() < 0.01);
-        assert!((mp3_secs(&out).unwrap() - 5.0).abs() < 0.2);
-        assert!((38_000..43_000).contains(&fs::metadata(&out).unwrap().len()), "64 kbit/s");
+        assert!((sound::secs(&out, "m4a").unwrap() - 5.0).abs() < 0.2);
+        // For scripts/check-sound.py and the speech helper's tests, which listen to it.
+        if let Some(to) = std::env::var_os("TINYNOTES_SOUND") { fs::copy(&out, to).unwrap(); }
+        let size = fs::metadata(&out).unwrap().len();
+        assert!((5_000..90_000).contains(&size), "{size} bytes"); // a tone may need less than the bit rate
         assert!(made.peaks.len() >= PEAKS - 2 && made.peaks.iter().all(|p| (0.0..=1.0).contains(p)));
         assert!(finish(&d, &out).is_ok(), "finished before: nothing more to do");
         assert_eq!(fs::read_dir(out.parent().unwrap()).unwrap().count(), 1, "no leftovers");
 
-        let mut b = fs::read(&out).unwrap();
-        b.truncate(b.len() / 2);
-        fs::write(&out, &b).unwrap();
-        assert!(finish(&d, &out).is_err(), "another file of that name is never replaced");
-        assert_eq!(fs::read(&out).unwrap(), b);
+        let whole = fs::read(&out).unwrap();
+        for len in [whole.len() / 2, whole.len() - 1, 20, 0] {
+            fs::write(&out, &whole[..len]).unwrap();
+            assert!(finish(&d, &out).is_err(), "another file of that name is never replaced");
+            assert_eq!(fs::read(&out).unwrap(), &whole[..len]);
+        }
+
+        // Without an encoder.
+        let wav = out.with_extension("wav");
+        finish(&d, &wav).unwrap();
+        assert!((sound::secs(&wav, "wav").unwrap() - 5.0).abs() < 0.01);
+        assert_eq!(sound::extension(), "m4a", "the system has an encoder");
+        assert!(finish(&d, &out.with_extension("mp3")).is_err(), "never another kind of file under that name");
     }
 
     #[test]
     fn a_missing_notes_folder_keeps_the_sound() {
         let d = temp("unmounted");
         tone(&d.join("audio-001.wav"), 16000, 1, 1.0);
-        let plan = Plan { library: d.join("gone"), note: "A.md".into(), file: "attachments/R.mp3".into(), mic: None };
+        let plan = Plan { library: d.join("gone"), note: "A.md".into(), file: "attachments/R.m4a".into(), mic: None };
         assert!(save(&d, &plan).is_err());
         assert!(!d.join("gone").exists() && d.join("audio-001.wav").exists());
     }

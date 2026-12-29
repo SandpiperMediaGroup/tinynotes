@@ -358,7 +358,7 @@ const TinyRecorder = (() => {
       const r = await invoke('start_recording', { note: note.path, name, library: note.library });
       levels.length = 0;
       if (!live) live = r;
-      await write(r, `![${fileName(r.file).replace(/\.mp3$/, '')}](${r.link})\n${M.REC_END}`);
+      await write(r, `![${fileName(r.file).replace(/\.\w+$/, '')}](${r.link})\n${M.REC_END}`);
     } catch (err) { ok = false; notice(String(err), true); }
     starting = false;
     mic.disabled = false;
