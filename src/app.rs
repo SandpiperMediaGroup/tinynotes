@@ -749,7 +749,7 @@ fn reveal_recording(file: String) -> Res<()> {
 
 fn reveal(root: &std::path::Path, file: &std::path::Path) -> Res<()> {
     // Select the note itself in Finder or File Explorer; elsewhere open its folder.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     let _ = root;
     #[cfg(target_os = "macos")]
     {

@@ -24,7 +24,9 @@ for (x, y), want in {(60, 60): (255, 0, 0), (600, 60): (0, 255, 0), (60, 300): (
 if "--screen" in sys.argv:
     secs, w, h, frame = look("screen")
     print("screen", secs, w, h, "average", sum(frame) / len(frame))
-    assert 2.5 < secs < 4 and (w, h) == (500, 300), (secs, w, h)
+    # As long as the recorder said. That depends on how fast the system starts giving pictures.
+    said = float(open(glob.glob(os.path.join(os.environ["TINYNOTES_CLIPS"], "screen-*.txt"))[0]).read())
+    assert abs(secs - said) < .1 and (w, h) == (500, 300), (secs, said, w, h)
     # The same place as the system's own screenshot shows it. A black clip would mean nothing was recorded.
     if sys.platform == "darwin":
         shot = os.path.join(os.environ["TINYNOTES_CLIPS"], "shot.png")

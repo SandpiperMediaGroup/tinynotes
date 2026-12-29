@@ -657,6 +657,7 @@ mod tests {
         result.unwrap();
         let made = made.unwrap();
         println!("{made:?}");
+        std::fs::write(file.with_extension("txt"), made.secs.to_string()).unwrap(); // for scripts/check-clips.py
         assert!((10.0..12.0).contains(&made.t) && (made.t + made.secs - 13.5).abs() < 0.4, "{made:?}");
     }
 }
