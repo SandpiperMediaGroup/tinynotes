@@ -2,7 +2,7 @@
 //! that marks a screen or an area of it, and what shows around that area while a clip records.
 //!
 //! The bar shows whenever the main window isn't in front. The picker reads every screen the moment
-//! Screenshot is clicked and shows those pictures to mark an area in, so what's in the note is what
+//! the snip button is clicked and shows those pictures to mark an area in, so what's in the note is what
 //! was there then, menus and all. Neither is ever in a picture.
 use crate::library::Res;
 use crate::recorder::{Plan, Shot};
@@ -17,7 +17,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const BAR: &str = "recorder-bar";
-const WIDTH: f64 = 436.0;
+const WIDTH: f64 = 394.0;
 const HEIGHT: f64 = 48.0;
 /// From the top of the screen.
 const TOP: f64 = 22.0;
@@ -41,6 +41,7 @@ pub fn refresh(app: &AppHandle) {
 
 fn look(app: &AppHandle) {
     let bar = app.get_webview_window(BAR);
+    crate::hotkey::snip_while(app, crate::recording::active());
     if !crate::recording::active() {
         if let Some(w) = bar { screen::close(&w); }
         return;
@@ -87,17 +88,18 @@ static PICKING: AtomicBool = AtomicBool::new(false);
 fn pick<R>(f: impl FnOnce(&mut Option<Pick>) -> R) -> R { f(&mut PICK.lock().unwrap_or_else(|e| e.into_inner())) }
 fn picking() -> bool { PICKING.load(SeqCst) }
 
-/// Screenshot was clicked, or Clip. Returns once the picker is on its way.
+/// The snip button or its keys. Returns once the picker is on its way. One clip at a time.
 #[tauri::command(async)]
-pub fn take_screenshot(app: AppHandle, clip: Option<bool>) -> Res<()> {
+pub fn snip(app: AppHandle) -> Res<()> {
+    if clipping() { return Ok(()); }
     let (dir, plan, t) = crate::recording::current().ok_or("Nothing is being recorded.")?;
     if PICKING.swap(true, SeqCst) { return Ok(()); }
-    let begun = begin(&app, dir, plan, t, clip == Some(true));
+    let begun = begin(&app, dir, plan, t);
     if begun.is_err() { end(&app); }
     begun
 }
 
-fn begin(app: &AppHandle, dir: PathBuf, plan: Plan, t: f64, clip: bool) -> Res<()> {
+fn begin(app: &AppHandle, dir: PathBuf, plan: Plan, t: f64) -> Res<()> {
     screen::allowed()?;
     let front = screen::front();
     // Windows leaves the bar out of pictures by itself; elsewhere it has to be gone first.
@@ -114,14 +116,12 @@ fn begin(app: &AppHandle, dir: PathBuf, plan: Plan, t: f64, clip: bool) -> Res<(
     }
     if screens.is_empty() { return Err("The screen couldn’t be read.".into()); }
     pick(|p| *p = Some(Pick { dir, plan, t, screens, front }));
-    let filming = clipping();
-    let page = if filming { "pick.html?still" } else if clip { "pick.html?clip" } else { "pick.html" };
     for (i, m) in monitors.iter().enumerate() {
         let (p, z, s) = (*m.position(), *m.size(), m.scale_factor());
-        let w = WebviewWindowBuilder::new(app, format!("pick-{i}"), WebviewUrl::App(page.into()))
-            .title("Screenshot").inner_size(z.width as f64 / s, z.height as f64 / s).position(p.x as f64 / s, p.y as f64 / s)
+        let w = WebviewWindowBuilder::new(app, format!("pick-{i}"), WebviewUrl::App("pick.html".into()))
+            .title("Screenshot or clip").inner_size(z.width as f64 / s, z.height as f64 / s).position(p.x as f64 / s, p.y as f64 / s)
             .decorations(false).shadow(false).always_on_top(true).visible_on_all_workspaces(true).skip_taskbar(true)
-            .accept_first_mouse(true).content_protected(filming).visible(false).disable_drag_drop_handler().build().map_err(|e| e.to_string())?;
+            .accept_first_mouse(true).visible(false).disable_drag_drop_handler().build().map_err(|e| e.to_string())?;
         // Again in the screen's own pixels: the first may have been read at another screen's scale.
         let _ = w.set_position(p);
         let _ = w.set_size(z);

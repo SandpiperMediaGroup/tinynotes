@@ -119,9 +119,10 @@ without that line works too, as only its bar.
 - **The bar** (`capture.rs`, `bar.html`) is a window that shows while recording and the main window isn't in
   front. It takes no focus: `WS_EX_NOACTIVATE` on Windows; on macOS the window becomes an `NSPanel`, the
   only kind that can be clicked without its app coming forward.
-- **The picker** reads every screen when Screenshot is clicked, then shows those pictures dimmed, one window
+- **The picker** reads every screen when the snip button or its keys are pressed, then shows those pictures dimmed, one window
   per screen. So menus and tooltips stay in the picture, the bar never is, and no see-through window is
   needed. The pictures stay in memory and reach the page over `screen://`.
+- **Snip keys** (`hotkey.rs`) are registered only while a recording runs, so other apps have them otherwise.
 - **Reading the screen** (`screen.rs`): GDI on Windows, `screencapture` on macOS, GDK on Linux with X11. The
   `xcap` crate does the same but needs PipeWire to build on Linux.
 - **The note**: a screenshot goes under the recorder bar at once, so nothing depends on a transcript. Its

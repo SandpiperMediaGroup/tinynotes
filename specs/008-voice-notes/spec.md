@@ -75,8 +75,9 @@ stop, and find both between the right paragraphs.
 
 1. **Given** a recording, **When** TinyNotes isn't in front, **Then** the same bar floats over the other
    app and never takes focus from it.
-2. **Given** the floating bar, **When** Screenshot is clicked, **Then** the screen dims and an area can be
-   dragged; a click without a drag takes the whole screen; Esc cancels.
+2. **Given** the floating bar, **When** the snip button or its keys are pressed, **Then** the screen dims
+   and a frame can be drawn; a click marks the whole screen; Screenshot or Clip is chosen beside it, Start
+   takes it, and Esc cancels (owner, 2026-12-29).
 3. **Given** captures, **Then** each stands at the paragraph break nearest its moment, in the note and in
    the timecoded transcript, and the bar itself is never in the picture.
 
@@ -123,7 +124,8 @@ Someone marks an area and records a short interaction in it while narrating.
 - **FR-007**: Recordings, transcripts and captures MUST stay on this computer and in the notes folder.
 - **FR-010**: Removing a recording MUST move its audio and transcript to the notes folder's trash, never delete
   them, and MUST be undoable. Both stay while another note uses them.
-- **FR-008**: A recording hotkey MUST be available in Settings and off until keys are chosen.
+- **FR-008**: A recording hotkey MUST be available in Settings and off until keys are chosen. So MUST keys for
+  the snipper, which work only while recording: it isn't a snipping tool of its own (owner, 2026-12-29).
 - **FR-009**: Changing or adding a speech model MUST need no change to the recorder, to how the note and
   transcript are written, or to the interface beyond offering it. That includes models that write words
   while someone talks (owner, 2026-12-28).

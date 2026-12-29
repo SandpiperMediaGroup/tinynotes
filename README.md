@@ -131,14 +131,14 @@ sticky notes moves into a OneNote page in one paste.
   there, and it's an ordinary MP3 (about 30 MB an hour) in the `Recordings/` folder of
   your notes folder. If TinyNotes or the computer stops while recording, what was said until then is in the note the next
   time you open it.
-- **Screenshots while recording**: when another app is in front, a small bar floats over it with the time,
-  Pause, Screenshot and Stop, and never takes the keyboard from it. Screenshot lets you mark an area, or
-  click for the whole screen. The picture goes into the note, and once there's a transcript it moves to
-  where you were talking about it. To start and stop a recording from any app, choose keys under
-  **Settings › Recording**. macOS asks for Screen Recording permission the first time. On Linux,
-  screenshots and the keys need X11.
-- **Clips while recording**: the video button records an area while you talk and use the app in it. Only a
-  red line shows around it. Stop clip ends it and the recording goes on. The clip goes into the note as an
+- **Screenshots and clips while recording**: when another app is in front, a small bar floats over it with the time,
+  Pause, a snip button and Stop, and never takes the keyboard from it. Snip: draw a frame, or click for the
+  whole screen, choose Screenshot or Clip, then Start. A screenshot goes into the note, and once there's a
+  transcript it moves to where you were talking about it. Under **Settings › Recording** you can choose keys
+  that start and stop a recording from any app, and keys that snip. The snip keys only work while recording.
+  macOS asks for Screen Recording permission the first time. On Linux, snipping and the keys need X11.
+- **Clips** record the frame while you talk and use the app in it. Only a red line shows around it. Stop clip
+  ends it and the recording goes on. The clip goes into the note as an
   MP4 file, and playing it there plays what you said meanwhile. Pausing pauses both. Clips need macOS 12.3
   or newer, and on Linux `ffmpeg`.
 - **One block**: a recording, its screenshots, clips and words belong together. Point at them to see a frame

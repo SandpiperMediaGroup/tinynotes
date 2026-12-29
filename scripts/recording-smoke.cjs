@@ -257,7 +257,7 @@ const files = {
     await page.evaluate(() => testState.fire('record-hotkey')); // stopping isn't the window's to do
     assert.equal(await page.evaluate(() => testState.calls.filter(c => c.cmd === 'start_recording').length), 1);
     await page.evaluate(() => { testState.shotError = 'No screen.'; });
-    await page.locator('.rec-live').getByRole('button', { name: 'Screenshot' }).click();
+    await page.locator('.rec-live').getByRole('button', { name: 'Screenshot or clip' }).click();
     await page.locator('#notice').getByText('No screen.').waitFor();
     await page.context().close();
 

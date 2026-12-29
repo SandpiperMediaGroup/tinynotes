@@ -722,6 +722,11 @@ body.no-folder #onboard { background: var(--bg); }
 #pick-actions[hidden], #pick-actions [hidden], #area[hidden], #shade[hidden] { display: none; }
 #pick-actions button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--ink); font: 12.5px/1 system-ui, -apple-system, "Segoe UI", sans-serif; white-space: nowrap; }
 #pick-actions button:not(.primary):hover { background: var(--bg-hover); }
+#pick-kind { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: color-mix(in srgb, var(--ink) 8%, var(--bg)); }
+#pick-actions #pick-kind button { height: 24px; border: 0; border-radius: 5px; background: none; color: var(--soft); }
+#pick-actions #pick-kind button:hover { color: var(--ink); }
+#pick-actions #pick-kind [aria-checked="true"] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px #0003; }
+#pick-actions #cancel { width: 28px; padding: 0; justify-content: center; border-color: transparent; color: var(--soft); }
 #pick-actions .primary { border-color: transparent; background: var(--accent); color: #fff; color: oklch(from var(--accent) clamp(0, (.75 - l) * 1000, 1) 0 0); }
 #pick-actions .primary:hover { filter: brightness(1.05); }
 #pick-actions svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
