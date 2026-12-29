@@ -91,7 +91,7 @@ body:not(.has-note) .head-right > :not(.spacer) { visibility: hidden; }
 #sidebar { width: var(--sidebar-width); flex: none; display: flex; flex-direction: column; overflow-y: auto; padding: 10px 8px 0; font-size: 12px; }
 /* The sidebar has its own surface, so a theme can be bicolor. Its rules keep using --ink,
    --muted and the rest, re-pointed here to the sidebar's colors. */
-:root { --page-ink: var(--ink); }
+:root { --page-ink: var(--ink); --page-accent: var(--accent); }
 #sidebar, body:not(.no-sidebar) .head-side {
   --ink: var(--side-ink); --soft: var(--side-muted); --muted: var(--side-muted); --bg-hover: var(--side-hover);
   --accent: var(--side-accent); --line: color-mix(in srgb, var(--side-ink) 12%, transparent);
@@ -110,25 +110,33 @@ body:not(.no-sidebar) .head-side {
   width: var(--sidebar-width); margin: 0 10px -1px calc(-1 * var(--head-pad)); padding-left: var(--head-pad);
 }
 #sidebar nav { display: grid; gap: 2px; }
-/* Create new: the sidebar's first row, an accent dot with a soft glow, set a little apart from the
-   views below. Hover gives it the rows' hover color, so nothing moves and no text changes weight;
-   pressing shrinks it a touch like the apps' other buttons. */
+/* New note: the sidebar's first row, a small raised sheet of the theme's own paper with a folded
+   corner, set a little apart from the views below. TinyTasks has the same button as a plain card with
+   a task circle, so the two apps can be told apart. Pointing at it fades the + into the app's mark
+   (lines here, a check there); nothing moves and no text changes weight. */
 .create-new {
-  all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 9px; flex: none;
-  width: 100%; padding: 6px 8px; margin: 0 0 16px; border-radius: 7px; cursor: pointer;
-  font: inherit; font-weight: 600; color: var(--ink); -webkit-user-select: none; user-select: none;
-  transition: background-color .12s ease, box-shadow .12s ease, scale .12s ease;
+  --paper: var(--bg);
+  all: unset; box-sizing: border-box; position: relative; isolation: isolate; display: flex; align-items: center; gap: 8px; flex: none;
+  width: 100%; height: 32px; padding: 0 8px; margin: 0 0 16px; border-radius: 8px; cursor: pointer;
+  font: inherit; font-weight: 550; color: var(--page-ink); -webkit-user-select: none; user-select: none;
+  /* Drawn as a filter so the edge and shadow follow the paper's shape. */
+  filter: drop-shadow(0 0 .5px color-mix(in srgb, var(--ink) 45%, transparent)) drop-shadow(0 1px 1px rgba(0, 0, 0, .13));
+  transition: scale .12s ease;
 }
-.create-new:hover { background: var(--bg-hover); }
-.create-new:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
-.create-dot {
-  display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%;
-  /* White on deep accents, near-black on light ones. */
-  color: #fff; color: oklch(from var(--accent) clamp(0, (0.75 - l) * 1000, 1) 0 0);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 65%, #fff), var(--accent) 60%);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent), 0 2px 10px color-mix(in srgb, var(--accent) 55%, transparent);
+html[data-scheme="dark"] .create-new { --paper: var(--bg-menu); }
+.create-new::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--paper); transition: background-color .12s ease; }
+.create-new:hover::before { background: color-mix(in srgb, var(--paper) 90%, var(--page-accent)); }
+.create-new:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The folded corner: the sheet is cut, and the fold lies over the cut in a tint of the accent. */
+.create-new::before { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 11px), calc(100% - 11px) 100%, 0 100%); }
+.create-new::after {
+  content: ""; position: absolute; right: 0; bottom: 0; width: 11px; height: 11px; border-top-left-radius: 3px;
+  clip-path: polygon(0 0, 100% 0, 0 100%); background: color-mix(in srgb, var(--page-accent) 45%, var(--paper));
 }
-.create-dot svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.create-icon { display: grid; flex: none; width: 16px; height: 16px; color: var(--page-accent); }
+.create-icon svg { grid-area: 1 / 1; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: opacity .15s ease; }
+.create-icon .mark, .create-new:hover .plus { opacity: 0; }
+.create-new:hover .mark { opacity: 1; }
 .nav-row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 7px 8px; border-radius: 6px; }
 .nav-row:hover, .nav-row[aria-current="page"] { background: var(--bg-hover); }
 .nav-row[aria-current="page"] { font-weight: 650; }
