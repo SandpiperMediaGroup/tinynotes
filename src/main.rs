@@ -30,6 +30,7 @@ mod search;
 mod selfupdate;
 mod speech;
 mod stacks;
+mod starcard;
 mod startup;
 mod stickies;
 mod transcripts;

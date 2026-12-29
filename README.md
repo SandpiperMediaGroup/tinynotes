@@ -98,6 +98,10 @@ sticky note's corner to set it back to the default size.
 **Pasting into Rich text** keeps headings, lists, links, bold and italic from web pages and Word as
 Markdown. Note titles stay plain text.
 
+After you've used TinyNotes for a few days, a small card in the corner asks once whether you'd like to star it
+on GitHub. **Later** brings it back one more time; starring or closing it means it never comes back.
+What it remembers stays on your computer.
+
 **Copying keeps formatting.** Copy text, pick **Copy note** in a sticky note's **⋯**, or use **Copy Note**
 (⇧⌘C) and it pastes into OneNote, Word, Outlook or email as formatted text: headings, lists,
 checklists (☐ ☑), tables, links and images. Plain-text places get the Markdown.

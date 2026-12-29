@@ -12,7 +12,7 @@ look and behave like it: same themes, header menu, sizes, sticky notes and agent
 - **Rust + Tauri 2** in `src/`: `app.rs` (window, tray and commands), `menu.rs` (the menu bar on macOS, the header's menu button on Windows and Linux; items send a `menu` event to the main window), `library.rs` (reading and writing
   notes), `clipboard.rs` (rich copy), `arrange.rs` (sticky notes as a group), `stacks.rs` (sticky note stacks), `layers.rs` (keeps sticky notes back when the main window comes forward on macOS), `frontmatter.rs`, `images.rs` (finding and saving images), `capture.rs` (the recording bar over other apps, and the screenshot picker), `film.rs` (records an area of the screen to an MP4 with each system's encoder), `screen.rs` (what each system does its own way for those: reading the screen, windows that take no focus), `notemenu.rs` ("Record here" in the system's right-click menu in a note), `hotkey.rs` (starting and stopping a recording from any app), `recorder.rs` (`tinynotes record`: the microphone, in a process of its own), `recording.rs` (starts it, talks to it, finishes recordings that were cut short), `speech.rs` (the speech model's download, and running the speech helper), `transcripts.rs` (what's still to transcribe, and writing transcripts into notes), `links.rs` (wikilinks and backlinks), `assistants.rs` (connects AI apps' MCP settings), `appicon.rs` (the app icon per theme), `search.rs`, `agent_stickies.rs` (the running app does what the sticky note MCP tools ask), `mcp.rs` (the
   `tinynotes mcp` stdio server), `launch.rs`, `notify.rs`, `updates.rs` (the daily release check), `selfupdate.rs` (installing updates) and
-  `otherapps.rs` ("Our other apps" in About). `selfupdate.rs`, `otherapps.rs`, `ui/about.js` and
+  `otherapps.rs` ("Our other apps" in About), `starcard.rs` (when the "Star on GitHub" card shows). `selfupdate.rs`, `otherapps.rs`, `starcard.rs`, `ui/about.js`, `ui/star-card.js` and
   `scripts/updater-manifest.py` are shared word for word with TinyTasks: change both copies.
 - **Vanilla JavaScript UI** in `ui/` with no build step. `app.js` runs the main window, `cm-editor.js` is
   the editor (CodeMirror drawn as rich text), `recorder.js` draws recorder bars and playbars (`recorder-bar.js` is the part `bar.html` shares), `pick.html` marks a screenshot's area, `blocks.js` moves and removes blocks with the handle beside them, `cm-rich.js` keeps hidden Markdown symbols whole while typing, deleting and formatting, `markdown.js` renders Markdown, and `clipboard.js` turns it into HTML for copying.
@@ -67,6 +67,7 @@ node scripts/welcome-smoke.cjs               # first start (folder, look, AI app
 node scripts/save-smoke.cjs                  # failed saves, save-before-quit/close, edits during a rename, Unicode find
 node scripts/color-smoke.cjs                 # sticky note colors: sticky ⋯, note menu (none in right-click menus)
 node scripts/motion-smoke.cjs                # rows glide and fade in, views fade, panes glide, themes fade, reduced motion
+node scripts/star-smoke.cjs                  # the "Star on GitHub" card: timing, buttons, never in sticky notes
 node scripts/sync-smoke.cjs                  # a note open in two windows: saves show in both, caret and typing kept
 ```
 
