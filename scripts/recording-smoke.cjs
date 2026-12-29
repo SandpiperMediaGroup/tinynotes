@@ -54,7 +54,7 @@ const files = {
     // The line is on its own after the caret's line; every other byte stays.
     await until(page, () => /Recordings\/Recording/.test(testState.files['Work/Plan.md'].raw));
     const text = await raw(page, 'Work/Plan.md');
-    const link = text.match(/!\[Recording \d{4}-\d\d-\d\d \d\d\.\d\d\]\((?:\.\.\/)?Recordings\/Recording%20\d{4}-\d\d-\d\d%20\d\d\.\d\d\.mp3\)\n<!-- \/recording -->/)?.[0];
+    const link = text.match(/!\[Recording \d{4}-\d\d-\d\d \d\d\.\d\d\]\((?:\.\.\/)?Recordings\/Recording%20\d{4}-\d\d-\d\d%20\d\d\.\d\d\.m4a\)\n<!-- \/recording -->/)?.[0];
     assert.ok(link, text);
     assert.equal(text.replace(`\n\n${link}\n\n`, ''), files['Work/Plan.md'].raw);
     assert.ok(text.includes(`Second line.\n\n${link}\n\n`));

@@ -25,9 +25,12 @@ mod notify;
 mod otherapps;
 mod recorder;
 mod recording;
+#[path = "../speech/src/resample.rs"]
+mod resample;
 mod screen;
 mod search;
 mod selfupdate;
+mod sound;
 mod speech;
 mod stacks;
 mod starcard;

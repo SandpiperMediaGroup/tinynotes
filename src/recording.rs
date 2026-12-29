@@ -219,6 +219,7 @@ fn follow(app: &AppHandle, mut lines: impl Iterator<Item = std::io::Result<Strin
 /// Finishes a recording whose recorder is gone, and says so. Nothing is said if it can't be done
 /// yet because the notes folder isn't there; the next start tries again.
 fn rescue(app: &AppHandle, dir: &Path, plan: &Plan) {
+    let plan = &match settle(app, dir, plan) { Ok(p) => p, Err(_) => plan.clone() };
     let done = recorder(dir, true).and_then(|mut c| c.wait().map_err(|e| e.to_string()));
     let kept = done.is_err() || dir.exists();
     let secs = fs::read(crate::recorder::waveform_file(&plan.library, &plan.file)).ok()
@@ -229,6 +230,37 @@ fn rescue(app: &AppHandle, dir: &Path, plan: &Plan) {
     let error = if kept { "Your last recording couldn’t be saved into its note yet. It’s kept on this computer, and TinyNotes will try again." } else { "" };
     if saved { transcribe(app, &described(plan, &Value::Null)); }
     let _ = app.emit("recording", described(plan, &json!({ "state": state, "t": secs.unwrap_or(0.0), "level": 0, "silent": false, "error": error, "rescued": true })));
+}
+
+/// A recording is named before it's made. If this version or this computer can't make that kind of
+/// file (1.4.0 made MP3s), it gets the extension of what it will be, in its note too.
+fn settle(app: &AppHandle, dir: &Path, plan: &Plan) -> Res<Plan> {
+    let new = match plan.file.rsplit_once('.') {
+        Some((at, old)) if old != crate::sound::extension() && plan.library.is_dir() => format!("{at}.{}", crate::sound::extension()),
+        _ => return Ok(plan.clone()),
+    };
+    // The note first: if this is cut short, the next start does it again.
+    let changed = crate::app::in_library(app, &plan.library, |l| relink(l, &plan.file, &new))?;
+    crate::app::changed_notes(app, &changed, false);
+    let plan = Plan { file: new, ..plan.clone() };
+    write_plan(dir, &plan)?;
+    Ok(plan)
+}
+
+/// Points every note that has the recording `old` at `new`, and changes nothing else in it.
+fn relink(l: &mut library::Library, old: &str, new: &str) -> Res<Vec<String>> {
+    l.refresh();
+    let name = |f: &str| f.rsplit('/').next().unwrap_or(f).to_string();
+    let (old_name, new_name) = (name(old), name(new));
+    let homes: Vec<String> = l.notes.iter().filter(|n| crate::transcripts::has_recording(&n.body, old)).map(|n| n.path.clone()).collect();
+    for home in &homes {
+        for _ in 0..5 {
+            let (raw, revision, _) = l.read_for_display(home)?;
+            let text = raw.replace(&escaped(&old_name), &escaped(&new_name)).replace(&old_name, &new_name);
+            if text == raw || l.save(home, &text, Some(&revision), Some(&raw), None)?.conflict.is_none() { break; }
+        }
+    }
+    Ok(homes)
 }
 
 /// On start: finishes recordings that were cut short.
@@ -277,6 +309,8 @@ fn connect(dir: &Path) -> Option<TcpStream> {
     Some(c)
 }
 
+fn escaped(file: &str) -> String { file.replace('%', "%25").replace(' ', "%20") }
+
 /// A name no file and no unfinished recording has: (path in the library, link from the note).
 fn free_name(root: &Path, note: &str, name: &str) -> Res<(String, String)> {
     let clean: String = name.chars().map(|c| if c.is_alphanumeric() || " -_.".contains(c) { c } else { '-' }).collect();
@@ -287,9 +321,13 @@ fn free_name(root: &Path, note: &str, name: &str) -> Res<(String, String)> {
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     if !crate::images::really_inside(root, &dir) { return Err("The Recordings folder leads outside the notes folder, so nothing was recorded.".into()); }
     let taken: Vec<String> = fs::read_dir(sessions()).into_iter().flatten().flatten().filter_map(|e| Some(Plan::read(&e.path()).ok()?.file)).collect();
-    let file = (1..).map(|n| if n == 1 { format!("{clean}.mp3") } else { format!("{clean} {n}.mp3") })
-        .find(|f| !dir.join(f).exists() && !taken.contains(&format!("{folder}/{f}"))).unwrap_or_default();
-    let link = format!("{}{folder}/{}", "../".repeat(note.matches('/').count()), file.replace('%', "%25").replace(' ', "%20"));
+    // Without looking at the extension: two recordings of one name would share a transcript.
+    let stem = |f: &str| f.rsplit_once('.').map_or(f, |x| x.0).to_lowercase();
+    let taken: Vec<String> = taken.iter().map(|f| stem(f.rsplit('/').next().unwrap_or(f)))
+        .chain(fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|f| crate::images::is_audio(f)).map(|f| stem(&f))).collect();
+    let name = (1..).map(|n| if n == 1 { clean.to_string() } else { format!("{clean} {n}") }).find(|n| !taken.contains(&n.to_lowercase())).unwrap_or_default();
+    let file = format!("{name}.{}", crate::sound::extension());
+    let link = format!("{}{folder}/{}", "../".repeat(note.matches('/').count()), escaped(&file));
     Ok((format!("{folder}/{file}"), link))
 }
 
@@ -324,10 +362,20 @@ mod tests {
     fn names_are_clean_and_new() {
         let root = library::tests::temp_library(&[("Work/A.md", "a")]);
         let (file, link) = free_name(&root, "Work/A.md", "Recording 2026-12-28 10:42/..").unwrap();
-        assert_eq!(file, "Recordings/Recording 2026-12-28 10-42-...mp3");
-        assert_eq!(link, "../Recordings/Recording%202026-12-28%2010-42-...mp3");
+        assert_eq!(file, "Recordings/Recording 2026-12-28 10-42-...m4a");
+        assert_eq!(link, "../Recordings/Recording%202026-12-28%2010-42-...m4a");
         fs::write(root.join("Recordings/R.mp3"), "x").unwrap();
-        assert_eq!(free_name(&root, "Work/A.md", "R").unwrap().0, "Recordings/R 2.mp3", "never the same name twice");
-        assert_eq!(free_name(&root, "B.md", "New").unwrap().1, "Recordings/New.mp3");
+        assert_eq!(free_name(&root, "Work/A.md", "R").unwrap().0, "Recordings/R 2.m4a", "never the same name twice, whatever the kind");
+        assert_eq!(free_name(&root, "B.md", "New").unwrap().1, "Recordings/New.m4a");
+    }
+
+    #[test]
+    fn a_recording_from_an_older_version_gets_its_new_name_in_the_note() {
+        let raw = "---\ntopics: [A]\n---\nBefore R 1.mp4\r\n\n![R 1](../Recordings/R%201.mp3)\n<!-- /recording -->\n![R 2](../Recordings/R%202.mp3)\n";
+        let root = library::tests::temp_library(&[("Work/A.md", raw), ("B.md", "R 1.mp3\n")]);
+        let mut l = library::Library::load(&root);
+        assert_eq!(relink(&mut l, "Recordings/R 1.mp3", "Recordings/R 1.m4a").unwrap(), ["Work/A.md"]);
+        assert_eq!(fs::read_to_string(root.join("Work/A.md")).unwrap(), raw.replace("R%201.mp3", "R%201.m4a"));
+        assert_eq!(fs::read_to_string(root.join("B.md")).unwrap(), "R 1.mp3\n", "only where the recording is");
     }
 }
