@@ -358,7 +358,7 @@ const TinyRecorder = (() => {
       const r = await invoke('start_recording', { note: note.path, name, library: note.library });
       levels.length = 0;
       if (!live) live = r;
-      await write(r, `![${fileName(r.file).replace(/\.mp3$/, '')}](${r.link})`);
+      await write(r, `![${fileName(r.file).replace(/\.mp3$/, '')}](${r.link})\n${M.REC_END}`);
     } catch (err) { ok = false; notice(String(err), true); }
     starting = false;
     mic.disabled = false;
@@ -370,7 +370,8 @@ const TinyRecorder = (() => {
     while (composing.size) await compositionDone;
     if (here(r)) {
       if (!state.rawMode) { editor.cmd('recording', md); return; }
-      const raw = $('raw'), at = raw.selectionStart, end = (raw.value + '\n').indexOf('\n', at);
+      const raw = $('raw'), caret = raw.selectionStart;
+      const at = M.frames(raw.value).find(f => caret >= f.from && caret <= f.end + M.REC_END.length)?.end ?? caret, end = (raw.value + '\n').indexOf('\n', at);
       const line = raw.value.slice(raw.value.lastIndexOf('\n', at - 1) + 1, end);
       raw.setRangeText((line.trim() ? '\n\n' : '') + md + '\n', end, end, 'end');
       raw.dispatchEvent(new Event('input', { bubbles: true }));

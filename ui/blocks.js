@@ -58,8 +58,22 @@ const TinyBlocks = (() => {
   }
   const write = d => d.lead + d.list.map((b, i) => b.text + d.seps[i]).join('');
 
-  /** The last block that goes along with block `i`: what's nested under a list item. */
+  /** Where recording `i`'s block ends, or -1 if nothing marks that. */
+  function endOf(d, i) {
+    if (d.list[i]?.kind !== 'recording') return -1;
+    const k = d.list.findIndex((b, k) => k > i && ['recend', 'recording'].includes(b.kind));
+    return d.list[k]?.kind === 'recend' ? k : -1;
+  }
+  /** The recording whose block `i` is in, as [first, last], or null. */
+  function frameOf(d, i) {
+    for (let k = i; k >= 0; k--) if (d.list[k].kind === 'recording') { const end = endOf(d, k); return end >= i ? [k, end] : null; }
+    return null;
+  }
+
+  /** The last block that goes along with block `i`: what's nested under a list item, or captured
+   * during a recording. */
   function lastOf(d, i) {
+    if (endOf(d, i) > i) return endOf(d, i);
     let j = i;
     if (d.list[i].kind === 'list') while (d.list[j + 1]?.kind === 'list' && d.list[j + 1].indent > d.list[i].indent) j++;
     return j;
@@ -73,7 +87,7 @@ const TinyBlocks = (() => {
     return !(plain(a) && (plain(b) || b.kind === 'fence' || (b.kind === 'list' && b.num == null)));
   }
   const newlines = s => s.split('\n').length - 1;
-  const between = (sep, a, b, moved) => newlines(sep) < 2 && (apart(a, b) || (moved && (a.kind === 'list') !== (b.kind === 'list'))) ? `\n${sep || '\n'}` : sep || '\n';
+  const between = (sep, a, b, moved) => b.kind === 'recend' ? '\n' : newlines(sep) < 2 && (apart(a, b) || (moved && (a.kind === 'list') !== (b.kind === 'list'))) ? `\n${sep || '\n'}` : sep || '\n';
 
   const lists = (a, b) => a?.kind === 'list' && b?.kind === 'list';
   /** `own` stood beside what's taken; `tight` stands between it and other items. */
@@ -89,12 +103,12 @@ const TinyBlocks = (() => {
   }
   function put(d, at, blocks, own, tight = own) {
     const a = d.list[at - 1], b = d.list[at], first = blocks[0], last = blocks[blocks.length - 1];
-    const gap = a && b ? d.seps[at - 1] : own;
+    const gap = b?.kind === 'recend' ? '\n\n' : a && b ? d.seps[at - 1] : own;
     const inner = blocks.map((x, i) => blocks[i + 1] ? x.sep : '');
     const into = lists(a, b), side = (x, y) => lists(x, y) && !into ? tight : between(gap, x, y, true);
     let above = a && side(a, first), below = b && side(last, b);
     // A blank line on one side only would look odd, except where it joins a list.
-    if (a && b && newlines(above) > newlines(below) && !lists(last, b)) below = above;
+    if (a && b && newlines(above) > newlines(below) && !lists(last, b) && b.kind !== 'recend') below = above;
     if (a && b && newlines(below) > newlines(above) && !lists(a, first)) above = below;
     inner[inner.length - 1] = b ? below : d.seps[at - 1] ?? '';
     if (a) d.seps[at - 1] = above;
@@ -124,8 +138,8 @@ const TinyBlocks = (() => {
     return { ...out, left, start, same };
   }
 
-  function remove(text, i) {
-    const d = parse(text), o = without(d, i, lastOf(d, i));
+  function remove(text, i, alone) {
+    const d = parse(text), o = without(d, i, alone ? i : lastOf(d, i));
     if (o.left.length && !o.same) renumber(o.left, o.start);
     return write(d);
   }
@@ -135,11 +149,14 @@ const TinyBlocks = (() => {
     const j = lastOf(d, i), item = d.list[i].kind === 'list', out = [];
     // Indented code right under a list would become part of it.
     const joins = (a, b) => a?.kind === 'list' && b?.kind === 'indented';
-    if (joins(d.list[i - 1], d.list[j + 1])) return [i];
+    if (d.list[i].kind === 'recend' || joins(d.list[i - 1], d.list[j + 1])) return [i];
     for (let at = 0; at <= d.list.length; at++) {
       if (at > i && at <= j) continue;
       const next = d.list[at];
       if (at !== i && at !== j + 1 && (joins(d.list[at - 1], d.list[i]) || joins(d.list[i], next))) continue;
+      // One recording doesn't go into another, and nothing goes into one that captured nothing.
+      const into = next && at !== i && at !== j + 1 && frameOf(d, at);
+      if (into && into[0] < at && (d.list[i].kind === 'recording' || into[1] === into[0] + 1)) continue;
       if (d.list[at - 1]?.open) continue; // nothing is after it as long as it isn't closed
       if (!item && next?.kind === 'list' && next.indent && at !== i) continue; // it would cut an item from its parent
       out.push(at);
@@ -200,7 +217,7 @@ const TinyBlocks = (() => {
     }
     return out;
   }
-  function removeAll(text, indexes) { return [...indexes].sort((a, b) => b - a).reduce(remove, text); }
+  function removeAll(text, indexes) { return [...indexes].sort((a, b) => b - a).reduce((t, i) => remove(t, i, true), text); }
 
   // ---- the handle ----
 
@@ -234,10 +251,31 @@ const TinyBlocks = (() => {
     const pos = v.lineBlockAtHeight(h).from;
     return blocks().list.findIndex(b => pos >= b.from && pos <= b.to);
   }
+  // The frame around a recording's block. It scrolls with the text, so it only follows changes to it.
+  const frame = document.createElement('div');
+  frame.id = 'rec-frame';
+  let framing = null;
+  /** A recording that captured nothing yet is only its bar. */
+  const framed = f => !!f && f[1] > f[0] + 1;
+  function outline(f) {
+    const v = view(), d = blocks();
+    framing = framed(f) ? d.list[f[0]].name : null;
+    frame.classList.toggle('on', !!framing);
+    if (!framing) return;
+    if (frame.parentElement !== v.dom) { v.dom.append(frame); sizes.disconnect(); sizes.observe(v.contentDOM); }
+    const top = v.dom.getBoundingClientRect().top;
+    frame.style.top = `${lineBox(d.list[f[0]].from).top - top - 5}px`;
+    frame.style.height = `${lineBox(d.list[f[1] - 1].to).bottom - lineBox(d.list[f[0]].from).top + 15}px`;
+  }
+  const sizes = new ResizeObserver(() => {
+    if (!framing || !view()) return;
+    const d = blocks(), i = d.list.findIndex(b => b.name === framing);
+    outline(i < 0 ? null : frameOf(d, i));
+  });
   function hide() { if (!drag && menu.hidden) { handle.hidden = true; on = null; } }
   function show(i) {
     const d = blocks(), b = d.list[i], v = view(), edge = v.contentDOM.getBoundingClientRect().left;
-    if (!b || b.open || live(b)) return hide();
+    if (!b || b.open || live(b) || b.kind === 'recend') return hide();
     const top = lineBox(b.from).top;
     let mid = top + 14, inset = 0;
     if (b.kind === 'recording') mid = top + 30;
@@ -251,19 +289,21 @@ const TinyBlocks = (() => {
     if (mid < area.top + 8 || mid > area.bottom - 8) return hide();
     on = i; onDoc = v.state.doc;
     handle.hidden = false;
-    const w = handle.offsetWidth;
-    handle.style.left = `${Math.max(area.left + 1, edge + inset - w - 4)}px`;
+    const w = handle.offsetWidth, out = framed(frameOf(d, i)) ? 10 : 0; // clear of the frame
+    handle.style.left = `${Math.max(area.left + 1, edge + inset - w - 4 - out)}px`;
     handle.style.top = `${mid - handle.offsetHeight / 2}px`;
   }
   document.addEventListener('pointermove', e => {
     if (drag || !menu.hidden || e.buttons) return;
     if (e.target === handle || handle.contains(e.target)) return;
-    if (!usable() || e.pointerType === 'touch' || !pane.contains(e.target)) return hide();
-    const i = at(e.clientY);
+    const over = !!state.note && !state.rawMode && !!view() && e.pointerType !== 'touch' && pane.contains(e.target);
+    const i = over ? at(e.clientY) : -1;
+    if (view()) outline(i < 0 ? null : frameOf(blocks(), i));
+    if (!over || !usable()) return hide();
     if (i < 0) return hide();
     if (i !== on || onDoc !== view().state.doc || handle.hidden) show(i);
   });
-  document.documentElement.addEventListener('pointerleave', hide);
+  document.documentElement.addEventListener('pointerleave', () => { if (!drag && view()) outline(null); hide(); });
   document.addEventListener('scroll', e => { if (e.target.contains?.(pane) || pane.contains(e.target)) { if (drag) aim(); else hide(); } }, true);
   document.addEventListener('keydown', e => {
     if (drag && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stop(false); } else if (!drag) hide();
@@ -320,6 +360,8 @@ const TinyBlocks = (() => {
     }
     drag.at = best.p;
     const stay = best.p >= i && best.p <= j + 1, src = boxOf(d, i, j);
+    const into = stay || best.p >= n ? null : frameOf(d, best.p);
+    outline(into && into[0] < best.p ? into : null); // it goes in there
     drag.line.hidden = stay;
     Object.assign(drag.line.style, { left: `${drag.left}px`, width: `${drag.width}px`, top: `${best.edge - 1.5}px` });
     Object.assign(drag.shade.style, { left: `${drag.left}px`, width: `${drag.width}px`, top: `${src.top}px`, height: `${src.bottom - src.top}px` });
@@ -335,6 +377,7 @@ const TinyBlocks = (() => {
     const g = drag;
     if (!g) return;
     drag = null;
+    outline(null);
     cancelAnimationFrame(g.frame);
     for (const el of [g.ghost, g.shade, g.line]) el.remove();
     document.body.classList.remove('block-dragging');
@@ -350,18 +393,20 @@ const TinyBlocks = (() => {
   async function openMenu(i) {
     const d = blocks(), b = d.list[i], doc = view().state.doc, note = state.note;
     if (!b) return;
-    const rec = b.kind === 'recording';
+    const rec = b.kind === 'recording', end = endOf(d, i);
     let found = null, words = [];
     if (rec) {
       found = await invoke('resolve_audio', { note: note.path, target: M.audioOf(b.text.split('\n')[0].trim()).ref }).catch(() => null);
       const path = b.link && await invoke('resolve_link', { target: b.link, from: note.path }).catch(() => null);
       const own = path && await invoke('read_note', { path }).catch(() => null);
-      if (own) words = wordsOf(d, i, own.raw);
+      if (end > i) words = d.list.slice(i + 1, end).map((_, k) => i + 1 + k);
+      else if (own) words = wordsOf(d, i, own.raw);
       if (state.note !== note || view().state.doc !== doc) return;
     }
     for (const el of menu.querySelectorAll('[data-action]')) el.hidden = {
       duplicate: rec, remove: rec, reveal: !found, 'remove-recording': !rec, 'remove-words': !words.length,
     }[el.dataset.action];
+    menu.querySelector('[data-action="remove-words"]').lastChild.data = end > i ? 'Remove recording and what’s in it' : 'Remove recording and its text';
     menu.querySelector('.menu-sep').hidden = rec && !found;
     menu.dataset.for = String(i);
     menu.pick = action => {
@@ -370,8 +415,8 @@ const TinyBlocks = (() => {
       if (action === 'duplicate') commit(duplicate(now, i));
       if (action === 'remove') commit(remove(now, i));
       if (action === 'reveal') invoke('reveal_recording', { file: found.file }).catch(err => notice(String(err), true));
-      if (action === 'remove-recording') removeRecording(b, found, [i]);
-      if (action === 'remove-words') removeRecording(b, found, [i, ...words]);
+      if (action === 'remove-recording') removeRecording(b, found, end > i ? [i, end] : [i]);
+      if (action === 'remove-words') removeRecording(b, found, end > i ? [i, ...words, end] : [i, ...words]);
     };
     const r = handle.getBoundingClientRect();
     placeFloating(menu, r.left, r.bottom + 4);
@@ -423,6 +468,6 @@ const TinyBlocks = (() => {
     return invoke('restore_recording', r).then(() => true, err => { removed.set(name, r); notice(String(err), true); return false; });
   }
 
-  return { parse, places, move, remove, duplicate, wordsOf, removeAll, restore, hide };
+  return { parse, places, frameOf, move, remove, duplicate, wordsOf, removeAll, restore, hide };
 })();
 window.TinyBlocks = TinyBlocks;

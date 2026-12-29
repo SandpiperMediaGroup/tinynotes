@@ -291,7 +291,7 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
     const menu = page.locator('.cm-insert-menu');
     await page.keyboard.type('/');
     await menu.waitFor();
-    assert.equal(await menu.locator('button').count(), 8);
+    assert.equal(await menu.locator('button').count(), 9);
     assert.equal(await menu.locator('button[aria-selected="true"]').textContent(), 'Table');
     await page.keyboard.type('che');
     assert.deepEqual(await menu.locator('button').allTextContents(), ['Checklist']);

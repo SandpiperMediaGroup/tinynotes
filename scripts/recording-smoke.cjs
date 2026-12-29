@@ -54,7 +54,7 @@ const files = {
     // The line is on its own after the caret's line; every other byte stays.
     await until(page, () => /Recordings\/Recording/.test(testState.files['Work/Plan.md'].raw));
     const text = await raw(page, 'Work/Plan.md');
-    const link = text.match(/!\[Recording \d{4}-\d\d-\d\d \d\d\.\d\d\]\((?:\.\.\/)?Recordings\/Recording%20\d{4}-\d\d-\d\d%20\d\d\.\d\d\.mp3\)/)?.[0];
+    const link = text.match(/!\[Recording \d{4}-\d\d-\d\d \d\d\.\d\d\]\((?:\.\.\/)?Recordings\/Recording%20\d{4}-\d\d-\d\d%20\d\d\.\d\d\.mp3\)\n<!-- \/recording -->/)?.[0];
     assert.ok(link, text);
     assert.equal(text.replace(`\n\n${link}\n\n`, ''), files['Work/Plan.md'].raw);
     assert.ok(text.includes(`Second line.\n\n${link}\n\n`));
@@ -110,7 +110,7 @@ const files = {
     await page.locator('#mic').click();
     await bar.waitFor();
     await until(page, () => (testState.files['Work/Plan.md'].raw.match(/!\[Recording/g) || []).length === 2);
-    assert.match(await raw(page, 'Work/Plan.md'), /\| 1 \| 2 \|\n\n!\[Recording [^\n]*\n\n+Last line\./);
+    assert.match(await raw(page, 'Work/Plan.md'), /\| 1 \| 2 \|\n\n!\[Recording [^\n]*\n<!-- \/recording -->\n\n+Last line\./);
     await say(page, { state: 'failed', error: 'Nothing was recorded.' });
     assert.ok(await page.locator('#notice').getByText('Nothing was recorded.').isVisible());
 
@@ -140,12 +140,12 @@ const files = {
       await page.locator('#editor').getByText('Second line.').click({ button: 'right' });
       assert.equal((await offers()).at(-1), 'record');
       await page.evaluate(() => testState.fire('menu', 'record-here'));
-      await until(page, () => /Second line\.\n\n!\[Recording [^\n]*\n\n\n\n\n?\| A/.test(testState.files['Work/Plan.md'].raw));
+      await until(page, () => /Second line\.\n\n!\[Recording [^\n]*\n<!-- \/recording -->\n\n\n\n\n?\| A/.test(testState.files['Work/Plan.md'].raw));
       assert.equal((await offers()).at(-1), 'stop');
       // Nothing was typed under it, so moving on leaves no extra blank lines.
       await page.locator('#editor').getByText('Last line.').click();
-      await until(page, () => /Second line\.\n\n!\[Recording [^\n]*\n\n\| A/.test(testState.files['Work/Plan.md'].raw));
-      assert.equal((await raw(page, 'Work/Plan.md')).replace(/!\[Recording [^\n]*\n\n/, ''), plan);
+      await until(page, () => /Second line\.\n\n!\[Recording [^\n]*\n<!-- \/recording -->\n\n\| A/.test(testState.files['Work/Plan.md'].raw));
+      assert.equal((await raw(page, 'Work/Plan.md')).replace(/!\[Recording [^\n]*\n<!-- \/recording -->\n\n/, ''), plan);
       await page.locator('#editor').getByText('First line.').click({ button: 'right' });
       await page.evaluate(() => testState.fire('menu', 'record-here'));
       assert.deepEqual(await page.evaluate(() => testState.controls), ['stop']);
@@ -162,7 +162,7 @@ const files = {
       await until(page, () => /\| 1 \| 2 \|\n\n!\[Recording /.test(testState.files['Work/Plan.md'].raw));
       // Opening another note tidies too.
       await row(page, 'Home').click();
-      await until(page, () => /\| 1 \| 2 \|\n\n!\[Recording [^\n]*\n\nLast line/.test(testState.files['Work/Plan.md'].raw));
+      await until(page, () => /\| 1 \| 2 \|\n\n!\[Recording [^\n]*\n<!-- \/recording -->\n\nLast line/.test(testState.files['Work/Plan.md'].raw));
       await page.context().close();
     }
 

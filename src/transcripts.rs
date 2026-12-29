@@ -227,12 +227,16 @@ fn waiting_shots<'a>(text: &'a str, end: usize, shots: &[Shot]) -> (usize, Vec<(
     (last, found)
 }
 
+/// Ends the block of a recording and what was captured during it (`REC_END` in ui/markdown.js).
+const END: &str = "<!-- /recording -->";
+
 fn newline(text: &str) -> &'static str { if text.contains("\r\n") { "\r\n" } else { "\n" } }
 
-/// `text` with `add` in place of what's between `from` and `to`, and a blank line after it.
+/// `text` with `add` in place of what's between `from` and `to`, and a blank line after it unless its block ends there.
 fn put(text: &str, from: usize, to: usize, mut add: String) -> String {
     let rest = &text[to..];
-    if !rest.split_inclusive('\n').nth(1).unwrap_or("").trim().is_empty() { add.push_str(newline(text)); }
+    let next = rest.split_inclusive('\n').nth(1).unwrap_or("").trim();
+    if !next.is_empty() && next != END { add.push_str(newline(text)); }
     format!("{}{add}{rest}", &text[..from])
 }
 
@@ -366,6 +370,12 @@ mod tests {
         let note = note.replace("![](attachments/S%202.png)\n\n", "").replace("![](attachments/S%204.png)\n\nTyped.", "Typed ![](attachments/S%204.png).");
         let new = insert(&note, "Work/attachments/R.mp3", "R transcript", &paragraphs(&said, &shots)).unwrap();
         assert_eq!(new, "Before.\n\n![R](attachments/R.mp3)\n\n[[R transcript|Transcript with timecodes]]\n\nOne.\n\n![](attachments/S%201.png)\n\nTwo.\n\nThree.\n\n![](attachments/S%203.png)\n\nTyped ![](attachments/S%204.png).\n");
+        // In a block of its own, everything stays in it, and what's typed after it stays out.
+        let mut note = format!("![R](attachments/R.mp3)\r\n{END}\r\n\r\nTyped.\r\n");
+        for i in 0..2 { note = with_shot(&note, "Work/attachments/R.mp3", &shots[..i], &format!("attachments/S%20{}.png", i + 1)); }
+        assert_eq!(note, format!("![R](attachments/R.mp3)\r\n\r\n![](attachments/S%201.png)\r\n\r\n![](attachments/S%202.png)\r\n{END}\r\n\r\nTyped.\r\n"));
+        let new = insert(&note, "Work/attachments/R.mp3", "R transcript", &paragraphs(&said, &shots[..2])).unwrap();
+        assert!(new.contains("timecodes]]\r\n\r\nOne.\r\n") && new.ends_with(&format!("\r\n\r\nThree.\r\n{END}\r\n\r\nTyped.\r\n")), "{new}");
         let own = timecoded("Work/A.md", "R transcript", "Work/attachments/R.mp3", &paragraphs(&said, &shots[..1]));
         assert!(own.ends_with("**0:00** One.\n\n**0:02** ![](../Work/attachments/S%201.png)\n\n**0:02** Two.  \n**0:06** Three.\n"), "{own}");
         assert_eq!(with_shot("Gone.\n", "R.mp3", &[], "attachments/S.png"), "Gone.\n\n![](attachments/S.png)\n");
