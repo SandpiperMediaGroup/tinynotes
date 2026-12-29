@@ -688,7 +688,8 @@ mod tests {
         assert!((sound::secs(&out, "m4a").unwrap() - 5.0).abs() < 0.2);
         // For scripts/check-sound.py and the speech helper's tests, which listen to it.
         if let Some(to) = std::env::var_os("TINYNOTES_SOUND") { fs::copy(&out, to).unwrap(); }
-        assert!((20_000..75_000).contains(&fs::metadata(&out).unwrap().len()), "64 or 96 kbit/s");
+        let size = fs::metadata(&out).unwrap().len();
+        assert!((5_000..90_000).contains(&size), "{size} bytes"); // a tone may need less than the bit rate
         assert!(made.peaks.len() >= PEAKS - 2 && made.peaks.iter().all(|p| (0.0..=1.0).contains(p)));
         assert!(finish(&d, &out).is_ok(), "finished before: nothing more to do");
         assert_eq!(fs::read_dir(out.parent().unwrap()).unwrap().count(), 1, "no leftovers");

@@ -362,11 +362,12 @@ mod tests {
     fn names_are_clean_and_new() {
         let root = library::tests::temp_library(&[("Work/A.md", "a")]);
         let (file, link) = free_name(&root, "Work/A.md", "Recording 2026-12-28 10:42/..").unwrap();
-        assert_eq!(file, "Recordings/Recording 2026-12-28 10-42-...m4a");
-        assert_eq!(link, "../Recordings/Recording%202026-12-28%2010-42-...m4a");
+        let kind = crate::sound::extension();
+        assert_eq!(file, format!("Recordings/Recording 2026-12-28 10-42-...{kind}"));
+        assert_eq!(link, format!("../Recordings/Recording%202026-12-28%2010-42-...{kind}"));
         fs::write(root.join("Recordings/R.mp3"), "x").unwrap();
-        assert_eq!(free_name(&root, "Work/A.md", "R").unwrap().0, "Recordings/R 2.m4a", "never the same name twice, whatever the kind");
-        assert_eq!(free_name(&root, "B.md", "New").unwrap().1, "Recordings/New.m4a");
+        assert_eq!(free_name(&root, "Work/A.md", "R").unwrap().0, format!("Recordings/R 2.{kind}"), "never the same name twice, whatever the kind");
+        assert_eq!(free_name(&root, "B.md", "New").unwrap().1, format!("Recordings/New.{kind}"));
     }
 
     #[test]
