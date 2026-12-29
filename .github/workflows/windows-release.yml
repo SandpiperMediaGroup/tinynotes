@@ -82,6 +82,7 @@ jobs:
           Copy-Item speech/bin/tinynotes-speech-x86_64-pc-windows-msvc.exe portable/tinynotes-speech.exe
           Copy-Item speech/bin/*.dll portable/
           Copy-Item LICENSE portable/LICENSE.txt
+          Copy-Item LICENSE-EXCEPTION.md, THIRD-PARTY-NOTICES.txt portable/
           @'
           TinyNotes for Windows x64
 

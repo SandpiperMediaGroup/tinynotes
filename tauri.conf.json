@@ -43,7 +43,12 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "resources": {
+      "LICENSE": "LICENSE.txt",
+      "LICENSE-EXCEPTION.md": "LICENSE-EXCEPTION.md",
+      "THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
+    }
   },
   "plugins": {
     "updater": {

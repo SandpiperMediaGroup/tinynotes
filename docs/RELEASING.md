@@ -17,6 +17,10 @@ Publish only the platforms actually built and verified. When a release omits a p
 link to its last available build in the notes and keep README download links accurate.
 Do not rename or reupload an older platform binary as a new version.
 
+`THIRD-PARTY-NOTICES.txt` credits everyone whose code is in the downloads. Run `python3 scripts/credits.py`
+after changing a dependency; CI fails when it's out of date. The Mac app and the Windows installer carry it
+through `bundle.resources` in `tauri.conf.json`, and the portable ZIP gets its own copy.
+
 ## Cutting a release
 
 1. Merge everything for the release into `main`, with the same version in `Cargo.toml`,
@@ -113,7 +117,7 @@ Without them, transcripts don't work on a PC that lacks that runtime.
 
 Use a separate target directory if the development app is running. The NSIS installer is under
 `target/x86_64-pc-windows-msvc/release/bundle/nsis`. Also offer a portable ZIP containing the
-release `tinynotes.exe`, `tinynotes-speech.exe` (transcripts; it must sit beside the app), the DLLs from `speech/bin`, the license, and brief installation/MCP instructions. The installer
+release `tinynotes.exe`, `tinynotes-speech.exe` (transcripts; it must sit beside the app), the DLLs from `speech/bin`, `LICENSE` (as `LICENSE.txt`), `LICENSE-EXCEPTION.md`, `THIRD-PARTY-NOTICES.txt`, and brief installation/MCP instructions. The installer
 downloads WebView2 when needed; portable users need the WebView2 runtime already installed.
 
 Inspect executable architecture and version, exercise MCP against the exact packaged binary

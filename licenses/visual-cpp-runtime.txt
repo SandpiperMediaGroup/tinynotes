@@ -1,0 +1,11 @@
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+These files are Microsoft's, unmodified, and are included so transcripts work on
+PCs without them. They are not open source and not under the TinyNotes license.
+Use of them is subject to the Microsoft Software License Terms for Microsoft
+Visual Studio: https://visualstudio.microsoft.com/license-terms/
+
+You may use them only as part of TinyNotes or under Microsoft's own terms. You
+may not modify them, or reverse engineer, decompile or disassemble them except
+where the law allows it despite this limitation. They come "as is", without any
+warranty from Microsoft.
