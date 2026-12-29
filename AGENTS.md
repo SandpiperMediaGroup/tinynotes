@@ -82,3 +82,4 @@ libayatana-appindicator3-dev libxdo-dev libasound2-dev`.
 - `ui/settings.html` keyboard shortcuts when you add one.
 - `ui/basics.html` when a basic workflow changes.
 - `docs/agent-setup.md` when MCP tools or setup change.
+- `THIRD-PARTY-NOTICES.txt` when a dependency changes: `python3 scripts/credits.py`. Something Cargo doesn't know about goes in that script.

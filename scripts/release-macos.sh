@@ -90,6 +90,9 @@ codesign -dv --verbose=4 "$APP" 2>&1 | grep -E '^(Identifier|Authority|TeamIdent
 archs=$(lipo -archs "$APP/Contents/MacOS/tinynotes")
 case "$archs" in *x86_64*arm64*|*arm64*x86_64*) echo "Architectures: $archs" ;; *) fail "expected a universal binary, got: $archs" ;; esac
 
+for f in LICENSE.txt LICENSE-EXCEPTION.md THIRD-PARTY-NOTICES.txt; do
+  [ -f "$APP/Contents/Resources/$f" ] || fail "$f is missing from the app"
+done
 "$APP/Contents/MacOS/tinynotes-speech" --check || [ "$(uname -m)" = x86_64 ] || fail "the speech helper does not start"
 
 step "MCP check against the packaged binary"

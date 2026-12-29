@@ -324,8 +324,11 @@ Copyright (c) 2026 Sandpiper Media Group.
 
 TinyNotes is licensed under the [GNU Affero General Public License v3.0](LICENSE)
 (AGPL-3.0-only). If you distribute TinyNotes, or a modified version, or run a modified version
-as a network service, you must make your source available under the same license.
+as a network service, you must make your source available under the same license. An
+[additional permission](LICENSE-EXCEPTION.md) covers the Microsoft Visual C++ runtime files in the Windows downloads.
 
 Transcripts are made with [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in the [ONNX version](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) by Ilya Stupakov. TinyNotes downloads it when you ask; it isn't part of this repository.
 
 `ui/vendor/codemirror.js` bundles [CodeMirror 6](https://codemirror.net) and [Lezer](https://lezer.codemirror.net), © Marijn Haverbeke and others, under the MIT license.
+
+Everyone else whose code is in TinyNotes, with their licenses: [open source credits](THIRD-PARTY-NOTICES.txt).

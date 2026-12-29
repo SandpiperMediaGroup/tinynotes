@@ -913,6 +913,7 @@ fn star_card_close() -> Res<()> {
 fn open_about_link(destination: &str) -> Res<()> {
     let url = match destination {
         "source" => "https://github.com/SandpiperMediaGroup/tinynotes",
+        "credits" => "https://github.com/SandpiperMediaGroup/tinynotes/blob/main/THIRD-PARTY-NOTICES.txt",
         "releases" => crate::updates::RELEASES_URL,
         "agent-setup" => "https://github.com/SandpiperMediaGroup/tinynotes/blob/main/docs/agent-setup.md",
         "feedback" => "https://github.com/SandpiperMediaGroup/tinynotes/issues/new",
