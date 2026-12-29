@@ -53,7 +53,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build the speech helper
         run: |
-          cargo build --release --locked --manifest-path speech/Cargo.toml --target x86_64-pc-windows-msvc --target-dir speech/target
+          cargo build --release --locked --config speech/.cargo/config.toml --manifest-path speech/Cargo.toml --target x86_64-pc-windows-msvc --target-dir speech/target
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force -Path speech/bin | Out-Null
           Copy-Item speech/target/x86_64-pc-windows-msvc/release/tinynotes-speech.exe speech/bin/tinynotes-speech-x86_64-pc-windows-msvc.exe

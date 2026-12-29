@@ -104,11 +104,14 @@ Run the checks described in the README. Build the committed version with the pin
 ```powershell
 $env:CARGO_BUILD_JOBS = '2'
 $env:CARGO_TARGET_DIR = Join-Path $PWD 'target'
-cargo build --release --locked --manifest-path speech/Cargo.toml --target x86_64-pc-windows-msvc --target-dir speech/target
+cargo build --release --locked --config speech/.cargo/config.toml --manifest-path speech/Cargo.toml --target x86_64-pc-windows-msvc --target-dir speech/target
 mkdir -Force speech/bin
 copy speech/target/x86_64-pc-windows-msvc/release/tinynotes-speech.exe speech/bin/tinynotes-speech-x86_64-pc-windows-msvc.exe
 npx --yes @tauri-apps/cli@2.12.4 build --ci --config tauri.speech.conf.json --bundles nsis --target x86_64-pc-windows-msvc -- --locked
 ```
+
+`--config` puts Microsoft's C++ runtime inside the speech helper. Without it, transcripts don't work on a PC
+that lacks that runtime.
 
 Use a separate target directory if the development app is running. The NSIS installer is under
 `target/x86_64-pc-windows-msvc/release/bundle/nsis`. Also offer a portable ZIP containing the

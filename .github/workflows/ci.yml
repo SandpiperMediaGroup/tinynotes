@@ -83,6 +83,11 @@ jobs:
           workspaces: speech
       - run: cargo test --locked
       - run: cargo run --locked -- --check
+      - name: Needs no Visual C++ runtime
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if grep -aoiE '(msvcp|vcruntime)[0-9_]*\.dll' target/debug/tinynotes-speech.exe | sort -u | grep .; then exit 1; fi
 
   ui:
     runs-on: ubuntu-24.04
