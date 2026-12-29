@@ -49,6 +49,59 @@ const sample = { topics: [], icons: {}, files: { 'A.md': { ago: 1000, raw: 'Hell
     await page.reload();
     assert.equal(await current(), 'appearance');
 
+    // Recording: the microphone, and the speech model's download.
+    await page.addInitScript(() => { testState.speech = { available: true, installed: false, name: 'Parakeet v3', size: 660163211, downloading: false, progress: 0, error: '' }; });
+    await page.reload();
+    await page.click('.settings-nav [data-section="recording"]');
+    await page.selectOption('#microphone', { label: 'Studio microphone' });
+    assert.deepEqual(await page.evaluate(() => testState.calls.find(c => c.cmd === 'set_microphone').a), { id: 'a' });
+    assert.equal(await page.textContent('#speech-status'), 'Parakeet v3, 660 MB');
+    // The hotkey: off, chosen, refused, turned off.
+    const hotkey = async want => { await page.waitForFunction(w => document.querySelector('#hotkey').textContent === w, want); };
+    await hotkey('Off');
+    await page.click('#hotkey-set');
+    await hotkey('Press the keys');
+    await page.keyboard.press('r');
+    await hotkey('Add Ctrl or Alt');
+    await page.keyboard.press('Control+Alt+r');
+    await hotkey('Ctrl + Alt + R');
+    assert.equal(await page.evaluate(() => testState.hotkey), 'Control+Alt+KeyR');
+    await page.evaluate(() => { testState.hotkeyError = 'Those keys can’t be used. Another app may have them.'; });
+    await page.click('#hotkey-set');
+    await page.keyboard.press('F9');
+    await page.getByText('Another app may have them.').waitFor();
+    await hotkey('Ctrl + Alt + R');
+    await page.evaluate(() => { testState.hotkeyError = null; });
+    await page.click('#hotkey-set');
+    await page.keyboard.press('Escape');
+    await hotkey('Ctrl + Alt + R');
+    assert.equal(await page.evaluate(() => testState.calls.some(c => c.cmd === 'close_settings')), false, 'Escape only ends the choosing');
+    // The snipper's keys, on their own.
+    await page.click('#snip-hotkey-set');
+    await page.keyboard.press('Control+Alt+s');
+    await page.waitForFunction(() => document.querySelector('#snip-hotkey').textContent === 'Ctrl + Alt + S');
+    assert.deepEqual(await page.evaluate(() => [testState.hotkey, testState.snipKeys]), ['Control+Alt+KeyR', 'Control+Alt+KeyS']);
+    await hotkey('Ctrl + Alt + R');
+    await page.click('#hotkey-off');
+    await hotkey('Off');
+    assert.equal(await page.textContent('#snip-hotkey'), 'Ctrl + Alt + S');
+    await page.click('#speech-locate');
+    await page.getByText('Parakeet v3, from “parakeet-v3-int8”').waitFor();
+    assert.equal(await page.textContent('#speech-action'), 'Stop using');
+    assert.equal(await page.isVisible('#speech-locate'), false);
+    await page.evaluate(() => testState.fire('speech', Object.assign(testState.speech, { installed: false, located: null })));
+    await page.click('#speech-action');
+    const speech = s => page.evaluate(s => testState.fire('speech', Object.assign(testState.speech, s)), s);
+    await speech({ downloading: true, progress: .5 });
+    assert.equal(await page.textContent('#speech-status'), 'Downloading, 50%');
+    assert.equal(await page.textContent('#speech-action'), 'Cancel');
+    await speech({ downloading: false, installed: true });
+    assert.equal(await page.textContent('#speech-action'), 'Remove');
+    await page.screenshot({ path: path.join(out, 'recording.png') });
+    await speech({ available: false });
+    assert.equal(await page.isVisible('#speech-action'), false);
+    await page.click('.settings-nav [data-section="appearance"]');
+
     // The menus open Settings at a section; updates opens About.
     await page.goto('about:blank');
     await page.goto(url + '#updates');

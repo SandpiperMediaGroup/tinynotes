@@ -21,13 +21,62 @@ jobs:
       - name: Install Tauri system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test
       - run: cargo build
       - name: MCP smoke test
         run: python3 scripts/mcp-smoke.py target/debug/tinynotes
+
+  # Recording talks to a process of its own over a socket, and sockets differ between systems.
+  recorder:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked recorder
+      # Clips use each system's own encoder. The runners have a screen, and macOS lets them record it.
+      - name: Encode and record a clip
+        shell: bash
+        env:
+          TINYNOTES_CLIPS: ${{ github.workspace }}/target/clips
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then # its desktop is black, which would look like a clip of nothing
+            swiftc scripts/colors.swift -o "$RUNNER_TEMP/colors"
+            "$RUNNER_TEMP/colors" & sleep 3
+          fi
+          cargo test --locked film -- --include-ignored --nocapture
+          python3 -m pip install --quiet --break-system-packages imageio-ffmpeg || python -m pip install --quiet imageio-ffmpeg
+          python3 scripts/check-clips.py --screen || python scripts/check-clips.py --screen
+
+  # The speech helper, on the systems it ships on: its engine is a prebuilt library for each.
+  speech:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: speech
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: speech
+      - run: cargo test --locked
+      - run: cargo run --locked -- --check
 
   ui:
     runs-on: ubuntu-24.04
@@ -45,8 +94,20 @@ jobs:
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/ui-smoke.cjs
       - name: CodeMirror engine smoke test
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/cm-smoke.cjs
+      - name: Main window smoke test
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/window-smoke.cjs
+      - name: Going from note to note smoke test
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/flow-smoke.cjs
+      - name: Rich text typing smoke test
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/rich-smoke.cjs
       - name: Images smoke test
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/images-smoke.cjs
+      - name: Voice notes smoke test
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/recording-smoke.cjs
+      - name: Moving and removing blocks smoke test
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/blocks-smoke.cjs
+      - name: Recording bar and screenshot picker smoke test
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/capture-smoke.cjs
       - name: Panes and narrow layout smoke test
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/tinynotes-ui/node_modules/playwright" node scripts/panes-smoke.cjs
       - name: Saving smoke test
@@ -61,4 +122,7 @@ jobs:
             artifacts/cm-smoke/
             artifacts/panes-smoke/
             artifacts/images-smoke/
+            artifacts/recording-smoke/
+            artifacts/capture-smoke/
+            artifacts/blocks-smoke/
           retention-days: 14

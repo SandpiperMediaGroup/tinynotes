@@ -77,6 +77,7 @@
       <span id="scroll-title" data-tauri-drag-region="deep" aria-hidden="true"></span>
       <span class="spacer" data-tauri-drag-region="deep"></span>
       <div class="note-tools">
+        <button id="mic" class="icon" aria-label="Record"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg><span id="mic-time" hidden></span></button>
         <button id="star-toggle" class="icon" aria-pressed="false" aria-label="Star"><svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></button>
       <div class="menu-wrap">
         <button id="note-actions" class="icon" aria-label="Note actions" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
@@ -108,7 +109,7 @@
   <p id="notice" role="status" hidden></p>
   <div id="workspace">
     <aside id="sidebar" aria-label="Navigation">
-      <button id="create-new" class="create-new"><span class="create-dot" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span>New note</span></button>
+      <button id="create-new" class="create-new"><span class="create-icon" aria-hidden="true"><svg class="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><svg class="mark" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h8"/></svg></span><span>New note</span></button>
       <nav id="primary-nav" aria-label="Views"></nav>
       <div class="menu-sep"></div>
       <div class="sidebar-heading"><span>Topics</span><button id="add-topic" class="icon" aria-label="New topic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
@@ -141,7 +142,7 @@
           <div id="compare" hidden><p class="compare-label">The other version. Highlighted lines aren’t in yours.</p><pre id="compare-text"></pre></div>
         </div>
         <div id="editor" class="editor"></div>
-        <textarea id="raw" hidden spellcheck="false" aria-label="Markdown"></textarea>
+        <div id="raw-box" hidden><pre id="raw-marks" aria-hidden="true"></pre><textarea id="raw" hidden spellcheck="false" aria-label="Markdown"></textarea></div>
         <section id="backlinks" aria-label="Linked mentions"></section>
       </article>
       <div id="no-note" hidden><p>Select a note, or press <kbd>⌘N</kbd> to write one.</p></div>
@@ -184,6 +185,14 @@
     <div class="menu-label">Topic icon</div>
     <div id="topic-icon-options" role="group" aria-label="Topic symbols"></div>
   </div>
+  <div id="block-menu" class="menu floating" role="menu" aria-label="Block actions" hidden>
+    <button data-action="reveal" role="menuitem"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h4l2 2.5h6a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>Show in folder</button>
+    <button data-action="duplicate" role="menuitem"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15V7a2 2 0 0 1 2-2h8"/></svg>Duplicate</button>
+    <div class="menu-sep"></div>
+    <button data-action="remove" role="menuitem" class="danger"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>Remove</button>
+    <button data-action="remove-recording" role="menuitem" class="danger"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>Remove recording</button>
+    <button data-action="remove-words" role="menuitem" class="danger"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>Remove recording and its text</button>
+  </div>
   <div id="row-menu" class="menu floating" role="menu" aria-label="Note actions" hidden>
     <button data-action="sticky" role="menuitem">Open as sticky note</button>
     <button data-action="copy-note" role="menuitem">Copy note</button>
@@ -211,7 +220,12 @@
 <script src="markdown.js"></script>
 <script src="clipboard.js"></script>
 <script src="vendor/codemirror.js"></script>
+<script src="cm-rich.js"></script>
 <script src="cm-editor.js"></script>
+<script src="star-card.js"></script>
 <script src="app.js"></script>
+<script src="recorder-bar.js"></script>
+<script src="recorder.js"></script>
+<script src="blocks.js"></script>
 </body>
 </html>

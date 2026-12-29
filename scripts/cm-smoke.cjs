@@ -276,9 +276,9 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
     assert.ok(await page.evaluate(() => document.activeElement?.closest('.cm-content') != null), 'editor focused after clicking below');
     await page.keyboard.type('Tail');
     await page.waitForFunction(() => testState.files['Projects/Website refresh/Redirect map.md'].raw.trimEnd().endsWith('Tail'), null, { timeout: 4000 });
-    // Clicking the margin beside a line puts the caret on that line.
+    // Clicking the margin beside a line, left of its handle, puts the caret on that line.
     const box = await lineOf(page, 'Old blog paths').boundingBox();
-    await page.mouse.click(box.x - 20, box.y + box.height / 2);
+    await page.mouse.click(box.x - 32, box.y + box.height / 2);
     await lineEnd(page);
     await page.keyboard.type('!');
     await page.waitForFunction(() => testState.files['Projects/Website refresh/Redirect map.md'].raw.includes('/journal.!'), null, { timeout: 4000 });
@@ -291,7 +291,7 @@ const lineEnd = async page => { for (let i = 0; i < 4; i++) await page.keyboard.
     const menu = page.locator('.cm-insert-menu');
     await page.keyboard.type('/');
     await menu.waitFor();
-    assert.equal(await menu.locator('button').count(), 8);
+    assert.equal(await menu.locator('button').count(), 9);
     assert.equal(await menu.locator('button[aria-selected="true"]').textContent(), 'Table');
     await page.keyboard.type('che');
     assert.deepEqual(await menu.locator('button').allTextContents(), ['Checklist']);

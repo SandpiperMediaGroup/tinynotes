@@ -18,6 +18,7 @@
       <nav id="settings-nav" class="settings-nav" aria-label="Settings sections">
         <button type="button" class="nav-row" data-section="folder" aria-controls="folder-page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h7l2 2h9v11H3z"/></svg></span><span class="label">Notes folder</span></button>
         <button type="button" class="nav-row" data-section="general" aria-controls="general-page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg></span><span class="label">General</span></button>
+        <button type="button" class="nav-row" data-section="recording" aria-controls="recording-page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg></span><span class="label">Recording</span></button>
         <button type="button" class="nav-row" data-section="appearance" aria-controls="appearance-page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></span><span class="label">Appearance</span></button>
         <button type="button" class="nav-row" data-section="shortcuts" aria-controls="shortcuts-page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M7 15h10"/></svg></span><span class="label">Keyboard shortcuts</span></button>
         <button type="button" class="nav-row" data-section="agents" aria-controls="agents-page"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c.6 4.5 2.5 6.4 7 7-4.5.6-6.4 2.5-7 7-.6-4.5-2.5-6.4-7-7 4.5-.6 6.4-2.5 7-7z"/></svg></span><span class="label">Agents</span></button>
@@ -34,6 +35,14 @@
         <h2 id="general-heading">General</h2>
         <label class="sidebar-setting" id="show-tray-setting"><input type="checkbox" id="show-tray"> Show icon in the system tray</label>
         <label class="sidebar-setting"><input type="checkbox" id="open-at-start"> Open the main window at startup</label>
+      </section>
+      <section id="recording-page" class="settings-page" aria-labelledby="recording-heading" hidden>
+        <h2 id="recording-heading">Recording</h2>
+        <div class="setting-row settings-actions"><label for="microphone">Microphone</label><select id="microphone"><option value="">System default</option></select></div>
+        <div class="setting-row settings-actions"><span>Speech model</span><span id="speech-status" class="setting-value" role="status"></span><button id="speech-locate" hidden>Locate…</button><button id="speech-action" hidden></button></div>
+        <div class="setting-row settings-actions"><span>Record from any app</span><span id="hotkey" class="setting-value" role="status"></span><button id="hotkey-set">Choose keys</button><button id="hotkey-off" hidden>Turn off</button></div>
+        <div class="setting-row settings-actions"><span>Snip while recording</span><span id="snip-hotkey" class="setting-value" role="status"></span><button id="snip-hotkey-set">Choose keys</button><button id="snip-hotkey-off" hidden>Turn off</button></div>
+        <p id="recording-error" role="alert" hidden></p>
       </section>
       <section id="appearance-page" class="settings-page" aria-labelledby="appearance-heading" hidden>
         <h2 id="appearance-heading">Appearance</h2>
@@ -55,6 +64,7 @@
           <h3>Getting around</h3>
           <dl class="shortcut-list">
             <div><dt>Search every note</dt><dd><kbd data-key="primary">⌘</kbd><kbd>K</kbd></dd></div>
+            <div><dt>Find in the open note</dt><dd><kbd data-key="primary">⌘</kbd><kbd>F</kbd></dd></div>
             <div><dt>New note (in a sticky note, a new sticky note beside it)</dt><dd><kbd data-key="primary">⌘</kbd><kbd>N</kbd></dd></div>
             <div><dt>New topic</dt><dd><kbd data-key="primary">⌘</kbd><kbd>Shift</kbd><kbd>N</kbd></dd></div>
             <div><dt>All Notes, Starred, From Agents</dt><dd><kbd data-key="primary">⌘</kbd><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dd></div>
@@ -66,6 +76,7 @@
             <div><dt>Next editing style</dt><dd><kbd data-key="primary">⌘</kbd><kbd>/</kbd></dd></div>
             <div><dt>Bigger, smaller or default text</dt><dd><kbd data-key="primary">⌘</kbd><kbd>=</kbd><kbd>-</kbd><kbd>0</kbd></dd></div>
             <div><dt>Next or previous result</dt><dd><kbd>↓</kbd><span>or</span><kbd>↑</kbd></dd></div>
+            <div><dt>Write in the selected note</dt><dd><kbd>Enter</kbd></dd></div>
             <div><dt>Next control</dt><dd><kbd>Tab</kbd></dd></div>
             <div><dt>Previous control</dt><dd><kbd>Shift</kbd><kbd>Tab</kbd></dd></div>
             <div><dt>Show Markdown</dt><dd><kbd data-key="primary">⌘</kbd><kbd>Shift</kbd><kbd>M</kbd></dd></div>

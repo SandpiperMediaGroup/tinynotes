@@ -72,7 +72,7 @@ function installMock(sample) {
     const folder = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
     const topics = saved.organize === 'folders' && folder && !t.some(x => x.toLowerCase() === folder.toLowerCase()) ? [...t, folder] : t;
     return { path: p, title: prop(f.raw, 'title') || stem(p), preview: body.split('\n').find(l => l.trim() && !l.startsWith('#'))?.replace(/\[\[|\]\]/g, '') || '',
-      topics, ownTopics: t, tags: [], starred: prop(f.raw, 'starred') === 'true', color: ['yellow', 'green', 'pink', 'purple', 'blue', 'gray'].includes(prop(f.raw, 'color')) ? prop(f.raw, 'color') : '', agent: prop(f.raw, 'agent') || '', modified: f.m };
+      topics, ownTopics: t, tags: [], starred: prop(f.raw, 'starred') === 'true', color: ['yellow', 'green', 'pink', 'purple', 'blue', 'gray'].includes(prop(f.raw, 'color')) ? prop(f.raw, 'color') : '', agent: prop(f.raw, 'agent') || '', transcript: prop(f.raw, 'transcript') === 'true', modified: f.m };
   };
   const rev = raw => { let h = 0; for (const c of raw) h = (Math.imul(h, 31) + c.codePointAt(0)) >>> 0; return `${h}-${raw.length}`; };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -98,7 +98,7 @@ function installMock(sample) {
   window.testState = { files, saved, calls: [], emit: () => listeners['notes-changed']?.(), menu: id => listeners.menu?.({ payload: id }), fire: (e, payload) => listeners[e]?.({ payload }) };
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { window.testClipboard = t; } } });
   window.__TAURI__ = {
-    event: { listen: async (e, cb) => { listeners[e] = cb; } },
+    event: { listen: async (e, cb) => { listeners[e] = cb; }, emit: async (e, payload) => listeners[e]?.({ payload }) },
     core: { invoke: async (cmd, a = {}) => {
       testState.calls.push({ cmd, a });
       switch (cmd) {
@@ -108,6 +108,25 @@ function installMock(sample) {
         case 'reveal_note': case 'open_note_file': case 'new_sticky': case 'close_note': case 'drag_note': return null;
         case 'resolve_image': return /missing/.test(a.target) ? null : 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120" fill="#7aa6c2"/><text x="20" y="66" font-size="20" fill="white">' + a.target.replace(/[<&>]/g, '') + '</text></svg>');
         case 'save_image': { testState.images = (testState.images || []).concat(a.name); return 'attachments/' + encodeURIComponent(a.name).replace(/%2F/g, '/'); }
+        // A recording runs as long as the test says: fire('recording', {...}) is the recorder talking.
+        case 'start_recording':
+          if (testState.micError) throw testState.micError;
+          testState.recording = { note: a.note, library: a.library, file: `Recordings/${a.name}.mp3`, state: 'recording', t: 0, level: 0, silent: false, error: '' };
+          return { ...testState.recording, link: `${'../'.repeat(a.note.split('/').length - 1)}Recordings/${a.name.replace(/ /g, '%20')}.mp3` };
+        case 'recording_state': return testState.recording || null;
+        case 'control_recording': testState.controls = (testState.controls || []).concat(a.action); return null;
+        case 'resolve_audio': return testState.audio?.[decodeURIComponent(a.target).split('/').pop()] || null;
+        case 'resolve_clip': return testState.clips?.[decodeURIComponent(a.target).split('/').pop()] || null;
+        case 'record_clip': case 'stop_clip': return null;
+        case 'speech_state': return testState.speech || null;
+        case 'record_hotkey': return testState.hotkey || null;
+        case 'set_record_hotkey': if (testState.hotkeyError) throw testState.hotkeyError; testState.hotkey = a.keys; return null;
+        case 'snip_hotkey': return testState.snipKeys || null;
+        case 'set_snip_hotkey': if (testState.hotkeyError) throw testState.hotkeyError; testState.snipKeys = a.keys; return null;
+        case 'snip': if (testState.shotError) throw testState.shotError; return null;
+        case 'pick_ready': case 'cancel_screenshot': case 'finish_screenshot': case 'show_main': case 'download_model': case 'cancel_download': case 'remove_model': case 'transcribe': case 'set_microphone': return null;
+        case 'locate_model': if (testState.locateError) throw testState.locateError; testState.fire('speech', Object.assign(testState.speech, { installed: true, located: 'parakeet-v3-int8' })); return true;
+        case 'microphones': return { chosen: null, all: [{ id: 'a', name: 'Studio microphone' }] };
         case 'copy_rich': testState.rich = { html: a.html, text: a.text }; return null;
         case 'image_data': return /missing/.test(a.target) ? null : 'data:image/png;base64,iVBORw0KGgo=';
         case 'get_open_at_start': return testState.openAtStart ?? true;
@@ -158,7 +177,27 @@ function installMock(sample) {
         case 'set_note_topics': setProp(a.path, 'topics', a.topics.length ? `[${a.topics.join(', ')}]` : null); return { path: a.path, modified: files[a.path].m };
         case 'set_color': setProp(a.path, 'color', a.color || null); return { path: a.path, modified: files[a.path].m };
         case 'set_starred': setProp(a.path, 'starred', a.starred ? 'true' : null); return { path: a.path, modified: files[a.path].m };
-        case 'trash_note': delete files[a.path]; return null;
+        case 'trash_note': (testState.trash = testState.trash || {})[a.path] = files[a.path]; delete files[a.path]; return a.path;
+        // Like library.rs `trash_recording`: both stay while a note still has it.
+        case 'remove_recording': {
+          const name = a.file.split('/').pop(), own = Object.keys(files).find(p => stem(p) === name.replace(/\.[^.]*$/, '') + ' transcript');
+          if (Object.entries(files).some(([p, f]) => p !== own && decodeURIComponent(f.raw.replace(/%(?![0-9a-f]{2})/gi, '%25')).includes(name + ')'))) return [];
+          const out = [{ trashed: a.file, path: a.file }];
+          (testState.bin = testState.bin || {})[name] = testState.audio[name]; delete testState.audio[name];
+          if (own) { (testState.trash = testState.trash || {})[own] = files[own]; delete files[own]; out.push({ trashed: own, path: own }); }
+          return out;
+        }
+        case 'restore_recording':
+          for (const t of a.items) { const n = t.path.split('/').pop(); if (testState.bin[n]) { testState.audio[n] = testState.bin[n]; delete testState.bin[n]; } else { files[t.path] = testState.trash[t.trashed]; } }
+          return null;
+        case 'reveal_recording': return null;
+        case 'untrash_note': files[a.path] = testState.trash[a.trashed]; delete testState.trash[a.trashed]; return a.path;
+        // Like library.rs `discard_empty`.
+        case 'discard_note': {
+          const f = files[a.path];
+          if (!f || rev(f.raw) !== a.revision || !/^Untitled( \d+)?$/.test(stem(a.path)) || split(f.raw).body.trim() || props(f.raw).some(([k]) => k !== 'topics')) return false;
+          delete files[a.path]; return true;
+        }
         case 'create_topic': saved.topics.push(a.name); return topicList();
         case 'rename_topic': case 'remove_topic': return topicList();
         case 'set_topic_icon': if (a.icon) saved.icons[a.name.toLowerCase()] = a.icon; else delete saved.icons[a.name.toLowerCase()]; return topicList();

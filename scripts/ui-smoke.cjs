@@ -247,10 +247,11 @@ fs.mkdirSync(out, { recursive: true });
     assert.equal(createNewBefore[7], 'pointer');
     await page.hover('#create-new');
     assert.deepEqual(await createNewLook(), createNewBefore);
-    // A press shrinks it a touch, like the apps' other buttons; the + doesn't turn.
+    // Pointing at it fades the + into the app's own mark.
+    await page.waitForFunction(() => ['.plus', '.mark'].map(c => getComputedStyle(document.querySelector('#create-new ' + c)).opacity).join() === '0,1');
+    // A press shrinks it a touch, like the apps' other buttons.
     await page.mouse.down();
     await page.waitForFunction(() => getComputedStyle(document.getElementById('create-new')).scale === '0.97');
-    assert.equal(await page.locator('#create-new .create-dot').evaluate(el => getComputedStyle(el).transform), 'none');
     await page.mouse.up();
 
     await page.waitForFunction(() => document.activeElement.id === 'title');

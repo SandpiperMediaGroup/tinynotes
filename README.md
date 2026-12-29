@@ -34,7 +34,8 @@ Download from the [latest release](https://github.com/SandpiperMediaGroup/tinyno
 **Applications** before launching it. A ZIP download is also available. Both the app and DMG are
 Developer ID signed, notarized by Apple, and carry their notarization tickets.
 
-**Windows x64:** downloads are coming soon. Until then, build it from source.
+**Windows x64:** run the setup file, or extract the portable ZIP and run `tinynotes.exe`. The Windows
+downloads aren't signed, so Windows may ask before opening them.
 
 Or [build it from source](#build). Release maintainers can follow [the release guide](docs/RELEASING.md).
 
@@ -98,6 +99,10 @@ sticky note's corner to set it back to the default size.
 **Pasting into Rich text** keeps headings, lists, links, bold and italic from web pages and Word as
 Markdown. Note titles stay plain text.
 
+After you've used TinyNotes for a few days, a small card in the corner asks once whether you'd like to star it
+on GitHub. **Later** brings it back one more time; starring or closing it means it never comes back.
+What it remembers stays on your computer.
+
 **Copying keeps formatting.** Copy text, pick **Copy note** in a sticky note's **⋯**, or use **Copy Note**
 (⇧⌘C) and it pastes into OneNote, Word, Outlook or email as formatted text: headings, lists,
 checklists (☐ ☑), tables, links and images. Plain-text places get the Markdown.
@@ -125,11 +130,40 @@ sticky notes moves into a OneNote page in one paste.
 - **The sidebar button** at the left of the header hides the sidebar, then the note list, for just the
   note (⌘\\ steps through). Drag a column's edge to resize it. In a narrower window the same button opens
   the sidebar over the list, and below that the window shows the list or the note.
+- **Voice notes**: the microphone at the top of a note records into it, where the caret is, and so does
+  **Record here** in the right-click menu, where you clicked. Pause for as
+  long as you like, keep typing, or open other notes meanwhile. When you stop, the recording plays right
+  there, and it's an ordinary MP3 (about 30 MB an hour) in the `Recordings/` folder of
+  your notes folder. If TinyNotes or the computer stops while recording, what was said until then is in the note the next
+  time you open it.
+- **Screenshots and clips while recording**: when another app is in front, a small bar floats over it with the time,
+  Pause, a snip button and Stop, and never takes the keyboard from it. Snip: draw a frame, or click for the
+  whole screen, choose Screenshot or Clip, then Start. A screenshot goes into the note, and once there's a
+  transcript it moves to where you were talking about it. Under **Settings › Recording** you can choose keys
+  that start and stop a recording from any app, and keys that snip. The snip keys only work while recording.
+  macOS asks for Screen Recording permission the first time. On Linux, snipping and the keys need X11.
+- **Clips** record the frame while you talk and use the app in it. Only a red line shows around it. Stop clip
+  ends it and the recording goes on. The clip goes into the note as an
+  MP4 file, and playing it there plays what you said meanwhile. Pausing pauses both. Clips need macOS 12.3
+  or newer, and on Linux `ffmpeg`.
+- **One block**: a recording, its screenshots, clips and words belong together. Point at them to see a frame
+  around them, and drag or remove all of it with the handle beside the playbar.
+- **Transcripts**: under a recording, TinyNotes offers to write down what was said. That needs a speech
+  model, a 660 MB download you do once, and then it all happens on your computer: the recording is never
+  sent anywhere. If you have Parakeet v3 already, from Handy for example, **Locate…** uses that folder. The text goes into the note in paragraphs, with a link to a transcript that has a time
+  on every sentence. Click a time to listen from there. Those transcripts are notes in `Recordings/`,
+  under the topic Recordings: search finds them and notes can link to them, but they stay out of All Notes. The microphone and the
+  model are in **Settings › Recording**. Not available on Intel Macs, or before macOS 13.4.
+- **Move and remove blocks**: point at a paragraph, list item, table, image or recording and a handle appears
+  beside it. Drag it to move the block, with whatever is nested under a list item. Click it to duplicate or
+  remove the block. Removing a recording moves its audio and transcript to `.trash/` in your notes folder,
+  unless another note still uses them, and keeps the words in the note or takes them along, as you choose.
 - **Images** in your notes show inline, both `![[photo.png]]` and `![alt](photo.png)`, found the way
   Obsidian finds them. Paste or drop an image into a note to save it in an `attachments/` folder next to
   the note. An image from the web shows as a button until you click it, so opening a note never
   contacts another site.
-- **New note** at the top of the sidebar starts a note, in the open topic when you're in one.
+- **New note** at the top of the sidebar starts a note, in the open topic when you're in one. A new note
+  you leave without a title or text goes away on its own.
 - **Double-click** empty space in the note list to start a note, or in the sidebar to add a topic.
 - **Topics** live in the sidebar. A topic shows its own notes plus its subtopics' notes. Clicking a topic
   opens it and shows its subtopics; click it again to fold them. Hover a topic to swap its icon for a
@@ -155,20 +189,22 @@ sticky notes moves into a OneNote page in one paste.
   or moves it to the trash. Wide width is one switch for the whole app: when it's on, every note fills
   the pane; when it's off, every note keeps the regular reading width.
 - **⌘K** (Ctrl+K on Windows) searches every note as you type: all words must match, titles rank first,
-  and arrow keys plus Enter open a result. If no note has that exact title, a **Create** row at the end
+  accents don't matter, and arrow keys plus Enter open a result. If no note has that exact title, a **Create** row at the end
   of the results makes one.
 - **Write** with Markdown shortcuts: type `#`, `-`, `1.`, `[]` or `>` and a space at the start of a
   line. ⌘B, ⌘I, ⌘E and ⌘K format the selection. Link notes with `[[double brackets]]`: typing `[[`
-  opens a list of matching notes. **Linked mentions** at the bottom of a note shows every note that
+  opens a list of matching notes. Click a link to open its note; when there isn't one yet, TinyNotes
+  offers to create it. **Linked mentions** at the bottom of a note shows every note that
   links to it, and the bottom corner shows its backlinks, words and characters.
-- **Find in note** in the ⋯ menu (or Edit › Find in Note…) marks every match in the open note and can
+- **Find in note** (⌘F, or Ctrl+F on Windows) marks every match in the open note and can
   replace one or all of them.
 - **All commands** (Edit › All Commands…, or the menu button on Windows and Linux) lists every action
   in one searchable list.
 - **The title** is the file name. Renaming a note renames the file, unless other notes link to it or
   the file already sets a `title:` property; then TinyNotes writes the property instead.
 - **⋯** shows the note's properties (hidden by default), reveals it in its folder, or moves it to
-  `.trash/` in your notes folder.
+  `.trash/` in your notes folder. **Undo** brings it back.
+- **Going back to a note** returns to where you were in it, with its undo history.
 - **The editor** is CodeMirror, drawn to look like rich text. It edits the Markdown text itself, so
   anything you don't touch is saved byte-for-byte.
 - **Settings** opens in its own window (⌘, on Mac; Ctrl+, elsewhere). Pick a section in its sidebar;
@@ -242,7 +278,7 @@ settings folder. See [the library format](specs/001-notes-app/contracts/library-
 
 Needs [Rust](https://rustup.rs) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
 for your operating system (on Linux: `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
-libayatana-appindicator3-dev libxdo-dev`).
+libayatana-appindicator3-dev libxdo-dev libasound2-dev`).
 
 ```bash
 cargo build --release
@@ -261,9 +297,11 @@ existing install. `TINYNOTES_DATA_DIR` and `TINYNOTES_LIBRARY` override the sett
 folder for isolated checks, and `TINYNOTES_NO_LAUNCH=1` stops MCP from starting the app.
 
 `node scripts/panes-smoke.cjs` checks hiding and resizing the sidebar and list and the narrow layouts.
-`node scripts/cm-smoke.cjs` checks the editor and its editing styles. `node scripts/touches-smoke.cjs`
+`node scripts/cm-smoke.cjs` checks the editor and its editing styles, and `node scripts/rich-smoke.cjs`
+checks typing, deleting and formatting in Rich text. `node scripts/touches-smoke.cjs`
 checks the `[[` list, find and replace in a note, the word count, all commands, and creating a note
-from search. CodeMirror is
+from search, and `node scripts/flow-smoke.cjs` checks links, new notes, trash and going back to a
+note. CodeMirror is
 bundled into `ui/vendor/codemirror.js`, committed so the app needs no build step; after changing
 `ui-src/codemirror-entry.js` or the versions in `package.json`, run `npm install` and
 `npm run build:codemirror`.
@@ -287,5 +325,7 @@ Copyright (c) 2026 Sandpiper Media Group.
 TinyNotes is licensed under the [GNU Affero General Public License v3.0](LICENSE)
 (AGPL-3.0-only). If you distribute TinyNotes, or a modified version, or run a modified version
 as a network service, you must make your source available under the same license.
+
+Transcripts are made with [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in the [ONNX version](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) by Ilya Stupakov. TinyNotes downloads it when you ask; it isn't part of this repository.
 
 `ui/vendor/codemirror.js` bundles [CodeMirror 6](https://codemirror.net) and [Lezer](https://lezer.codemirror.net), © Marijn Haverbeke and others, under the MIT license.

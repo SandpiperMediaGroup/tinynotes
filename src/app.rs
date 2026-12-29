@@ -15,7 +15,10 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
+/// Everything is saved: the next quit goes through.
 static QUIT_FLUSHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A quit is saving, or asking what to do. Quitting again meanwhile changes nothing.
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 // ---- saving before windows go away ----
 // Quitting, closing a sticky note, stacking one onto another and switching folders all first ask
@@ -68,6 +71,7 @@ fn flush_done(window: tauri::WebviewWindow, id: u64, ok: bool) {
 /// Before installing an update: every window saves what was typed, and the quit that follows
 /// doesn't ask again. Not on the main thread. If something can't be saved, nothing is installed.
 pub fn save_before_update(app: &AppHandle) -> Res<()> {
+    if crate::recording::active() { return Err("TinyNotes is recording. Stop the recording, then update.".into()); }
     let failed = flush_windows(app, &editing_windows(app));
     if !failed.is_empty() {
         return Err("Some edits couldn't be saved, so TinyNotes didn't update. Save them and try again.".into());
@@ -83,9 +87,13 @@ pub fn update_cancelled() {
 
 /// Asks before a step that would throw away edits that couldn't be saved. Not on the main thread.
 pub fn confirm_unsaved(app: &AppHandle, message: &str, go: &str) -> bool {
+    confirm(app, "Some edits aren't saved", message, go)
+}
+
+fn confirm(app: &AppHandle, title: &str, message: &str, go: &str) -> bool {
     use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
     show(app);
-    app.dialog().message(message).title("Some edits aren't saved").kind(MessageDialogKind::Warning)
+    app.dialog().message(message).title(title).kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(go.to_string(), "Cancel".to_string()))
         .blocking_show()
 }
@@ -115,7 +123,22 @@ impl Shared {
     }
 }
 
+/// Runs `f` on the library at `root`, also when another notes folder is open by now.
+pub fn in_library<R>(app: &AppHandle, root: &std::path::Path, f: impl FnOnce(&mut Library) -> Res<R>) -> Res<R> {
+    if library::root().is_some_and(|r| r == root) { return app.state::<Shared>().with(f); }
+    if !root.is_dir() { return Err("The notes folder can’t be found.".into()); }
+    f(&mut Library::load(root))
+}
+
 pub fn run(background: bool) {
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    // On Windows a new web view takes the keyboard even while its window is hidden. When nothing
+    // is going to show (an agent started TinyNotes), leave it where the user is typing.
+    #[cfg(windows)]
+    if background || crate::startup::start_hidden() {
+        for w in &mut context.config_mut().app.windows { w.focus = false; }
+    }
     notify::init_process();
     let builder = tauri::Builder::default()
         // Must be first: a second launch just focuses the running app (or does nothing
@@ -129,6 +152,13 @@ pub fn run(background: bool) {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        // What's on the screen, for the window that marks an area of it. From memory: it's never a file.
+        .register_uri_scheme_protocol("screen", |ctx, _| {
+            let found = crate::capture::picture(ctx.webview_label());
+            let status = if found.is_some() { 200 } else { 404 };
+            tauri::http::Response::builder().status(status).header("Content-Type", "image/bmp").body(found.unwrap_or_default()).unwrap()
+        })
         // Hovering the header's maximize button opens Windows 11's snap layouts, as with a system title bar.
         .plugin(tauri_plugin_snap_layout::init().button_id("win-max").build());
     #[cfg(not(windows))]
@@ -138,9 +168,13 @@ pub fn run(background: bool) {
         .invoke_handler(tauri::generate_handler![
             stickies::open_sticky_notes, crate::startup::get_open_at_start, crate::startup::set_open_at_start, get_show_tray, set_show_tray,
             flush_done, library_state, pick_library, set_organize, agent_prompt, list_notes, list_topics, search, read_note,
-            resolve_link, create_note, save_note, merge_text, set_title, set_note_topics, set_starred, set_color, trash_note,
-            create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image,
-            open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, check_for_updates, crate::selfupdate::install_update, crate::otherapps::other_apps, crate::otherapps::open_other_app, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
+            resolve_link, create_note, save_note, merge_text, set_title, set_note_topics, set_starred, set_color, trash_note, untrash_note, discard_note,
+            create_topic, rename_topic, remove_topic, set_topic_icon, open_sticky, new_sticky, close_note, drag_note, reveal_note, reveal_library, open_note_file, note_file_path, resolve_image, save_image, resolve_audio, remove_recording, restore_recording, reveal_recording, offer_recording,
+            crate::recording::start_recording, crate::recording::control_recording, crate::recording::recording_state, crate::recording::microphones, crate::recording::set_microphone,
+            crate::capture::snip, crate::capture::pick_ready, crate::capture::cancel_screenshot, crate::capture::finish_screenshot, crate::capture::record_clip, crate::capture::stop_clip, resolve_clip,
+            crate::hotkey::record_hotkey, crate::hotkey::set_record_hotkey, crate::hotkey::snip_hotkey, crate::hotkey::set_snip_hotkey, show_main,
+            transcribe, crate::speech::speech_state, crate::speech::download_model, crate::speech::cancel_download, crate::speech::locate_model, crate::speech::remove_model,
+            open_link, open_settings, close_settings, open_basics, close_basics, open_welcome, close_welcome, app_info, open_about_link, star_card_due, star_card_close, check_for_updates, crate::selfupdate::install_update, crate::otherapps::other_apps, crate::otherapps::open_other_app, crate::menu::sync_menu, crate::menu::show_app_menu, crate::menu::quit_app, crate::appicon::set_app_icon,
             crate::clipboard::copy_rich, crate::clipboard::image_data, crate::assistants::ai_access, crate::assistants::set_ai_access, crate::assistants::set_assistant,
             crate::arrange::sticky_paths, crate::arrange::arrange_stickies, crate::arrange::set_stickies_visible, crate::arrange::stickies_hidden, crate::arrange::collapse_note,
             crate::stacks::stack_state, crate::stacks::drag_start, crate::stacks::drag_to, crate::stacks::drag_end, crate::stacks::stack_front, crate::stacks::unstack
@@ -150,6 +184,7 @@ pub fn run(background: bool) {
             launch::heartbeat();
             let identity_just_registered = notify::init(app.handle());
             crate::layers::init(app.handle());
+            crate::notemenu::init(app.handle());
             crate::appicon::init(app.handle());
             // Windows and Linux: a tray icon brings back the hidden main window. macOS has the
             // Dock for that, so TinyNotes adds nothing to the menu bar.
@@ -206,10 +241,15 @@ pub fn run(background: bool) {
             }
             watch(app.handle().clone(), identity_just_registered, restored);
             crate::agent_stickies::serve(app.handle().clone());
+            crate::transcripts::init(app.handle());
+            crate::recording::init(app.handle());
+            crate::capture::init();
+            crate::hotkey::init(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
-            let quitting = QUIT_FLUSHED.load(std::sync::atomic::Ordering::SeqCst);
+            let quitting = QUITTING.load(std::sync::atomic::Ordering::SeqCst) || QUIT_FLUSHED.load(std::sync::atomic::Ordering::SeqCst);
+            if window.label() == "main" && matches!(event, WindowEvent::Focused(_)) { crate::capture::refresh(window.app_handle()); }
             match event {
                 // Closing the main window tucks it away: the Dock (macOS) or the tray brings it back.
                 WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
@@ -243,20 +283,29 @@ pub fn run(background: bool) {
                 _ => {}
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building TinyNotes")
         .run(|_app, event| match event {
             // Before quitting (tray, Cmd+Q), every window saves what was typed and says so. If one
             // can't, TinyNotes stays open unless the user chooses to quit anyway.
-            tauri::RunEvent::ExitRequested { api, .. } if !QUIT_FLUSHED.swap(true, std::sync::atomic::Ordering::SeqCst) => {
+            tauri::RunEvent::ExitRequested { api, .. } if !QUIT_FLUSHED.load(std::sync::atomic::Ordering::SeqCst) => {
                 api.prevent_exit();
+                if QUITTING.swap(true, std::sync::atomic::Ordering::SeqCst) { return; }
                 let app = _app.clone();
                 std::thread::spawn(move || {
+                    if crate::recording::active() {
+                        if !confirm(&app, "TinyNotes is recording", "Stop the recording, save it and quit?", "Stop and quit") {
+                            QUITTING.store(false, std::sync::atomic::Ordering::SeqCst);
+                            return;
+                        }
+                        crate::recording::stop_and_wait();
+                    }
                     let failed = flush_windows(&app, &editing_windows(&app));
                     if failed.is_empty() || confirm_unsaved(&app, "Some edits couldn't be saved. Quit anyway and lose them?", "Quit anyway") {
+                        QUIT_FLUSHED.store(true, std::sync::atomic::Ordering::SeqCst);
                         app.exit(0);
                     } else {
-                        QUIT_FLUSHED.store(false, std::sync::atomic::Ordering::SeqCst);
+                        QUITTING.store(false, std::sync::atomic::Ordering::SeqCst);
                     }
                 });
             }
@@ -296,6 +345,9 @@ fn set_show_tray(app: AppHandle, on: bool) -> Res<()> {
     if let Some(tray) = app.tray_by_id("main") { let _ = tray.set_visible(on); }
     Ok(())
 }
+
+#[tauri::command]
+fn show_main(app: AppHandle) { show(&app); }
 
 pub fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -343,6 +395,7 @@ fn watch(app: AppHandle, identity_just_registered: bool, mut restored: bool) {
                                 let missed = l.take_unreported();
                                 for p in missed.paths { if !changes.paths.contains(&p) { changes.paths.push(p); } }
                                 changes.settings |= missed.settings;
+                                changes.renamed.extend(missed.renamed);
                             }
                         }
                     }
@@ -350,7 +403,7 @@ fn watch(app: AppHandle, identity_just_registered: bool, mut restored: bool) {
                         let lib = Library::load(&root);
                         if let Ok(mut guard) = state.0.lock() {
                             if guard.as_ref().is_none_or(|l| l.root != root) {
-                                changes = library::Changes { paths: lib.notes.iter().map(|n| n.path.clone()).collect(), settings: true };
+                                changes = library::Changes { paths: lib.notes.iter().map(|n| n.path.clone()).collect(), settings: true, ..Default::default() };
                                 *guard = Some(lib);
                             }
                         }
@@ -363,6 +416,13 @@ fn watch(app: AppHandle, identity_just_registered: bool, mut restored: bool) {
                 if !restored { restored = restore_stickies(&app); }
             }
             if !fresh.is_empty() { notify::new_notes(&app, &fresh); }
+            // A note's file renamed outside TinyNotes: windows showing it follow it, as for a new title.
+            for (old, new) in &changes.renamed {
+                stickies::renamed(old, new);
+                crate::recording::renamed(old, new);
+                crate::transcripts::renamed(old, new);
+                let _ = app.emit("notes-changed", json!({ "paths": [old, new], "renamed": [old, new] }));
+            }
             if changes.any() { changed_notes(&app, &changes.paths, changes.settings); }
             std::thread::sleep(Duration::from_millis(1500));
         }
@@ -401,7 +461,7 @@ fn changed(app: &AppHandle) {
 /// Tells every window which notes changed, so a sticky note showing another note can skip it,
 /// and the main window can update without re-reading everything. `all` means more than these
 /// notes changed (topic colors, the organize mode), so everything is read again.
-fn changed_notes(app: &AppHandle, paths: &[String], all: bool) {
+pub fn changed_notes(app: &AppHandle, paths: &[String], all: bool) {
     let _ = app.emit("notes-changed", json!({ "paths": if all { Value::Null } else { json!(paths) } }));
 }
 
@@ -417,7 +477,7 @@ fn library_state(state: State<Shared>) -> Value {
     if !root.is_dir() {
         return json!({"chosen": true, "missing": true, "root": root, "short": short});
     }
-    let (count, organize) = state.with(|l| Ok((l.notes.len(), l.organize))).unwrap_or((0, None));
+    let (count, organize) = state.with(|l| Ok((l.notes.iter().filter(|n| !n.transcript).count(), l.organize))).unwrap_or((0, None));
     json!({
         "chosen": true, "missing": false, "root": root, "short": short, "noteCount": count,
         "organize": organize, "isVault": root.join(".obsidian").is_dir(),
@@ -469,7 +529,7 @@ fn agent_prompt() -> Res<String> {
 fn list_notes(state: State<Shared>) -> Res<Vec<Value>> {
     state.with(|l| Ok(l.notes.iter().map(|n| json!({
         "path": n.path, "title": n.title, "preview": n.preview, "topics": l.effective_topics(n),
-        "ownTopics": n.topics, "tags": n.tags, "starred": n.starred, "color": n.color, "agent": n.agent, "modified": n.modified,
+        "ownTopics": n.topics, "tags": n.tags, "starred": n.starred, "color": n.color, "agent": n.agent, "transcript": n.transcript, "modified": n.modified,
     })).collect()))
 }
 
@@ -494,7 +554,7 @@ fn read_note(state: State<Shared>, path: String) -> Res<Value> {
         Ok(json!({
             "path": n.path, "title": n.title, "raw": raw, "props": props, "topics": l.effective_topics(n),
             "revision": revision, "readOnly": !editable, "library": l.root.to_string_lossy(),
-            "ownTopics": n.topics, "starred": n.starred, "color": n.color, "agent": n.agent, "modified": n.modified,
+            "ownTopics": n.topics, "starred": n.starred, "color": n.color, "agent": n.agent, "transcript": n.transcript, "modified": n.modified,
             "backlinks": links::backlinks(l, &path),
         }))
     })
@@ -547,6 +607,8 @@ fn set_title(app: AppHandle, state: State<Shared>, path: String, title: String, 
         let p = l.set_title(&path, &title)?; let m = l.modified_of(&p); Ok((p, m))
     })?;
     stickies::renamed(&old, &path);
+    crate::recording::renamed(&old, &path);
+    crate::transcripts::renamed(&old, &path);
     // Other windows showing the note (a sticky note, the main window) follow it to its new path.
     let _ = app.emit("notes-changed", json!({ "paths": [&old, &path], "renamed": [&old, &path] }));
     Ok(json!({"path": path, "modified": modified}))
@@ -574,13 +636,34 @@ fn set_color(app: AppHandle, state: State<Shared>, path: String, color: Option<S
 }
 
 #[tauri::command]
-fn trash_note(app: AppHandle, state: State<Shared>, path: String, library: Option<String>) -> Res<()> {
-    state.with_in(library.as_deref(), |l| l.trash(&path))?;
-    if !crate::stacks::let_go(&app, &path) {
-        if let Some(w) = stickies::window_for(&app, &path) { let _ = w.close(); }
-    }
+fn trash_note(app: AppHandle, state: State<Shared>, path: String, library: Option<String>) -> Res<String> {
+    let trashed = state.with_in(library.as_deref(), |l| l.trash(&path))?;
+    note_gone(&app, &path);
+    Ok(trashed)
+}
+
+/// Undoes `trash_note`: `trashed` is what it returned. Returns the note's path.
+#[tauri::command]
+fn untrash_note(app: AppHandle, state: State<Shared>, trashed: String, path: String, library: Option<String>) -> Res<String> {
+    let path = state.with_in(library.as_deref(), |l| l.untrash(&trashed, &path))?;
     changed_notes(&app, std::slice::from_ref(&path), false);
-    Ok(())
+    Ok(path)
+}
+
+/// Removes a new note its window leaves with nothing in it (see `Library::discard_empty`).
+#[tauri::command]
+fn discard_note(app: AppHandle, state: State<Shared>, path: String, revision: String, library: Option<String>) -> Res<bool> {
+    let gone = state.with_in(library.as_deref(), |l| l.discard_empty(&path, &revision))?;
+    if gone { note_gone(&app, &path); }
+    Ok(gone)
+}
+
+/// A note's file went away on purpose: its sticky note closes and every window hears about it.
+fn note_gone(app: &AppHandle, path: &str) {
+    if !crate::stacks::let_go(app, path) {
+        if let Some(w) = stickies::window_for(app, path) { let _ = w.close(); }
+    }
+    changed_notes(app, &[path.to_string()], false);
 }
 
 #[tauri::command]
@@ -654,23 +737,35 @@ fn reveal_library() -> Res<()> {
 fn reveal_note(path: String) -> Res<()> {
     let root = library::require_root()?;
     library::check_rel(&path)?;
-    let file = root.join(&path);
+    reveal(&root, &root.join(&path))
+}
+
+#[tauri::command]
+fn reveal_recording(file: String) -> Res<()> {
+    let root = library::require_root()?;
+    let path = crate::images::resolve_audio(&root, "", &file).ok_or("The recording can’t be found.")?;
+    reveal(&root, &path)
+}
+
+fn reveal(root: &std::path::Path, file: &std::path::Path) -> Res<()> {
     // Select the note itself in Finder or File Explorer; elsewhere open its folder.
+    #[cfg(not(target_os = "linux"))]
+    let _ = root;
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open").arg("-R").arg(&file).spawn().map_err(|e| e.to_string())?;
+        std::process::Command::new("open").arg("-R").arg(file).spawn().map_err(|e| e.to_string())?;
         return Ok(());
     }
     #[cfg(windows)]
     {
         let mut arg = std::ffi::OsString::from("/select,");
-        arg.push(&file);
+        arg.push(file);
         std::process::Command::new("explorer").arg(arg).spawn().map_err(|e| e.to_string())?;
         return Ok(());
     }
     #[allow(unreachable_code)]
     {
-        let dir = file.parent().map(|p| p.to_path_buf()).unwrap_or(root);
+        let dir = file.parent().unwrap_or(root).to_path_buf();
         open::that_detached(dir).map_err(|e| e.to_string())
     }
 }
@@ -685,6 +780,76 @@ fn resolve_image(app: AppHandle, note: String, target: String) -> Res<Option<Str
     let Some(path) = crate::images::resolve(&root, &note, t) else { return Ok(None) };
     let _ = app.asset_protocol_scope().allow_file(&path);
     Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// What a playbar needs: the recording's file, its length and its shape if they're known.
+/// None if the file isn't there.
+#[tauri::command]
+fn resolve_audio(app: AppHandle, state: State<Shared>, note: String, target: String) -> Res<Option<Value>> {
+    let root = library::require_root()?;
+    library::check_rel(&note)?;
+    let Some(path) = crate::images::resolve_audio(&root, &note, target.trim()) else { return Ok(None) };
+    let _ = app.asset_protocol_scope().allow_file(&path);
+    let file = rel_path(&root, &path);
+    let transcript = state.with(|l| Ok(links::resolve(l, &crate::transcripts::name_for(&file), &note).is_some()))?;
+    let wave = std::fs::read(crate::recorder::waveform_file(&root, &path.file_name().unwrap_or_default().to_string_lossy())).ok();
+    let wave = wave.and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or_default();
+    // `recorded`: made here, so a transcript is worth offering. Any other sound just plays.
+    Ok(Some(json!({ "path": path.to_string_lossy(), "file": file, "secs": wave["secs"], "peaks": wave["peaks"],
+        "recorded": wave.is_object(), "hasTranscript": transcript, "transcript": crate::transcripts::state_of(&file) })))
+}
+
+/// A clip's file, and the narration that goes with it if it was made during a recording. None if the
+/// file isn't there.
+#[tauri::command(async)]
+fn resolve_clip(app: AppHandle, note: String, target: String) -> Res<Option<Value>> {
+    let root = library::require_root()?;
+    library::check_rel(&note)?;
+    let Some(path) = crate::images::resolve_video(&root, &note, target.trim()) else { return Ok(None) };
+    let _ = app.asset_protocol_scope().allow_file(&path);
+    let made = crate::recorder::narration(&root, &path.file_name().unwrap_or_default().to_string_lossy());
+    let sound = made.and_then(|(name, t)| {
+        let target = name.replace('%', "%25").replace('#', "%23").replace('?', "%3F");
+        let audio = crate::images::resolve_audio(&root, &format!("{}/x.md", crate::transcripts::FOLDER), &target)?;
+        let _ = app.asset_protocol_scope().allow_file(&audio);
+        Some(json!({ "path": audio.to_string_lossy(), "t": t }))
+    });
+    Ok(Some(json!({ "path": path.to_string_lossy(), "narration": sound })))
+}
+
+/// What a right-click in the note offers: "record", "stop" or nothing.
+#[tauri::command]
+fn offer_recording(offer: String) { crate::notemenu::offer(&offer); }
+
+/// A recording was taken out of its note: its file and transcript go to the trash, unless a note
+/// still uses them. Returns what went, for `restore_recording`.
+#[tauri::command]
+fn remove_recording(app: AppHandle, state: State<Shared>, file: String, library: Option<String>) -> Res<Vec<library::Trashed>> {
+    let gone = state.with_in(library.as_deref(), |l| l.trash_recording(&file))?;
+    if !gone.is_empty() { crate::transcripts::forget(&app, &file); }
+    for t in gone.iter().filter(|t| library::is_md(&t.path)) { note_gone(&app, &t.path); }
+    Ok(gone)
+}
+
+#[tauri::command]
+fn restore_recording(app: AppHandle, state: State<Shared>, items: Vec<library::Trashed>, library: Option<String>) -> Res<()> {
+    state.with_in(library.as_deref(), |l| l.untrash_recording(&items))?;
+    let notes: Vec<String> = items.into_iter().map(|t| t.path).filter(|p| library::is_md(p)).collect();
+    changed_notes(&app, &notes, false);
+    Ok(())
+}
+
+fn rel_path(root: &std::path::Path, path: &std::path::Path) -> String {
+    path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/")
+}
+
+/// Makes a recording's transcript when asked: after the first model download, or to try again.
+#[tauri::command]
+fn transcribe(app: AppHandle, note: String, target: String) -> Res<()> {
+    let root = library::require_root()?;
+    library::check_rel(&note)?;
+    let path = crate::images::resolve_audio(&root, &note, target.trim()).ok_or("The recording can’t be found.")?;
+    crate::transcripts::add(&app, &crate::transcripts::Job { file: rel_path(&root, &path), library: root, note })
 }
 
 /// Saves a pasted or dropped image beside the note and returns the link to insert.
@@ -729,6 +894,19 @@ fn open_link(url: String) -> Res<()> {
         return Err(format!("Won't open {scheme}: links."));
     }
     open::that_detached(&url).map_err(|e| e.to_string())
+}
+
+/// The main window asks now and then whether to show its "Star on GitHub" card.
+#[tauri::command]
+fn star_card_due(window: tauri::WebviewWindow) -> Res<bool> {
+    if window.label() != "main" { return Ok(false); }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?;
+    crate::starcard::due(&crate::library::data_dir().join("star-card.json"), now.as_secs() as i64)
+}
+
+#[tauri::command]
+fn star_card_close() -> Res<()> {
+    crate::starcard::close(&crate::library::data_dir().join("star-card.json"))
 }
 
 #[tauri::command]

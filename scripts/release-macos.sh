@@ -72,16 +72,25 @@ if [ ! -d "$APP" ]; then
   rustup target add aarch64-apple-darwin x86_64-apple-darwin
   cargo tauri build --target universal-apple-darwin --bundles app --ci -- --locked
 
+  step "Building the speech helper"
+  cargo build --release --locked --manifest-path speech/Cargo.toml --target aarch64-apple-darwin
+
   step "Signing $APP"
   mkdir -p "$DIST"
   echo "$COMMIT" > "$DIST/source-commit.txt"
   ditto target/universal-apple-darwin/release/bundle/macos/TinyNotes.app "$APP"
-  codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$APP"
+  # The speech helper goes inside before the app is signed. Its engine has no Intel build, so on an
+  # Intel Mac it doesn't start and TinyNotes offers no transcripts.
+  cp speech/target/aarch64-apple-darwin/release/tinynotes-speech "$APP/Contents/MacOS/"
+  codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$APP/Contents/MacOS/tinynotes-speech"
+  codesign --force --options runtime --timestamp --entitlements entitlements.plist --sign "$SIGNING_IDENTITY" "$APP"
 fi
 codesign --verify --deep --strict "$APP"
 codesign -dv --verbose=4 "$APP" 2>&1 | grep -E '^(Identifier|Authority|TeamIdentifier|Runtime Version|Timestamp)='
 archs=$(lipo -archs "$APP/Contents/MacOS/tinynotes")
 case "$archs" in *x86_64*arm64*|*arm64*x86_64*) echo "Architectures: $archs" ;; *) fail "expected a universal binary, got: $archs" ;; esac
+
+"$APP/Contents/MacOS/tinynotes-speech" --check || [ "$(uname -m)" = x86_64 ] || fail "the speech helper does not start"
 
 step "MCP check against the packaged binary"
 python3 scripts/mcp-smoke.py "$APP/Contents/MacOS/tinynotes"

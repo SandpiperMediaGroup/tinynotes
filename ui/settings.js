@@ -16,6 +16,61 @@ for (const [id, get, set] of [["show-tray", "get_show_tray", "set_show_tray"], [
     catch { input.checked = !input.checked; }
   };
 }
+// Recording: which microphone, and the speech model transcripts need.
+{
+  const mic = $("microphone"), status = $("speech-status"), action = $("speech-action"), locate = $("speech-locate"), problem = $("recording-error");
+  const failed = err => { problem.textContent = String(err || ""); problem.hidden = !err; };
+  invoke("microphones").then(({ chosen, all }) => {
+    for (const m of all) mic.add(new Option(m.name, m.id));
+    if (chosen && !all.some(m => m.id === chosen)) mic.add(new Option("Not connected", chosen));
+    mic.value = chosen || "";
+  }).catch(() => {});
+  let before = "";
+  mic.onfocus = () => { before = mic.value; };
+  mic.onchange = () => invoke("set_microphone", { id: mic.value || null }).then(() => { before = mic.value; failed(""); }, err => { mic.value = before; failed(err); });
+  const showSpeech = s => {
+    const name = `${s.name}, ${Math.round(s.size / 1e7) * 10} MB`;
+    status.textContent = !s.available ? "Not available on this computer" : s.downloading ? `Downloading, ${Math.floor(s.progress * 100)}%` : s.located ? `${s.name}, from “${s.located}”` : name;
+    action.hidden = !s.available;
+    action.textContent = s.downloading ? "Cancel" : s.located ? "Stop using" : s.installed ? "Remove" : "Download";
+    action.onclick = () => invoke(s.downloading ? "cancel_download" : s.installed ? "remove_model" : "download_model").then(() => failed(""), failed);
+    locate.hidden = !s.available || s.downloading || s.installed;
+    if (!s.downloading) failed(s.error);
+  };
+  locate.onclick = () => { failed(""); invoke("locate_model").catch(failed); };
+  invoke("speech_state").then(showSpeech).catch(() => {});
+  window.__TAURI__.event.listen("speech", e => showSpeech(e.payload));
+
+  // The hotkeys: press "Choose keys", then the keys.
+  const NAMES = mac ? { Control: "⌃", Alt: "⌥", Shift: "⇧", Super: "⌘" } : { Control: "Ctrl", Super: "Win" };
+  const readable = k => k.split("+").map(p => NAMES[p] || p.replace(/^(Key|Digit)(?=.$)/, "").replace(/^Arrow/, "")).join(mac ? " " : " + ");
+  for (const [id, command] of [["hotkey", "record_hotkey"], ["snip-hotkey", "snip_hotkey"]]) {
+    const keys = $(id), set = $(`${id}-set`), off = $(`${id}-off`);
+    let current = null, listening = false;
+    const showKeys = held => {
+      keys.textContent = listening ? held || "Press the keys" : current ? readable(current) : "Off";
+      set.textContent = listening ? "Cancel" : current ? "Change" : "Choose keys";
+      off.hidden = listening || !current;
+    };
+    const listenForKeys = on => { listening = on; showKeys(); };
+    const save = k => invoke(`set_${command}`, { keys: k }).then(() => { current = k; failed(""); }, failed).then(() => listenForKeys(false));
+    invoke(command).then(k => { current = k; showKeys(); }).catch(() => {});
+    showKeys();
+    set.onclick = () => { failed(""); listenForKeys(!listening); };
+    set.onblur = () => { if (listening) listenForKeys(false); };
+    off.onclick = () => save(null);
+    document.addEventListener("keydown", e => {
+      if (!listening) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      const held = [e.ctrlKey && "Control", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean);
+      if (e.key === "Escape" && !held.length) return listenForKeys(false);
+      if (/^(Control|Alt|Shift|Meta|OS)/.test(e.code) || !e.code) return showKeys(held.length ? readable(held.join("+")) : "");
+      // One plain letter would stop working everywhere else.
+      if (!held.some(k => k !== "Shift") && !/^F\d+$/.test(e.code)) return showKeys(`Add ${mac ? "⌘, ⌥ or ⌃" : "Ctrl or Alt"}`);
+      save([...held, e.code].join("+"));
+    }, true);
+  }
+}
 for (const link of settings.querySelectorAll("[data-about-link]")) {
   link.onclick = async e => {
     e.preventDefault();

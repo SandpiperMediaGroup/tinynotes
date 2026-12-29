@@ -37,6 +37,10 @@ const raw = '---\ntopics: [Trips]\n---\nRome trip.\n\n![[map.png]]\n\nThe hotel:
       await page.locator('#editor .note-img-remote').click();
       await page.waitForFunction(() => document.querySelectorAll('#editor img[src^="https:"]').length === 1);
 
+      // A click below the images lands on the line clicked, though they got their size after the text.
+      await page.locator('#editor').getByText('End.').click();
+      assert.equal(await page.evaluate(() => { const s = editor.view.state; return s.doc.lineAt(s.selection.main.head).text; }), 'End.');
+
       // Paste an image: it is saved beside the note and linked where the caret is.
       await page.locator('#editor').getByText('End.').click();
       await page.keyboard.press('End');
