@@ -52,11 +52,7 @@ jobs:
           cargo test --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build the speech helper
-        run: |
-          cargo build --release --locked --config speech/.cargo/config.toml --manifest-path speech/Cargo.toml --target x86_64-pc-windows-msvc --target-dir speech/target
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory -Force -Path speech/bin | Out-Null
-          Copy-Item speech/target/x86_64-pc-windows-msvc/release/tinynotes-speech.exe speech/bin/tinynotes-speech-x86_64-pc-windows-msvc.exe
+        run: ./scripts/windows-speech.ps1
       - name: Build the NSIS installer
         run: |
           $env:CARGO_TARGET_DIR = Join-Path $PWD 'target'
@@ -84,6 +80,7 @@ jobs:
           New-Item -ItemType Directory -Path portable | Out-Null
           Copy-Item $binary portable/tinynotes.exe
           Copy-Item speech/bin/tinynotes-speech-x86_64-pc-windows-msvc.exe portable/tinynotes-speech.exe
+          Copy-Item speech/bin/*.dll portable/
           Copy-Item LICENSE portable/LICENSE.txt
           @'
           TinyNotes for Windows x64

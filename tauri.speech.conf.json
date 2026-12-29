@@ -1,6 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
-    "externalBin": ["speech/bin/tinynotes-speech"]
+    "externalBin": ["speech/bin/tinynotes-speech"],
+    "resources": {
+      "speech/bin/msvcp140.dll": "msvcp140.dll",
+      "speech/bin/msvcp140_1.dll": "msvcp140_1.dll",
+      "speech/bin/vcruntime140.dll": "vcruntime140.dll",
+      "speech/bin/vcruntime140_1.dll": "vcruntime140_1.dll"
+    }
   }
 }

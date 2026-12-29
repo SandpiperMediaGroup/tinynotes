@@ -1,8 +1,0 @@
-# Puts Microsoft's C++ runtime inside the helper: a PC without it couldn't start it, and got no transcripts.
-# Only the part that comes with Windows 10 and newer (ucrt) stays outside, because ONNX Runtime is built to import it.
-# Cargo only finds this file from speech/, so builds from elsewhere pass --config speech/.cargo/config.toml.
-[target.x86_64-pc-windows-msvc]
-rustflags = [
-  "-C", "target-feature=+crt-static",
-  "-C", "link-arg=/NODEFAULTLIB:libucrt.lib", "-C", "link-arg=/DEFAULTLIB:ucrt.lib",
-]
