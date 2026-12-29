@@ -104,15 +104,16 @@ Run the checks described in the README. Build the committed version with the pin
 ```powershell
 $env:CARGO_BUILD_JOBS = '2'
 $env:CARGO_TARGET_DIR = Join-Path $PWD 'target'
-cargo build --release --locked --manifest-path speech/Cargo.toml --target x86_64-pc-windows-msvc --target-dir speech/target
-mkdir -Force speech/bin
-copy speech/target/x86_64-pc-windows-msvc/release/tinynotes-speech.exe speech/bin/tinynotes-speech-x86_64-pc-windows-msvc.exe
+powershell -ExecutionPolicy Bypass -File scripts/windows-speech.ps1
 npx --yes @tauri-apps/cli@2.12.4 build --ci --config tauri.speech.conf.json --bundles nsis --target x86_64-pc-windows-msvc -- --locked
 ```
 
+`windows-speech.ps1` builds the speech helper and puts Microsoft's Visual C++ runtime files beside it.
+Without them, transcripts don't work on a PC that lacks that runtime.
+
 Use a separate target directory if the development app is running. The NSIS installer is under
 `target/x86_64-pc-windows-msvc/release/bundle/nsis`. Also offer a portable ZIP containing the
-release `tinynotes.exe`, `tinynotes-speech.exe` (transcripts; it must sit beside the app), the license, and brief installation/MCP instructions. The installer
+release `tinynotes.exe`, `tinynotes-speech.exe` (transcripts; it must sit beside the app), the DLLs from `speech/bin`, the license, and brief installation/MCP instructions. The installer
 downloads WebView2 when needed; portable users need the WebView2 runtime already installed.
 
 Inspect executable architecture and version, exercise MCP against the exact packaged binary

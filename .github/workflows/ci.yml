@@ -44,6 +44,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked recorder
+      # Releases are universal, and the Intel half links differently.
+      - name: Build for Intel Macs
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo build --locked --target x86_64-apple-darwin
       # Clips use each system's own encoder. The runners have a screen, and macOS lets them record it.
       - name: Encode and record a clip
         shell: bash
@@ -77,6 +83,10 @@ jobs:
           workspaces: speech
       - run: cargo test --locked
       - run: cargo run --locked -- --check
+      - name: Collect everything it needs on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ../scripts/windows-speech.ps1
 
   ui:
     runs-on: ubuntu-24.04
